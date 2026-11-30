@@ -201,6 +201,11 @@
           "26",
           "GPIO26 FAN_EXHAUST",
           "RELAY_IN2"
+        ],
+        [
+          "4",
+          "GPIO4 FAN_SAMPLE (code pending)",
+          "RELAY_IN3"
         ]
       ]
     },
@@ -566,7 +571,7 @@
     },
     {
       "reference": "K1",
-      "value": "2PH6391A 2-channel module (logical)",
+      "value": "2PH6391A 2-channel module (Sensor Box)",
       "scope": "module",
       "pins": [
         [
@@ -581,12 +586,12 @@
         ],
         [
           3,
-          "IN1 - verify 3V3 compatible",
+          "IN1 - Intake (GPIO25)",
           "RELAY_IN1"
         ],
         [
           4,
-          "IN2 - verify 3V3 compatible",
+          "IN2 - Exhaust (GPIO26)",
           "RELAY_IN2"
         ],
         [
@@ -622,6 +627,43 @@
       ]
     },
     {
+      "reference": "K2",
+      "value": "1-channel relay module (Sample Chamber)",
+      "scope": "module",
+      "pins": [
+        [
+          1,
+          "VCC",
+          "5V_SYS"
+        ],
+        [
+          2,
+          "GND",
+          "GND"
+        ],
+        [
+          3,
+          "IN - Sample Fan (GPIO4)",
+          "RELAY_IN3"
+        ],
+        [
+          4,
+          "COM3",
+          "5V_SYS"
+        ],
+        [
+          5,
+          "NO3",
+          "FAN3_POS"
+        ],
+        [
+          6,
+          "NC3 unused",
+          null
+        ]
+      ]
+    },
+    {
       "reference": "J6",
       "value": "Intake 5V DC fan",
       "scope": "module",
@@ -647,6 +689,23 @@
           1,
           "+",
           "FAN2_POS"
+        ],
+        [
+          2,
+          "-",
+          "GND"
+        ]
+      ]
+    },
+    {
+      "reference": "J13",
+      "value": "Sample Chamber 5V fan (-> Intake duct)",
+      "scope": "module",
+      "pins": [
+        [
+          1,
+          "+",
+          "FAN3_POS"
         ],
         [
           2,
@@ -1177,8 +1236,10 @@
       "J5.9 (A3 unused)",
       "C7.2 (2)",
       "K1.2 (GND)",
+      "K2.2 (GND)",
       "J6.2 (-)",
       "J7.2 (-)",
+      "J13.2 (-)",
       "J8.2 (GND)",
       "R9.2 (2)",
       "C8.2 (2)",
@@ -1212,6 +1273,8 @@
       "K1.1 (VCC)",
       "K1.5 (COM1)",
       "K1.8 (COM2)",
+      "K2.1 (VCC)",
+      "K2.4 (COM3)",
       "J8.1 (5V)",
       "J9.1 (5V)",
       "J10.1 (5V)",
@@ -1298,11 +1361,15 @@
     ],
     "RELAY_IN1": [
       "U1.25 (GPIO25 FAN_INTAKE)",
-      "K1.3 (IN1 - verify 3V3 compatible)"
+      "K1.3 (IN1 - Intake (GPIO25))"
     ],
     "RELAY_IN2": [
       "U1.26 (GPIO26 FAN_EXHAUST)",
-      "K1.4 (IN2 - verify 3V3 compatible)"
+      "K1.4 (IN2 - Exhaust (GPIO26))"
+    ],
+    "RELAY_IN3": [
+      "U1.4 (GPIO4 FAN_SAMPLE (code pending))",
+      "K2.3 (IN - Sample Fan (GPIO4))"
     ],
     "CCS_RESET": [
       "J3.7 (nRESET)",
@@ -1338,6 +1405,10 @@
       "K1.9 (NO2)",
       "J7.1 (+)"
     ],
+    "FAN3_POS": [
+      "K2.5 (NO3)",
+      "J13.1 (+)"
+    ],
     "RAW_RED": [
       "J8.3 (CO / RED)",
       "R8.1 (1)"
@@ -1369,10 +1440,6 @@
   },
   "firmware_pin_defines": {
     "DHT_PIN": 27,
-    "I2C1_SDA": 21,
-    "I2C1_SCL": 22,
-    "I2C2_SDA": 32,
-    "I2C2_SCL": 13,
     "PMS_RX": 16,
     "PMS_TX": 17,
     "PMS_SET_PIN": 23,
@@ -1381,6 +1448,13 @@
     "MQ8_PIN": 34,
     "MQ135_PIN": 39,
     "FAN_INTAKE": 25,
-    "FAN_EXHAUST": 26
+    "FAN_EXHAUST": 26,
+    "I2C1_SDA": 21,
+    "I2C1_SCL": 22,
+    "I2C2_SDA": 32,
+    "I2C2_SCL": 13
+  },
+  "planned_hardware_pins": {
+    "FAN_SAMPLE_CHAMBER": 4
   }
 }

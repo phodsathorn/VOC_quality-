@@ -14,15 +14,16 @@
 
 | GPIO | อุปกรณ์ | ประเภท | หมายเหตุ |
 |---:|---|---|---|
-| **4** | DHT22 | Digital | ต้องมี Pull-up 4.7kΩ |
+| **4** | Relay #2 (IN / CH3) | Digital | ควบคุมพัดลมกล่องใส่สาร (Sample Chamber Fan) ดูดเข้าท่อเชื่อมกับพัดลม Intake |
 | **13** | I2C SCL (Bus #2) | I2C Software | ต่อ **ADS1115** SCL (ADC2 — ใช้เป็น Digital I2C ได้ขณะ WiFi ON) |
 | **16** | PMS5003 (TX) | UART2 RX | |
 | **17** | PMS5003 (RX) | UART2 TX | |
 | **21** | I2C SDA (Bus #1) | I2C Hardware | ต่อ **CCS811** SDA เท่านั้น |
 | **22** | I2C SCL (Bus #1) | I2C Hardware | ต่อ **CCS811** SCL เท่านั้น |
 | **23** | PMS5003 (SET) | Digital | |
-| **25** | Relay IN1 | Digital | ควบคุมพัดลม Intake |
-| **26** | Relay IN2 | Digital | ควบคุมพัดลม Exhaust |
+| **25** | Relay IN1 | Digital | ควบคุมพัดลมดูดเข้ากล่องเซนเซอร์ (Intake Fan) |
+| **26** | Relay IN2 | Digital | ควบคุมพัดลมดูดออกจากกล่องเซนเซอร์ (Exhaust Fan) |
+| **27** | DHT22 | Digital | ต้องมี Pull-up 4.7kΩ |
 | **32** | I2C SDA (Bus #2) | I2C Software | ต่อ **ADS1115** SDA (ADC1 — ปลอดภัยต่อ Wi-Fi) |
 | **33** | MQ-2 AOUT | ADC1_CH5 | ผ่าน Voltage Divider (ปลอดภัยต่อ Wi-Fi) |
 | **34** | MQ-8 AOUT | ADC1_CH6 | ผ่าน Voltage Divider (Input-Only) |
@@ -265,35 +266,50 @@ void setup() {
 
 ---
 
-### 6. 2-Channel Relay Module (2PH6391A) — ควบคุมพัดลม
+### 6. Relay Modules (2-CH 2PH6391A + 1-CH Relay) — ควบคุมพัดลม 3 ตัว
 
 ```
-  2-CH Relay Module    ESP32
+  1) 2-CH Relay Module (กล่องเซนเซอร์)   ESP32
   ┌───────────────┐
   │ VCC           │──── 5V (แหล่งจ่ายหลัก ❌ ไม่ดึงจาก ESP32)
   │ GND           │──── GND (ต้อง Common GND กับ ESP32)
-  │ IN1           │──── GPIO 25  (ควบคุมพัดลม Intake)
-  │ IN2           │──── GPIO 26  (ควบคุมพัดลม Exhaust)
+  │ IN1           │──── GPIO 25  (ควบคุมพัดลม Intake ดูดเข้ากล่องเซนเซอร์)
+  │ IN2           │──── GPIO 26  (ควบคุมพัดลม Exhaust ดูดออกจากกล่องเซนเซอร์)
+  └───────────────┘
+
+  2) 1-CH Relay Module (กล่องใส่สาร)     ESP32
+  ┌───────────────┐
+  │ VCC           │──── 5V (แหล่งจ่ายหลัก ❌ ไม่ดึงจาก ESP32)
+  │ GND           │──── GND (ต้อง Common GND กับ ESP32)
+  │ IN (IN3)      │──── GPIO 4   (ควบคุมพัดลมกล่องใส่สาร ดูดเข้าท่อเชื่อมกับพัดลม Intake)
   └───────────────┘
 
   ฝั่งสกรูเทอร์มินอล (Contact):
   
-  ช่อง 1 (Intake Fan):
+  ช่อง 1 (Intake Fan — ดูดเข้ากล่องเซนเซอร์):
   ┌───────┐       ┌─────────┐
   │ COM1  │───────│ สาย (+) │── พัดลม Intake ── (สาย -) ── GND (5V Supply)
   │ NO1   │───────│ 5V จาก  │
   │ NC1   │       │ Supply  │
   └───────┘       └─────────┘
   
-  ช่อง 2 (Exhaust Fan):
+  ช่อง 2 (Exhaust Fan — ดูดออกจากกล่องเซนเซอร์):
   ┌───────┐       ┌─────────┐
   │ COM2  │───────│ สาย (+) │── พัดลม Exhaust ── (สาย -) ── GND (5V Supply)
   │ NO2   │───────│ 5V จาก  │
   │ NC2   │       │ Supply  │
   └───────┘       └─────────┘
+
+  ช่อง 3 (Sample Chamber Fan — พัดลมกล่องใส่สาร ดูดเข้าท่อเชื่อมกับพัดลม Intake):
+  ┌───────┐       ┌─────────┐
+  │ COM3  │───────│ สาย (+) │── พัดลมกล่องใส่สาร ── (สาย -) ── GND (5V Supply)
+  │ NO3   │───────│ 5V จาก  │
+  │ NC3   │       │ Supply  │
+  └───────┘       └─────────┘
 ```
 
-> **เหตุผลที่เลือก GPIO 25, 26:** เป็นขา Safe GPIO, ไม่ใช่ Strapping Pin, ไม่ใช่ ADC1 (ไม่ชนกับเซ็นเซอร์ Analog), รองรับ Digital Output ได้ดี; Relay Module มี Optocoupler ในตัวจึงดึงกระแสจาก ESP32 น้อยมาก (~1-2 mA) ปลอดภัย
+> **เหตุผลที่เลือก GPIO 25, 26 และ GPIO 4:** เป็นขา Safe GPIO ทั้งหมด, ไม่ใช่ Strapping Pin ที่มีผลต่อการบูต, ไม่ใช่ ADC1 (ไม่ชนกับเซ็นเซอร์ Analog), รองรับ Digital Output ได้ดี; Relay Module มี Optocoupler/ทรานซิสเตอร์ขับในตัวจึงดึงกระแสจาก ESP32 น้อยมาก (~1-2 mA) ปลอดภัย
+> *(หมายเหตุ: โค้ดเฟิร์มแวร์สำหรับสั่งงาน GPIO 4 ของพัดลมกล่องใส่สารจะปรับปรุงเพิ่มเติมในภายหลัง)*
 
 ---
 
@@ -358,9 +374,9 @@ void setup() {
   │              ├── PMS5003 VCC        │                             │
   │              │ [100nF Cap ที่ VCC]   │                             │
   │              │                      │                             │
-  │              ├── Relay Module VCC   │                             │
+  │              ├── Relay Modules VCC  │                             │
   │              │                      │                             │
-  │              └── Relay NO ── พัดลม x2 │                             │
+  │              └── Relay NO ── พัดลม x3 │                             │
   │                                     │                             │
   │         GND ──── ทุกอุปกรณ์ (Common Ground สำคัญมาก!) ────────────┘
   └───────────────────────────────────────────────────────────────────────┘
@@ -394,8 +410,9 @@ void setup() {
   ESP32-WROOM-32U DevKit
   ═══════════════════════════════════════════════════
   
-  ขาที่ใช้แล้ว (16 ขา):
+  ขาที่ใช้แล้ว (15 ขา):
   ──────────────────────────
+  GPIO 4  → Relay #2 IN (Sample Fan) [Digital OUT — พัดลมกล่องใส่สาร ดูดเข้าท่อเชื่อม Intake]
   GPIO 13 ↔ I2C SCL (ADS1115)        [I2C Bus #2 — Software]
   GPIO 16 ← PMS5003 TX (UART2 RX)   [UART2 RX]
   GPIO 17 → PMS5003 RX (UART2 TX)   [UART2 TX]
@@ -413,7 +430,6 @@ void setup() {
   
   ขาที่ยังว่าง (Safe GPIOs):
   ──────────────────────────
-  GPIO 4   → ว่าง (Safe GPIO — แนะนำสำรองไว้)
   GPIO 14  → ว่าง (ADC2 / Strapping — ใช้เป็น Digital ได้แต่ระวังบูต)
   GPIO 18  → ว่าง (⚠️ VSPI CLK — ทดสอบแล้ว I2C ใช้ไม่ได้บนบอร์ดนี้)
   GPIO 19  → ว่าง (⚠️ VSPI MISO — ทดสอบแล้ว I2C ใช้ไม่ได้บนบอร์ดนี้)
@@ -446,8 +462,8 @@ void setup() {
 | 6 | MQ-2 Module | 1 ตัว |
 | 7 | MQ-3 Module | 1 ตัว |
 | 8 | MQ-135 Module | 1 ตัว |
-| 9 | 2-Channel Relay Module (2PH6391A) | 1 ตัว |
-| 10 | พัดลม 40mm 5V DC | 2 ตัว |
+| 9 | 2-Channel Relay Module (2PH6391A) + 1-Channel Relay Module | 1 + 1 ตัว |
+| 10 | พัดลม 40mm 5V DC (Intake, Exhaust, และพัดลมกล่องใส่สาร) | 3 ตัว |
 
 ### ระบบจ่ายไฟ & Safety
 

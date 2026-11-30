@@ -53,7 +53,7 @@ hardware/
 | **CCS811** | MOX MEMS + MCU | TVOC, eCO₂ | **I2C 0x5A** (SDA 21 / SCL 22) | WAKE ต่อลง GND, pull-up 4.7 kΩ |
 | **PMS5003** | Laser Scattering | ฝุ่นละเอียด PM1.0, PM2.5, PM10 | **UART2** (RX 16 / TX 17 / SET 23) | สื่อสาร Serial 9600 bps |
 | **DHT22** | Capacitive / RTD | อุณหภูมิ และความชื้นสัมพัทธ์ | **Digital GPIO 27** | สื่อสารแบบ 1-Wire ดิจิทัล |
-| **พัดลมดูด/เป่า** | 12V PWM Fan | ระบายอากาศและฟลัชสารเคมี | **GPIO 25 (Exhaust) / GPIO 26 (Intake)** | ควบคุมผ่านมอสเฟต 2N7000 / Logic Level |
+| **พัดลมดูด/เป่า (3 ตัว)** | 5V DC Fan + Relay | ระบายอากาศ, ฟลัชสารเคมี และดูดสารจากกล่องใส่สารเข้าท่อ Intake | **GPIO 25 (Intake) / GPIO 26 (Exhaust) / GPIO 4 (Sample Chamber Fan)** | ควบคุมผ่าน Relay Module 2-CH + 1-CH (ไฟเลี้ยงพัดลมดึงจากราง 5V หลัก) |
 
 > ⚠️ **กฎสำคัญ:** ใช้เฉพาะขาของ **ADC1** เท่านั้น (ห้ามใช้ ADC2 เนื่องจากพินจะชนกับโมดูล Wi-Fi ของ ESP32 ขณะทำงาน)
 
