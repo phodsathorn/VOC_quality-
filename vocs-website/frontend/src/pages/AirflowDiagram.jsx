@@ -2,7 +2,7 @@ import CarbonScrubberDrawer from "./airflow/CarbonScrubberDrawer";
 import SensorBoxTelemetryDrawer from "./airflow/SensorBoxTelemetryDrawer";
 import { useState, useEffect } from 'react';
 import {
-  Wind, ArrowRight, Radio, Thermometer
+  Wind, ArrowRight, Radio, Thermometer, Factory, Fan, Filter, Cloud
 } from 'lucide-react';
 import { API } from '../config';
 import { useLanguage } from '../context/LanguageContext';
@@ -40,10 +40,11 @@ export default function AirflowDiagram() {
     fetchTelemetry();
   }, []);
 
-  const reading = liveData?.latest_reading || {};
-  const bedTemp = reading.temp != null ? reading.temp.toFixed(1) : '21.8';
+  const env = liveData?.environment || {};
+  const sensors = liveData?.sensors || {};
+  const bedTemp = env.temp != null ? Number(env.temp).toFixed(1) : '21.8';
   const mediaPercent = maintData?.filter?.healthIndex ? Math.round(maintData.filter.healthIndex) : 42;
-  const residualVoc = reading.tvoc != null ? `${Math.round(reading.tvoc / 4)}` : '14';
+  const residualVoc = env.tvoc != null ? `${Math.round(Number(env.tvoc) / 4)}` : '14';
 
   const sensorBoxStages = [
     {
@@ -70,7 +71,12 @@ export default function AirflowDiagram() {
       value: isThai ? '4 เซนเซอร์' : '4 Sensors',
       metric: isThai ? 'แผงเซนเซอร์ตรวจจับ' : 'Active Matrix',
       bgIcon: 'bg-[#dbe1ff] text-[#004ac6]',
-      chips: ['MQ-135 1.2 V', 'MQ-3 0.8 V', 'PM2.5 14', isThai ? 'NOx — จำลอง' : 'NOx — Simulated'],
+      chips: [
+        `MQ-135 ${sensors.mq135 != null ? Math.round(sensors.mq135) : '—'}`,
+        `MQ-3 ${sensors.mq3 != null ? Math.round(sensors.mq3) : '—'}`,
+        `PM2.5 ${env.pm25 != null ? Number(env.pm25).toFixed(1) : '—'}`,
+        `NO₂ ${sensors.no2 != null ? Number(sensors.no2).toFixed(2) : '—'}`,
+      ],
     },
     {
       id: 'mcu',
@@ -91,42 +97,42 @@ export default function AirflowDiagram() {
     },
   ];
 
-  // Telemetry drawer probes matching screenshots 1 & 5
+  // Telemetry drawer probes wired to real /api/dashboard/latest environment & sensors
   const probeRows = [
     {
       id: 'CCS811',
       target: isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOCs (TVOC)',
-      val: '64 ppb',
-      thresh: '120 ppb',
-      status: isThai ? 'ปกติ' : 'Normal',
+      val: env.tvoc != null ? `${Math.round(Number(env.tvoc))} ppb` : '—',
+      thresh: '500 ppb',
+      status: env.tvoc != null && Number(env.tvoc) > 500 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'MQ-3',
       target: isThai ? 'แอลกอฮอล์ และไอระเหยทินเนอร์' : 'Alcohol & Thinner Vapors',
-      val: '2100 ADC',
+      val: sensors.mq3 != null ? `${Math.round(Number(sensors.mq3))} ADC` : '—',
       thresh: '2800 ADC',
-      status: isThai ? 'ปกติ' : 'Normal',
+      status: sensors.mq3 != null && Number(sensors.mq3) > 2800 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'MQ-135',
       target: isThai ? 'เบนซีน, ควัน, แอมโมเนีย' : 'Benzene, Smoke, NH₃',
-      val: '1420 ADC',
+      val: sensors.mq135 != null ? `${Math.round(Number(sensors.mq135))} ADC` : '—',
       thresh: '2500 ADC',
-      status: isThai ? 'ปกติ' : 'Normal',
+      status: sensors.mq135 != null && Number(sensors.mq135) > 2500 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'MiCS-6814',
       target: isThai ? 'คาร์บอนมอนอกไซด์ (CO) และ NO₂' : 'Carbon Monoxide & NO₂',
-      val: '1100 mV',
-      thresh: '1500 mV',
-      status: isThai ? 'ปกติ' : 'Normal',
+      val: sensors.mics_co != null ? `${Number(sensors.mics_co).toFixed(1)} ppm` : '—',
+      thresh: '25.0 ppm',
+      status: sensors.mics_co != null && Number(sensors.mics_co) > 25 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'PMS5003',
       target: isThai ? 'ฝุ่นละอองอนุภาคขนาดเล็ก (PM2.5)' : 'Particulate Matter (PM2.5)',
-      val: '12.0 µg/m³',
+      val: env.pm25 != null ? `${Number(env.pm25).toFixed(1)} µg/m³` : '—',
       thresh: '37.5 µg/m³',
-      status: isThai ? 'ปกติ' : 'Normal',
+      status: env.pm25 != null && Number(env.pm25) > 37.5 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
     },
   ];
 
@@ -208,7 +214,7 @@ export default function AirflowDiagram() {
                 <div className="group flex flex-col items-center text-center">
                   <div className="w-full bg-[#faf8ff] rounded-2xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:bg-[#f2f3ff] hover:shadow-md min-h-[140px] border border-[#f1f5f9]">
                     <div className="w-12 h-12 rounded-full bg-[#dbe1ff] flex items-center justify-center text-[#00174b] mb-3 transition-transform duration-300 group-hover:scale-110">
-                      <span className="material-symbols-outlined text-[24px]">precision_manufacturing</span>
+                      <Factory size={22} />
                     </div>
                     <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'ห้องพ่นสี' : 'Spray Booth'}</span>
                     <span className="text-[12px] text-[#434655] mt-0.5 font-medium">{isThai ? 'จุดดึงอากาศต้นทาง' : 'Source Intake'}</span>
@@ -223,7 +229,7 @@ export default function AirflowDiagram() {
                 <div className="group flex flex-col items-center text-center relative">
                   <div className="w-full bg-[#faf8ff] rounded-2xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:bg-[#f2f3ff] hover:shadow-md min-h-[140px] border border-[#f1f5f9]">
                     <div className="w-12 h-12 rounded-full bg-[#d3e4fe] flex items-center justify-center text-[#0b1c30] mb-3 transition-transform duration-300 group-hover:scale-110">
-                      <span className="material-symbols-outlined text-[24px]">cyclone</span>
+                      <Fan size={22} />
                     </div>
                     <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'ท่อส่งลมไอเสีย' : 'Duct'}</span>
                     <span className="text-[12px] text-[#434655] mt-0.5 font-medium">{isThai ? 'แนวท่อส่งลมสาย A' : 'Transit Line A'}</span>
@@ -248,7 +254,7 @@ export default function AirflowDiagram() {
                     }`}
                   >
                     <div className="w-12 h-12 rounded-full bg-[#004ac6] flex items-center justify-center text-white mb-3 transition-transform duration-300 group-hover:scale-110 shadow-sm">
-                      <span className="material-symbols-outlined text-[24px]">filter_alt</span>
+                      <Filter size={22} />
                     </div>
                     <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'ชุดถ่านกัมมันต์ดูดซับ' : 'Carbon Scrubber'}</span>
                     <span className="text-[12px] text-[#004ac6] font-semibold mt-0.5 flex items-center gap-1">
@@ -270,7 +276,7 @@ export default function AirflowDiagram() {
                     className="w-full cursor-pointer bg-[#faf8ff] rounded-2xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:bg-[#f2f3ff] hover:shadow-md min-h-[140px] text-center border border-[#f1f5f9]"
                   >
                     <div className="w-12 h-12 rounded-full bg-[#e2e7ff] flex items-center justify-center text-[#131b2e] mb-3 transition-transform duration-300 group-hover:scale-110">
-                      <span className="material-symbols-outlined text-[24px]">cloud_done</span>
+                      <Cloud size={22} />
                     </div>
                     <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'ปล่องระบายอากาศ' : 'Exhaust Stack'}</span>
                     <span className="text-[12px] text-[#434655] mt-0.5 font-medium">{isThai ? 'ช่องระบายออกสู่บรรยากาศ' : 'Atmospheric Port'}</span>
@@ -318,7 +324,7 @@ export default function AirflowDiagram() {
                   <circle cx="625" cy="16" fill="#2563eb" r="4" />
                   <polygon fill="#2563eb" points="633,16 627,13 627,19" />
                   <circle cx="875" cy="16" fill="#2563eb" r="4" />
-                  <polygon fill="#875,16" points="883,16 877,13 877,19" />
+                  <polygon fill="#2563eb" points="883,16 877,13 877,19" />
                 </svg>
               </div>
 
@@ -590,7 +596,7 @@ export default function AirflowDiagram() {
                   <circle cx="690" cy="16" fill="#2563eb" r="4" />
                   <polygon fill="#2563eb" points="698,16 692,13 692,19" />
                   <circle cx="890" cy="16" fill="#2563eb" r="4" />
-                  <polygon fill="#898,16" points="898,16 892,13 892,19" />
+                  <polygon fill="#2563eb" points="898,16 892,13 892,19" />
                 </svg>
               </div>
             </div>
@@ -655,7 +661,7 @@ export default function AirflowDiagram() {
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    24.2
+                    {bedTemp}
                   </span>
                   <span className="text-[20px] font-normal text-[#434655]">°C</span>
                 </div>

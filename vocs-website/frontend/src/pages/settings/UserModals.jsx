@@ -182,6 +182,12 @@ export default function UserModals({
               </button>
             </div>
             <div className="py-4">
+              {userActionError && (
+                <div className="mb-3 p-3 rounded-xl bg-[#fee2e2] text-[#b91c1c] text-[12px] font-medium flex items-center gap-2">
+                  <ShieldAlert size={16} className="shrink-0" />
+                  <span>{userActionError}</span>
+                </div>
+              )}
               <span className="text-[12px] text-[#505f76] block mb-2">
                 {lang === 'TH' ? `ผู้ใช้: ${selectedUserForAction.name} (${selectedUserForAction.username})` : `User: ${selectedUserForAction.name}`}
               </span>
@@ -241,6 +247,12 @@ export default function UserModals({
               </button>
             </div>
             <div className="py-4">
+              {userActionError && (
+                <div className="mb-3 p-3 rounded-xl bg-[#fee2e2] text-[#b91c1c] text-[12px] font-medium flex items-center gap-2">
+                  <ShieldAlert size={16} className="shrink-0" />
+                  <span>{userActionError}</span>
+                </div>
+              )}
               <span className="text-[12px] text-[#505f76] block mb-2">
                 {lang === 'TH' ? `ผู้ใช้: ${selectedUserForAction.name} (${selectedUserForAction.username})` : `User: ${selectedUserForAction.name}`}
               </span>

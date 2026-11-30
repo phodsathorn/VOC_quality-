@@ -4,6 +4,8 @@ import { ChevronRight } from 'lucide-react';
 import DashboardSkeleton from '../components/DashboardSkeleton';
 import { calculatePm25Aqi, getAqiCategory } from '../components/ui';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import apiClient from '../services/apiClient';
 import { API } from '../config';
 
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
@@ -13,6 +15,13 @@ const REFRESH_INTERVAL_MS = 3000;
 
 export default function Dashboard() {
   const { t, isThai } = useLanguage();
+  const { user } = useAuth();
+  const userRole = user?.role || 'operator';
+  const canControlFans = ['admin', 'engineer', 'operator'].includes(userRole);
+  const canViewAlerts = userRole !== 'viewer';
+  const [chartMetric, setChartMetric] = useState('tvoc');
+  const [fanError, setFanError] = useState(null);
+  const [fanBusy, setFanBusy] = useState(false);
   const [data, setData] = useState(() => {
     try {
       const cached = localStorage.getItem('voc_cached_dashboard_v2');
@@ -85,8 +94,15 @@ export default function Dashboard() {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
-          const res = await fetch(url, { signal: controller.signal });
+          const token = localStorage.getItem('voc_auth_token') || '';
+          const res = await fetch(url, {
+            signal: controller.signal,
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          });
           clearTimeout(timeoutId);
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
           return await res.json();
         } catch (e) {
           clearTimeout(timeoutId);
@@ -187,6 +203,17 @@ export default function Dashboard() {
   const isStale = data?.is_stale ?? (!isOnline);
   const dataAgeSec = data?.data_age_seconds;
 
+  // Keep HeaderBar ONLINE/OFFLINE pill in sync with Dashboard live telemetry status
+  useEffect(() => {
+    if (data) {
+      window.dispatchEvent(
+        new CustomEvent('voc:device-status', {
+          detail: { isOnline: Boolean(isOnline && !isStale) },
+        })
+      );
+    }
+  }, [data, isOnline, isStale]);
+
   const [localFans, setLocalFans] = useState(() => {
     try {
       const saved = localStorage.getItem('voc_exp_fans_v1');
@@ -199,6 +226,9 @@ export default function Dashboard() {
   const activeFanCount = (fansState.fan1 ? 1 : 0) + (fansState.fan2 ? 1 : 0) + (fansState.fan3 ? 1 : 0);
 
   async function handleQuickToggleFan(fanKey) {
+    if (!canControlFans || fanBusy) return;
+    setFanBusy(true);
+    setFanError(null);
     const nextFans = {
       fan1: fanKey === 'fan1' ? !fansState.fan1 : Boolean(fansState.fan1),
       fan2: fanKey === 'fan2' ? !fansState.fan2 : Boolean(fansState.fan2),
@@ -207,23 +237,21 @@ export default function Dashboard() {
       preset: 'DASHBOARD_TOGGLE',
       updated_at: new Date().toISOString(),
     };
-    setLocalFans(nextFans);
     try {
-      localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFans));
-    } catch { /* ignore */ }
-    setData((prev) => (prev ? { ...prev, fans: { ...(prev.fans || {}), ...nextFans } } : prev));
-    try {
-      const token = localStorage.getItem('token') || '';
-      await fetch(`${API}/api/devices/BOX-001/fans`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(nextFans),
-      });
+      await apiClient.post('/api/devices/BOX-001/fans', nextFans);
+      setLocalFans(nextFans);
+      try {
+        localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFans));
+      } catch { /* ignore */ }
+      setData((prev) => (prev ? { ...prev, fans: { ...(prev.fans || {}), ...nextFans } } : prev));
     } catch (err) {
       console.warn('Quick fan toggle notice:', err);
+      setFanError(
+        err?.message || (isThai ? 'ไม่สามารถสั่งงานพัดลมได้' : 'Failed to toggle fan')
+      );
+      setTimeout(() => setFanError(null), 4000);
+    } finally {
+      setFanBusy(false);
     }
   }
 
@@ -311,122 +339,234 @@ export default function Dashboard() {
   const aqiPipPercent = Math.min(100, Math.max(0, (currentAqi / 100) * 100));
 
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
-  const allProbes = useMemo(() => [
-    {
-      id: 'CCS811 (TVOC)',
-      name: 'VOC MEMS',
-      target: isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOCs (TVOC)',
-      val: reading.tvoc != null ? `${Math.round(reading.tvoc)} ppb` : '64 ppb',
-      thresh: '120 ppb',
-      status: (reading.tvoc != null && reading.tvoc > 120) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'VOC MEMS',
-    },
-    {
-      id: 'CCS811 (eCO₂)',
-      name: 'Equivalent CO₂',
-      target: isThai ? 'คาร์บอนไดออกไซด์เทียบเท่า' : 'Equivalent CO₂ (eCO₂)',
-      val: reading.eco2 != null ? `${Math.round(reading.eco2)} ppm` : '450 ppm',
-      thresh: '1000 ppm',
-      status: (reading.eco2 != null && reading.eco2 > 1000) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'CO₂ Equiv',
-    },
-    {
-      id: 'MQ-135',
-      name: 'MOS Gas Sensor',
-      target: isThai ? 'เบนซีน, ควัน, แอมโมเนีย' : 'Benzene, Smoke, Ammonia',
-      val: reading.mq135 != null ? `${reading.mq135} ADC` : '1420 ADC',
-      thresh: '2500 ADC',
-      status: (reading.mq135 != null && reading.mq135 > 2500) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'MOS Gas',
-    },
-    {
-      id: 'MQ-3',
-      name: 'MOS Gas Sensor',
-      target: isThai ? 'แอลกอฮอล์, ทินเนอร์, ไอระเหย' : 'Alcohol, Thinner, Solvents',
-      val: reading.mq3 != null ? `${reading.mq3} ADC` : '2100 ADC',
-      thresh: '2800 ADC',
-      status: (reading.mq3 != null && reading.mq3 > 2800) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'MOS Gas',
-    },
-    {
-      id: 'MQ-2',
-      name: 'MOS Gas Sensor',
-      target: isThai ? 'ก๊าซไวไฟ, LPG, โพรเพน, มีเทน' : 'Combustible Gas, LPG, Methane',
-      val: reading.mq2 != null ? `${reading.mq2} ADC` : '1180 ADC',
-      thresh: '2000 ADC',
-      status: (reading.mq2 != null && reading.mq2 > 2000) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'MOS Gas',
-    },
-    {
-      id: 'MQ-8',
-      name: 'MOS Gas Sensor',
-      target: isThai ? 'ก๊าซไฮโดรเจน (H₂)' : 'Hydrogen Gas (H₂)',
-      val: reading.mq8 != null ? `${reading.mq8} ADC` : '1650 ADC',
-      thresh: '1800 ADC',
-      status: (reading.mq8 != null && reading.mq8 > 1800) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'MOS Gas',
-    },
-    {
-      id: 'MiCS-6814 (CO)',
-      name: 'Multi-Channel MEMS',
-      target: isThai ? 'คาร์บอนมอนอกไซด์ (CO)' : 'Carbon Monoxide (CO)',
-      val: reading.mics_co != null ? `${reading.mics_co} mV` : '1100 mV',
-      thresh: '1500 mV',
-      status: (reading.mics_co != null && reading.mics_co > 1500) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'Multi-MEMS',
-    },
-    {
-      id: 'MiCS-6814 (NO₂)',
-      name: 'Multi-Channel MEMS',
-      target: isThai ? 'ไนโตรเจนไดออกไซด์ (NO₂)' : 'Nitrogen Dioxide (NO₂)',
-      val: reading.no2 != null ? `${reading.no2} mV` : '820 mV',
-      thresh: '1200 mV',
-      status: (reading.no2 != null && reading.no2 > 1200) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'Multi-MEMS',
-    },
-    {
-      id: 'MiCS-6814 (NH₃)',
-      name: 'Multi-Channel MEMS',
-      target: isThai ? 'แอมโมเนีย (NH₃)' : 'Ammonia (NH₃)',
-      val: reading.nh3 != null ? `${reading.nh3} mV` : '1380 mV',
-      thresh: '1400 mV',
-      status: (reading.nh3 != null && reading.nh3 > 1400) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'Multi-MEMS',
-    },
-    {
-      id: 'PMS5003',
-      name: 'Optical Laser Sensor',
-      target: isThai ? 'ฝุ่นละอองอนุภาค (PM2.5 / PM10)' : 'Particulate Matter (PM2.5)',
-      val: reading.pm25 != null ? `${Number(reading.pm25).toFixed(1)} µg/m³` : '12.0 µg/m³',
-      thresh: '37.5 µg/m³',
-      status: (reading.pm25 != null && reading.pm25 > 37.5) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'Optical Laser',
-    },
-    {
-      id: 'DHT22 (Temp)',
-      name: 'Capacitive / RTD',
-      target: isThai ? 'อุณหภูมิห้องพ่นสี' : 'Chamber Temperature',
-      val: reading.temp != null ? `${Number(reading.temp).toFixed(1)} °C` : '28.5 °C',
-      thresh: '38.0 °C',
-      status: (reading.temp != null && reading.temp > 38) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'Capacitive/RTD',
-    },
-    {
-      id: 'DHT22 (Humidity)',
-      name: 'Capacitive / RTD',
-      target: isThai ? 'ความชื้นสัมพัทธ์ในบรรยากาศ' : 'Relative Humidity (%RH)',
-      val: reading.rh != null ? `${Number(reading.rh).toFixed(1)} %RH` : '55.2 %RH',
-      thresh: '75.0 %RH',
-      status: (reading.rh != null && reading.rh > 75) ? (isThai ? 'เฝ้าระวัง' : 'Warning') : (isThai ? 'ปกติ' : 'Normal'),
-      type: 'Capacitive/RTD',
-    },
-  ], [
+  const allProbes = useMemo(() => {
+    const buildProbe = ({ id, name, target, raw, unit, decimals, thresh, threshVal, type }) => {
+      const hasValue = raw != null && Number.isFinite(Number(raw)) && !(id === 'PMS5003' && Number(raw) < 0);
+      const num = hasValue ? Number(raw) : null;
+      const isWarning = hasValue && num > threshVal;
+      const formatted = hasValue
+        ? `${decimals != null ? num.toFixed(decimals) : Math.round(num)} ${unit}`
+        : '—';
+      const status = !hasValue
+        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
+        : isWarning
+          ? (isThai ? 'เฝ้าระวัง' : 'Warning')
+          : (isThai ? 'ปกติ' : 'Normal');
+      return { id, name, target, val: formatted, thresh, status, isWarning, hasValue, type };
+    };
+
+    return [
+      buildProbe({
+        id: 'CCS811 (TVOC)',
+        name: 'VOC MEMS',
+        target: isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOCs (TVOC)',
+        raw: reading.tvoc,
+        unit: 'ppb',
+        thresh: '120 ppb',
+        threshVal: 120,
+        type: 'VOC MEMS',
+      }),
+      buildProbe({
+        id: 'CCS811 (eCO₂)',
+        name: 'Equivalent CO₂',
+        target: isThai ? 'คาร์บอนไดออกไซด์เทียบเท่า' : 'Equivalent CO₂ (eCO₂)',
+        raw: reading.eco2,
+        unit: 'ppm',
+        thresh: '1000 ppm',
+        threshVal: 1000,
+        type: 'CO₂ Equiv',
+      }),
+      buildProbe({
+        id: 'MQ-135',
+        name: 'MOS Gas Sensor',
+        target: isThai ? 'เบนซีน, ควัน, แอมโมเนีย' : 'Benzene, Smoke, Ammonia',
+        raw: reading.mq135,
+        unit: 'ADC',
+        thresh: '2500 ADC',
+        threshVal: 2500,
+        type: 'MOS Gas',
+      }),
+      buildProbe({
+        id: 'MQ-3',
+        name: 'MOS Gas Sensor',
+        target: isThai ? 'แอลกอฮอล์, ทินเนอร์, ไอระเหย' : 'Alcohol, Thinner, Solvents',
+        raw: reading.mq3,
+        unit: 'ADC',
+        thresh: '2800 ADC',
+        threshVal: 2800,
+        type: 'MOS Gas',
+      }),
+      buildProbe({
+        id: 'MQ-2',
+        name: 'MOS Gas Sensor',
+        target: isThai ? 'ก๊าซไวไฟ, LPG, โพรเพน, มีเทน' : 'Combustible Gas, LPG, Methane',
+        raw: reading.mq2,
+        unit: 'ADC',
+        thresh: '2000 ADC',
+        threshVal: 2000,
+        type: 'MOS Gas',
+      }),
+      buildProbe({
+        id: 'MQ-8',
+        name: 'MOS Gas Sensor',
+        target: isThai ? 'ก๊าซไฮโดรเจน (H₂)' : 'Hydrogen Gas (H₂)',
+        raw: reading.mq8,
+        unit: 'ADC',
+        thresh: '1800 ADC',
+        threshVal: 1800,
+        type: 'MOS Gas',
+      }),
+      buildProbe({
+        id: 'MiCS-6814 (CO)',
+        name: 'Multi-Channel MEMS',
+        target: isThai ? 'คาร์บอนมอนอกไซด์ (CO)' : 'Carbon Monoxide (CO)',
+        raw: reading.mics_co,
+        unit: 'mV',
+        thresh: '1500 mV',
+        threshVal: 1500,
+        type: 'Multi-MEMS',
+      }),
+      buildProbe({
+        id: 'MiCS-6814 (NO₂)',
+        name: 'Multi-Channel MEMS',
+        target: isThai ? 'ไนโตรเจนไดออกไซด์ (NO₂)' : 'Nitrogen Dioxide (NO₂)',
+        raw: reading.no2,
+        unit: 'mV',
+        thresh: '1200 mV',
+        threshVal: 1200,
+        type: 'Multi-MEMS',
+      }),
+      buildProbe({
+        id: 'MiCS-6814 (NH₃)',
+        name: 'Multi-Channel MEMS',
+        target: isThai ? 'แอมโมเนีย (NH₃)' : 'Ammonia (NH₃)',
+        raw: reading.nh3,
+        unit: 'mV',
+        thresh: '1400 mV',
+        threshVal: 1400,
+        type: 'Multi-MEMS',
+      }),
+      buildProbe({
+        id: 'PMS5003',
+        name: 'Optical Laser Sensor',
+        target: isThai ? 'ฝุ่นละอองอนุภาค (PM2.5 / PM10)' : 'Particulate Matter (PM2.5)',
+        raw: reading.pm25,
+        unit: 'µg/m³',
+        decimals: 1,
+        thresh: '37.5 µg/m³',
+        threshVal: 37.5,
+        type: 'Optical Laser',
+      }),
+      buildProbe({
+        id: 'DHT22 (Temp)',
+        name: 'Capacitive / RTD',
+        target: isThai ? 'อุณหภูมิห้องพ่นสี' : 'Chamber Temperature',
+        raw: reading.temp,
+        unit: '°C',
+        decimals: 1,
+        thresh: '38.0 °C',
+        threshVal: 38,
+        type: 'Capacitive/RTD',
+      }),
+      buildProbe({
+        id: 'DHT22 (Humidity)',
+        name: 'Capacitive / RTD',
+        target: isThai ? 'ความชื้นสัมพัทธ์ในบรรยากาศ' : 'Relative Humidity (%RH)',
+        raw: reading.rh,
+        unit: '%RH',
+        decimals: 1,
+        thresh: '75.0 %RH',
+        threshVal: 75,
+        type: 'Capacitive/RTD',
+      }),
+    ];
+  }, [
     reading.tvoc, reading.eco2, reading.mq135, reading.mq3,
     reading.mq2, reading.mq8, reading.mics_co, reading.no2,
     reading.nh3, reading.pm25, reading.temp, reading.rh, isThai
   ]);
 
-  const hasWarning = allProbes.some((p) => p.status === 'Warning');
+  const hasWarning = allProbes.some((p) => p.isWarning);
+
+  // Build real 24h trend chart geometry from API history
+  const trendChart = useMemo(() => {
+    const isPm = chartMetric === 'pm25';
+    const warnVal = isPm ? 37.5 : 80;
+    const critVal = isPm ? 75 : 120;
+    const validPoints = (Array.isArray(history) ? history : [])
+      .map((item) => {
+        const rawVal = isPm ? item?.pm25 : item?.tvoc;
+        const val = rawVal != null ? Number(rawVal) : NaN;
+        const ts = item?.recorded_at || item?.timestamp || item?.time || null;
+        return Number.isFinite(val) && val >= 0 ? { val, ts } : null;
+      })
+      .filter(Boolean);
+
+    const width = 700;
+    const height = 160;
+    const padTop = 12;
+    const padBottom = 8;
+    const usableH = height - padTop - padBottom;
+
+    if (validPoints.length === 0) {
+      return {
+        hasData: false,
+        warnVal,
+        critVal,
+        linePath: '',
+        areaPath: '',
+        lastPoint: null,
+        warnY: 76,
+        critY: 36,
+        axisLabels: [],
+      };
+    }
+
+    const maxDataVal = validPoints.reduce((mx, p) => Math.max(mx, p.val), 0);
+    const yMax = Math.max(critVal * 1.25, maxDataVal * 1.15, 10);
+    const toY = (v) => Number((padTop + usableH * (1 - Math.min(v, yMax) / yMax)).toFixed(1));
+
+    const coords =
+      validPoints.length === 1
+        ? [
+            { x: 0, y: toY(validPoints[0].val) },
+            { x: width, y: toY(validPoints[0].val) },
+          ]
+        : validPoints.map((p, i) => ({
+            x: Number(((i / (validPoints.length - 1)) * width).toFixed(1)),
+            y: toY(p.val),
+          }));
+
+    const linePath = coords
+      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x},${pt.y}`)
+      .join(' ');
+    const lastPoint = coords[coords.length - 1];
+    const areaPath = `${linePath} L ${lastPoint.x},${height} L ${coords[0].x},${height} Z`;
+
+    // Build 5 evenly spaced axis labels
+    const formatTick = (ts) => {
+      if (!ts) return '';
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return String(ts).slice(0, 5);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    };
+    const idxs = [0, 0.25, 0.5, 0.75].map((f) =>
+      Math.min(validPoints.length - 1, Math.floor(f * (validPoints.length - 1)))
+    );
+    const axisLabels = idxs.map((i) => formatTick(validPoints[i]?.ts) || '—');
+
+    return {
+      hasData: true,
+      warnVal,
+      critVal,
+      linePath,
+      areaPath,
+      lastPoint,
+      warnY: toY(warnVal),
+      critY: toY(critVal),
+      axisLabels,
+    };
+  }, [history, chartMetric]);
 
   if (!data) {
     return <DashboardSkeleton isColdStarting={isColdStarting} onRetry={() => fetchAll()} />;
@@ -442,34 +582,15 @@ export default function Dashboard() {
       : `${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} Today`;
   };
 
-  // Recent alerts formatted (Safe date and field fallback)
+  // Recent alerts formatted (No fake fallback alerts when live alerts list is empty)
   const displayAlerts = alerts && alerts.length > 0
     ? alerts.slice(0, 3).map((a, idx) => ({
         id: a.id || idx,
         color: a.level === 'Critical' ? '#ba1a1a' : a.level === 'High' ? '#F59E0B' : '#00CC66',
-        text: a.message || a.title || (isThai ? 'ตรวจสอบความเร็วลมระบายอากาศอยู่ในเกณฑ์ปกติ' : 'Exhaust velocity verified'),
+        text: a.message || a.title || (isThai ? 'เหตุการณ์แจ้งเตือนระบบ' : 'System alert event'),
         time: formatAlertTime(a.created_at || a.time || a.timestamp),
       }))
-    : [
-        {
-          id: 1,
-          color: '#00CC66',
-          text: isThai ? 'ตรวจสอบความเร็วลมระบายอากาศอยู่ในเกณฑ์ปกติ' : 'Exhaust velocity verified at nominal airflow',
-          time: isThai ? '14:20 วันนี้' : '14:20 Today',
-        },
-        {
-          id: 2,
-          color: '#F59E0B',
-          text: isThai ? 'ระดับสารระเหย VOC กลับสู่เกณฑ์ปกติในห้องพ่นสีที่ 1' : 'Transient VOC spike normalized in Booth 1',
-          time: isThai ? '11:45 วันนี้' : '11:45 Today',
-        },
-        {
-          id: 3,
-          color: '#00CC66',
-          text: isThai ? 'ระบบฟอกอากาศทำงานที่ประสิทธิภาพ 94.2%' : 'Scrubber efficiency stabilized at 94.2%',
-          time: isThai ? '09:15 วันนี้' : '09:15 Today',
-        },
-      ];
+    : [];
 
   const hasEco2 = Number.isFinite(reading.eco2);
   const eco2AboveTarget = hasEco2 && reading.eco2 >= 1000;
@@ -636,7 +757,9 @@ export default function Dashboard() {
               />
             </div>
             <span className="text-[11px] text-[#505f76]">
-              {isThai ? 'คลิกปุ่มด้านล่างเพื่อเปิด/ปิดพัดลมแต่ละตัว' : 'Click pills below to toggle each fan'}
+              {canControlFans
+                ? (isThai ? 'คลิกปุ่มด้านล่างเพื่อเปิด/ปิดพัดลมแต่ละตัว' : 'Click pills below to toggle each fan')
+                : (isThai ? 'โหมดอ่านอย่างเดียว (ไม่มีสิทธิ์ควบคุมพัดลม)' : 'Read-only view (fan control restricted)')}
             </span>
           </div>
 
@@ -650,26 +773,40 @@ export default function Dashboard() {
             </span>
           </div>
 
+          {fanError && (
+            <p className="text-[11px] text-[#ba1a1a] font-medium leading-tight">{fanError}</p>
+          )}
+
           {/* Bottom Interactive 3-Fan Toggle Pills */}
           <div className="grid grid-cols-3 gap-1.5 pt-1">
             {[
-              { key: 'fan1', label: 'IN1 (G25)', active: fansState.fan1 },
-              { key: 'fan2', label: 'IN2 (G26)', active: fansState.fan2 },
-              { key: 'fan3', label: 'IN3 (G4)', active: fansState.fan3 },
+              { key: 'fan1', shortLabel: 'IN1', pin: 'G25', label: 'IN1 (G25)', active: fansState.fan1 },
+              { key: 'fan2', shortLabel: 'IN2', pin: 'G26', label: 'IN2 (G26)', active: fansState.fan2 },
+              { key: 'fan3', shortLabel: 'IN3', pin: 'G4', label: 'IN3 (G4)', active: fansState.fan3 },
             ].map((f) => (
               <button
                 key={f.key}
                 type="button"
+                disabled={!canControlFans || fanBusy}
                 onClick={() => handleQuickToggleFan(f.key)}
-                className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`px-1.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all flex flex-col items-center justify-center gap-0.5 ${
+                  canControlFans ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'
+                } ${
                   f.active
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100'
                     : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
                 }`}
-                title={isThai ? `คลิกเพื่อสลับสถานะ ${f.label}` : `Click to toggle ${f.label}`}
+                title={
+                  canControlFans
+                    ? (isThai ? `คลิกเพื่อสลับสถานะ ${f.label}` : `Click to toggle ${f.label}`)
+                    : (isThai ? `${f.label} (อ่านอย่างเดียว)` : `${f.label} (read-only)`)
+                }
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${f.active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                <span className="truncate">{f.label}</span>
+                <span className="flex items-center gap-1 leading-tight">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${f.active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  <span>{f.shortLabel}</span>
+                </span>
+                <span className="text-[9.5px] opacity-75 leading-tight">{f.pin}</span>
               </button>
             ))}
           </div>
@@ -718,58 +855,113 @@ export default function Dashboard() {
           {/* Header */}
           <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
             <span className="text-[13px] font-semibold text-[#505f76] uppercase tracking-wider">
-              {t('tvocLast24h', 'TVOC, last 24 hours')}
+              {chartMetric === 'tvoc'
+                ? t('tvocLast24h', 'TVOC, last 24 hours')
+                : (isThai ? 'PM2.5 ย้อนหลัง 24 ชั่วโมง' : 'PM2.5, last 24 hours')}
             </span>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-3 text-[11px] font-medium">
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-0.5 bg-[#F59E0B]" />
-                  <span className="text-[#F59E0B]">{isThai ? 'เฝ้าระวัง 80 ppb' : 'Warning 80 ppb'}</span>
+                  <span className="text-[#F59E0B]">
+                    {chartMetric === 'tvoc'
+                      ? (isThai ? 'เฝ้าระวัง 80 ppb' : 'Warning 80 ppb')
+                      : (isThai ? 'เฝ้าระวัง 37.5 µg/m³' : 'Warning 37.5 µg/m³')}
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-0.5 bg-[#ba1a1a]" />
-                  <span className="text-[#ba1a1a]">{isThai ? 'วิกฤต 120 ppb' : 'Critical 120 ppb'}</span>
+                  <span className="text-[#ba1a1a]">
+                    {chartMetric === 'tvoc'
+                      ? (isThai ? 'วิกฤต 120 ppb' : 'Critical 120 ppb')
+                      : (isThai ? 'วิกฤต 75 µg/m³' : 'Critical 75 µg/m³')}
+                  </span>
                 </div>
               </div>
-              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#eaedff] text-[#131b2e] text-[12px] font-medium cursor-pointer hover:bg-[#dbe1ff] transition-colors">
-                <span>{isThai ? 'ตัวชี้วัด: TVOC' : 'Metric: TVOC'}</span>
+              <button
+                type="button"
+                onClick={() => setChartMetric((m) => (m === 'tvoc' ? 'pm25' : 'tvoc'))}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#eaedff] text-[#131b2e] text-[12px] font-medium cursor-pointer hover:bg-[#dbe1ff] transition-colors"
+                title={isThai ? 'คลิกเพื่อสลับระหว่าง TVOC และ PM2.5' : 'Click to toggle between TVOC and PM2.5'}
+              >
+                <span>
+                  {isThai
+                    ? `ตัวชี้วัด: ${chartMetric === 'tvoc' ? 'TVOC' : 'PM2.5'}`
+                    : `Metric: ${chartMetric === 'tvoc' ? 'TVOC' : 'PM2.5'}`}
+                </span>
                 <ChevronRight size={14} className="rotate-90 text-[#505f76]" />
-              </div>
+              </button>
             </div>
           </div>
 
-          {/* SVG Line Chart Canvas strictly matching dashboard_2 */}
+          {/* Dynamic 24h SVG Line Chart driven by live API history */}
           <div className="w-full flex-1 flex flex-col justify-end">
-            <div className="relative w-full h-44 lg:h-56 2xl:h-64">
-              <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 700 160">
-                <defs>
-                  <linearGradient id="tvocAreaGradient" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#2563EB" stopOpacity={0.12} />
-                    <stop offset="100%" stopColor="#2563EB" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                {/* Warning threshold line: 80 ppb marked at y=76 */}
-                <line stroke="#F59E0B" strokeDasharray="4 4" strokeOpacity={0.8} strokeWidth={1.2} x1="0" x2="700" y1="76" y2="76" />
-                {/* Critical threshold line: 120 ppb marked at y=36 */}
-                <line stroke="#EF4444" strokeDasharray="4 4" strokeOpacity={0.8} strokeWidth={1.5} x1="0" x2="700" y1="36" y2="36" />
-                {/* Area Fill Under Curve */}
-                <path d="M 0,130 C 70,125 120,95 180,98 C 240,102 280,118 350,112 C 420,106 480,52 540,65 C 600,78 650,88 700,82 L 700,160 L 0,160 Z" fill="url(#tvocAreaGradient)" />
-                {/* Primary Trend Stroke (Strict 2px) */}
-                <path d="M 0,130 C 70,125 120,95 180,98 C 240,102 280,118 350,112 C 420,106 480,52 540,65 C 600,78 650,88 700,82" fill="none" stroke="#2563EB" strokeLinecap="round" strokeWidth={2} />
-                {/* Live Telemetry Active Pulse Node (matching dashboard_2 1:1) */}
-                <circle cx="700" cy="82" fill="#2563EB" r="4" />
-                <circle cx="700" cy="82" fill="#2563EB" opacity={0.25} r="8" />
-              </svg>
-            </div>
+            {trendChart.hasData ? (
+              <>
+                <div className="relative w-full h-44 lg:h-56 2xl:h-64">
+                  <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 700 160">
+                    <defs>
+                      <linearGradient id="tvocAreaGradient" x1="0" x2="0" y1="0" y2="1">
+                        <stop offset="0%" stopColor="#2563EB" stopOpacity={0.14} />
+                        <stop offset="100%" stopColor="#2563EB" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+                    <line
+                      stroke="#F59E0B"
+                      strokeDasharray="4 4"
+                      strokeOpacity={0.8}
+                      strokeWidth={1.2}
+                      x1="0"
+                      x2="700"
+                      y1={trendChart.warnY}
+                      y2={trendChart.warnY}
+                    />
+                    <line
+                      stroke="#EF4444"
+                      strokeDasharray="4 4"
+                      strokeOpacity={0.8}
+                      strokeWidth={1.5}
+                      x1="0"
+                      x2="700"
+                      y1={trendChart.critY}
+                      y2={trendChart.critY}
+                    />
+                    <path d={trendChart.areaPath} fill="url(#tvocAreaGradient)" />
+                    <path
+                      d={trendChart.linePath}
+                      fill="none"
+                      stroke="#2563EB"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                    />
+                    {trendChart.lastPoint && (
+                      <>
+                        <circle cx={trendChart.lastPoint.x} cy={trendChart.lastPoint.y} fill="#2563EB" r="4" />
+                        <circle cx={trendChart.lastPoint.x} cy={trendChart.lastPoint.y} fill="#2563EB" opacity={0.25} r="8" />
+                      </>
+                    )}
+                  </svg>
+                </div>
 
-            {/* Bottom Axis Time Labels */}
-            <div className="flex justify-between items-center pt-4 text-[12px] font-medium text-[#505f76]">
-              <span>00:00</span>
-              <span>06:00</span>
-              <span>12:00</span>
-              <span>18:00</span>
-              <span className="text-[#004ac6] font-semibold">{isThai ? 'ตอนนี้' : 'Now'}</span>
-            </div>
+                {/* Bottom Axis Time Labels from real history timestamps */}
+                <div className="flex justify-between items-center pt-4 text-[12px] font-medium text-[#505f76] tabular-nums">
+                  {trendChart.axisLabels.map((lbl, idx) => (
+                    <span key={idx}>{lbl}</span>
+                  ))}
+                  <span className="text-[#004ac6] font-semibold">{isThai ? 'ตอนนี้' : 'Now'}</span>
+                </div>
+              </>
+            ) : (
+              <div className="h-44 lg:h-56 2xl:h-64 rounded-2xl bg-[#f8f9ff] border border-dashed border-[#dbe1ff] flex flex-col items-center justify-center text-center px-4">
+                <p className="text-[14px] font-medium text-[#505f76]">
+                  {isThai ? 'ยังไม่มีข้อมูลประวัติย้อนหลัง 24 ชั่วโมง' : 'No 24-hour history data available yet'}
+                </p>
+                <p className="text-[12px] text-[#8492a6] mt-1">
+                  {isThai ? 'กราฟจะแสดงอัตโนมัติเมื่อกล่องเซนเซอร์ส่งข้อมูลเข้ามา' : 'Trend line will populate automatically once telemetry is recorded'}
+                </p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -872,37 +1064,45 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* ── Block 4: Recent Alerts (Strictly 3 Items matching dashboard_2) ── */}
+      {/* ── Block 4: Recent Alerts ── */}
       <section className="bg-white rounded-3xl 2xl:rounded-[2rem] p-5 sm:p-7 2xl:p-9">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-[20px] font-semibold text-[#131b2e]">{t('recentAlerts', 'Recent alerts')}</h2>
-          <Link to="/alerts" className="text-[13px] font-semibold text-[#004ac6] hover:underline inline-flex items-center gap-1">
-            <span>{t('viewAllAlerts', 'View all alerts')}</span>
-            <span>→</span>
-          </Link>
+          {canViewAlerts && (
+            <Link to="/alerts" className="text-[13px] font-semibold text-[#004ac6] hover:underline inline-flex items-center gap-1">
+              <span>{t('viewAllAlerts', 'View all alerts')}</span>
+              <span>→</span>
+            </Link>
+          )}
         </div>
 
-        <div className="flex flex-col">
-          {displayAlerts.map((alert, index) => (
-            <div
-              key={alert.id || index}
-              className={`flex items-center justify-between py-3.5 ${
-                index < displayAlerts.length - 1 ? 'border-b border-[#eaedff]' : ''
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: alert.color }}
-                />
-                <span className="text-[14px] text-[#131b2e] wrap-anywhere">{alert.text}</span>
+        {displayAlerts.length > 0 ? (
+          <div className="flex flex-col">
+            {displayAlerts.map((alert, index) => (
+              <div
+                key={alert.id || index}
+                className={`flex items-center justify-between py-3.5 ${
+                  index < displayAlerts.length - 1 ? 'border-b border-[#eaedff]' : ''
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: alert.color }}
+                  />
+                  <span className="text-[14px] text-[#131b2e] wrap-anywhere">{alert.text}</span>
+                </div>
+                <span className="text-[12px] text-[#505f76] font-medium shrink-0 ml-4">
+                  {alert.time}
+                </span>
               </div>
-              <span className="text-[12px] text-[#505f76] font-medium shrink-0 ml-4">
-                {alert.time}
-              </span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="py-6 text-center text-[13px] text-[#505f76] bg-[#f8f9ff] rounded-2xl border border-dashed border-[#dbe1ff]">
+            {isThai ? 'ไม่มีรายการแจ้งเตือนล่าสุด — ระบบอยู่ในสถานะปกติ' : 'No recent alerts — all channels nominal'}
+          </div>
+        )}
       </section>
 
       {/* Sub-State Right-side Drawer: Live sensor telemetry */}
@@ -921,6 +1121,8 @@ export default function Dashboard() {
         onClose={() => setIsRadarModalOpen(false)}
         solventMatch={solventMatch}
         detectedLabel={detectedLabel}
+        sensors={reading}
+        isOnline={isOnline}
       />
     </div>
   );

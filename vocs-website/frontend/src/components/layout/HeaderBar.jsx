@@ -1,15 +1,30 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Menu, Activity, Bell } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 
 export default function HeaderBar({
   setMobileMenuOpen,
   isDeviceOnline,
   activeAlertsCount,
-  lastUpdated,
 }) {
   const { t, isThai, lang, setLang } = useLanguage();
+  const { user } = useAuth();
+  const canViewAlerts = (user?.role || 'operator') !== 'viewer';
+
+  const [clockText, setClockText] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+  );
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setClockText(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+      );
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
     <header className="sticky top-0 z-10 h-16 bg-white/90 backdrop-blur-md border-b border-[#e2e8f0] px-3 sm:px-4 md:px-8 flex items-center justify-between shadow-xs gap-2">
@@ -53,8 +68,8 @@ export default function HeaderBar({
 
       {/* Right: Updated time + Language toggle + Notifications Bell */}
       <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-        <span className="hidden md:inline-block text-[12px] font-medium text-[#505f76] select-none">
-          {t('updated', 'Updated')} {(lastUpdated || new Date()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}
+        <span className="hidden md:inline-block text-[12px] font-medium text-[#505f76] select-none tabular-nums">
+          {t('updated', 'Updated')} {clockText}
         </span>
 
         {/* TH/EN toggle */}
@@ -83,17 +98,19 @@ export default function HeaderBar({
           </button>
         </div>
 
-        {/* Notifications Bell */}
-        <Link
-          to="/alerts"
-          title="Notifications"
-          className="relative p-2 rounded-full hover:bg-[#eaedff] text-[#505f76] hover:text-[#131b2e] transition-colors flex items-center justify-center"
-        >
-          <Bell size={20} />
-          {activeAlertsCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#ba1a1a]" />
-          )}
-        </Link>
+        {/* Notifications Bell (hidden for viewer role) */}
+        {canViewAlerts && (
+          <Link
+            to="/alerts"
+            title={isThai ? 'การแจ้งเตือน' : 'Notifications'}
+            className="relative p-2 rounded-full hover:bg-[#eaedff] text-[#505f76] hover:text-[#131b2e] transition-colors flex items-center justify-center"
+          >
+            <Bell size={20} />
+            {activeAlertsCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#ba1a1a]" />
+            )}
+          </Link>
+        )}
       </div>
     </header>
   );

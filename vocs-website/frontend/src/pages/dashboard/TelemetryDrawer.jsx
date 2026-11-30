@@ -22,7 +22,7 @@ export default function TelemetryDrawer({
       />
       <aside
         aria-label="Live sensor telemetry"
-        className="fixed top-0 right-0 h-full w-full sm:w-[520px] max-w-[100vw] bg-white shadow-2xl z-50 flex flex-col justify-between border-l border-[#eaedff] transition-transform duration-300 translate-x-0"
+        className="fixed top-0 right-0 h-full w-full sm:w-[580px] max-w-[100vw] bg-white shadow-2xl z-50 flex flex-col justify-between border-l border-[#eaedff] transition-transform duration-300 translate-x-0"
       >
         <div className="flex flex-col h-full overflow-hidden">
           {/* Drawer Header */}
@@ -69,34 +69,36 @@ export default function TelemetryDrawer({
             </div>
 
             <div className="border border-[#eaedff] rounded-2xl overflow-x-auto bg-white shadow-xs">
-              <table className="w-full text-left border-collapse text-[13px] min-w-[440px]">
+              <table className="w-full text-left border-collapse text-[12.5px]">
                 <thead>
-                  <tr className="bg-[#f2f3ff] border-b border-[#eaedff] text-[#505f76] font-medium text-[12px]">
-                    <th className="py-2.5 px-3 whitespace-nowrap">{t('sensorIdCol')}</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">{t('targetGasCol')}</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('valueCol')}</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('thresholdCol')}</th>
-                    <th className="py-2.5 px-3 text-center whitespace-nowrap">{t('statusCol')}</th>
+                  <tr className="bg-[#f2f3ff] border-b border-[#eaedff] text-[#505f76] font-medium text-[11.5px]">
+                    <th className="py-2.5 px-2.5 whitespace-nowrap">{t('sensorIdCol', isThai ? 'เซนเซอร์' : 'Sensor')}</th>
+                    <th className="py-2.5 px-2.5">{t('targetGasCol', isThai ? 'ก๊าซเป้าหมาย' : 'Target')}</th>
+                    <th className="py-2.5 px-2.5 text-right whitespace-nowrap">{t('valueCol', isThai ? 'ค่าที่วัดได้' : 'Value')}</th>
+                    <th className="py-2.5 px-2.5 text-right whitespace-nowrap">{t('thresholdCol', isThai ? 'เกณฑ์' : 'Threshold')}</th>
+                    <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{t('statusCol', isThai ? 'สถานะ' : 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
                   {allProbes.map((probe) => (
                     <tr key={probe.id} className="hover:bg-[#eaedff]/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-[#004ac6] whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 font-semibold text-[#004ac6] whitespace-nowrap">
                         <div className="flex flex-col">
                           <span>{probe.id}</span>
                           <span className="text-[10px] text-[#505f76] font-normal">{probe.name}</span>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-[#131b2e] whitespace-nowrap text-xs font-medium">{probe.target}</td>
-                      <td className="py-2.5 px-3 text-right font-medium tabular-nums whitespace-nowrap">{probe.val}</td>
-                      <td className="py-2.5 px-3 text-right text-[#505f76] tabular-nums whitespace-nowrap">{probe.thresh}</td>
-                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-[#131b2e] text-xs font-medium leading-snug">{probe.target}</td>
+                      <td className="py-2.5 px-2.5 text-right font-medium tabular-nums whitespace-nowrap">{probe.val}</td>
+                      <td className="py-2.5 px-2.5 text-right text-[#505f76] tabular-nums whitespace-nowrap">{probe.thresh}</td>
+                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
-                            probe.status === 'Warning' || probe.status === 'เฝ้าระวัง'
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+                            probe.isWarning
                               ? 'bg-amber-50 text-amber-800 border-amber-200/80'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                              : probe.hasValue === false
+                                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
                           }`}
                         >
                           {probe.status}
@@ -111,14 +113,18 @@ export default function TelemetryDrawer({
             {/* Quick Summary Card inside Drawer */}
             <div className="mt-5 p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff]">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[12px] font-semibold text-[#131b2e]">{t('samplingRateLabel')}</span>
-                <span className="text-[12px] text-[#505f76]">{t('samplingRateContinuous')}</span>
+                <span className="text-[12px] font-semibold text-[#131b2e]">{t('samplingRateLabel', isThai ? 'อัตราการสุ่มตัวอย่าง' : 'Sampling rate')}</span>
+                <span className="text-[12px] text-[#505f76]">{t('samplingRateContinuous', isThai ? 'ต่อเนื่อง (3 วินาที)' : 'Continuous (3s)')}</span>
               </div>
               <div className="w-full bg-[#e2e7ff] h-1.5 rounded-full overflow-hidden">
                 <div className="bg-[#004ac6] h-full rounded-full w-full" />
               </div>
               <p className="text-[11px] text-[#505f76] mt-2">
-                {t('latestSyncNotice')}: {reading?.recorded_at ? new Date(reading.recorded_at).toLocaleTimeString() : (isThai ? '3 วินาทีที่แล้ว' : '3 seconds ago')} {isThai ? 'ผ่านเกตเวย์ Modbus TCP' : 'via Modbus TCP gateway'}.
+                {`${isThai ? 'ซิงค์ล่าสุด' : 'Last synced'}: ${
+                  reading?.recorded_at
+                    ? new Date(reading.recorded_at).toLocaleTimeString()
+                    : (isThai ? 'ไม่มีข้อมูล' : 'No data')
+                } · ${isThai ? 'ผ่านเกตเวย์ Modbus TCP' : 'via Modbus TCP gateway'}`}
               </p>
             </div>
           </div>

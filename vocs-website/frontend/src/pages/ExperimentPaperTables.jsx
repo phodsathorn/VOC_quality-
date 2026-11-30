@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Download, FileSpreadsheet, PlusCircle, Sparkles, CheckCircle2, Table as TableIcon, RotateCcw } from 'lucide-react';
 import { API } from '../config';
+import apiClient from '../services/apiClient';
 
 const RL_OHMS = 10000;
 const VC_VOLTS = 5.0;
@@ -23,6 +24,7 @@ const DEFAULT_SINGLE_RUNS = [
     substanceTh: 'สีฝุ่น (Powder Dust)',
     substanceEn: 'Powder Coating Dust',
     dose: '0.5 กรัม',
+    doseEn: '0.5 g',
     aiPred: 'DUST / AMBIENT',
     sensors: [
       { id: '1. MQ-3', base: 380, peak: 392, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
@@ -40,6 +42,7 @@ const DEFAULT_SINGLE_RUNS = [
     substanceTh: 'แอลกอฮอล์ (Alcohol 70%)',
     substanceEn: 'Alcohol 70%',
     dose: '0.3 ml (~6 หยด)',
+    doseEn: '0.3 ml (~6 drops)',
     aiPred: 'ALCOHOL (96.4%)',
     sensors: [
       { id: '1. MQ-3', base: 380, peak: 2450, unit: 'ADC counts', t90: '18', t10: '6.5', cleanRatio: 60.0 },
@@ -57,6 +60,7 @@ const DEFAULT_SINGLE_RUNS = [
     substanceTh: 'ทินเนอร์ (Thinner VOC)',
     substanceEn: 'Industrial Thinner',
     dose: '0.15 ml (~3 หยด)',
+    doseEn: '0.15 ml (~3 drops)',
     aiPred: 'THINNER (94.8%)',
     sensors: [
       { id: '1. MQ-3', base: 380, peak: 1980, unit: 'ADC counts', t90: '22', t10: '9.5', cleanRatio: 60.0 },
@@ -74,6 +78,7 @@ const DEFAULT_SINGLE_RUNS = [
     substanceTh: 'แอมโมเนีย (Ammonia 10%)',
     substanceEn: 'Diluted Ammonia 10%',
     dose: '0.15 ml (~3 หยด)',
+    doseEn: '0.15 ml (~3 drops)',
     aiPred: 'AMMONIA (93.2%)',
     sensors: [
       { id: '1. MQ-3', base: 380, peak: 890, unit: 'ADC counts', t90: '28', t10: '7.5', cleanRatio: 60.0 },
@@ -119,39 +124,47 @@ export default function ExperimentPaperTables({
     {
       mixId: 'Mix 1',
       nameTh: 'สีฝุ่น + ทินเนอร์ (ฝุ่น + ตัวทำละลาย)',
+      nameEn: 'Powder Dust + Thinner (Dust + Solvent)',
       dose: 'สีฝุ่น 0.5 g + ทินเนอร์ 0.1 ml',
+      doseEn: 'Powder Dust 0.5 g + Thinner 0.1 ml',
       pms: 'PM2.5 = 172 µg/m³, PM10 = 245 µg/m³',
       ccs: 'TVOC = 820 ppb, eCO2 = 1490 ppm',
       mqs: 'MQ-135 = 1960, MQ-2 = 2090, MQ-3 = 1780, MQ-8 = 490 counts',
       mics: 'CO = 650 mV, NO2 = 201 mV, NH3 = 735 mV',
       dht: 'T = 25.4 °C, RH = 54.6 %',
       compare: 'พุ่งพร้อมกันทั้งฝุ่นและก๊าซ (Dual Peak) แยกแยะได้',
+      compareEn: 'Simultaneous dust & gas dual peak clearly separable',
       alert: 'CRITICAL + เปิดรีเลย์พัดลม 3 ตัวอัตโนมัติ',
+      alertEn: 'CRITICAL + Auto 3-Fan Relay Purge',
     },
     {
       mixId: 'Mix 2',
       nameTh: 'ทินเนอร์ + แอลกอฮอล์ (ตัวทำละลายผสม)',
+      nameEn: 'Thinner + Alcohol (Mixed Solvents)',
       dose: 'ทินเนอร์ 0.1 ml + แอลกอฮอล์ 0.2 ml',
+      doseEn: 'Thinner 0.1 ml + Alcohol 0.2 ml',
       pms: 'PM2.5 = 11 µg/m³, PM10 = 15 µg/m³',
       ccs: 'TVOC = 1120 ppb, eCO2 = 1890 ppm',
       mqs: 'MQ-135 = 2240, MQ-2 = 2350, MQ-3 = 2580, MQ-8 = 540 counts',
       mics: 'CO = 590 mV, NO2 = 208 mV, NH3 = 690 mV',
       dht: 'T = 25.6 °C, RH = 55.8 %',
       compare: 'สัญญาณทับซ้อน (Synergistic Peak) ทั้ง MQ-3 และ MQ-2/135 พุ่งสูงคู่กัน',
+      compareEn: 'Synergistic peak across MQ-3 and MQ-2/135 channels',
       alert: 'CRITICAL + เปิดรีเลย์พัดลม 3 ตัวอัตโนมัติ',
+      alertEn: 'CRITICAL + Auto 3-Fan Relay Purge',
     },
   ]);
 
   // ─── ตารางที่ 4 & 4.1: เมทริกซ์ตรวจสอบการคืนตัวของเซนเซอร์ทั้ง 8 ตัว ───
   const [gateMatrix] = useState([
-    { idx: 1, name: 'MQ-3 (Alcohol)', unit: 'ADC counts', t0: 380, r1: 382, r2: 391, r3: '394 (+3m Purge)', r4: 388, limit: '361 – 399 (±5%)', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 2, name: 'MQ-135 (NH3/VOC)', unit: 'ADC counts', t0: 420, r1: 422, r2: 429, r3: '436 (+3m Purge)', r4: 434, limit: '399 – 441 (±5%)', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 3, name: 'MQ-2 (Combustibles)', unit: 'ADC counts', t0: 350, r1: 352, r2: 358, r3: '363 (+3m Purge)', r4: 356, limit: '333 – 367 (±5%)', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 4, name: 'MQ-8 (Hydrogen)', unit: 'ADC counts', t0: 310, r1: 311, r2: 314, r3: '316 (+3m Purge)', r4: 313, limit: '295 – 325 (±5%)', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 5, name: 'MiCS-6814 (NH3/CO/NO2)', unit: 'mV', t0: '980 / 1120 / 185', r1: '978 / 1118 / 185', r2: '972 / 1108 / 186', r3: '968 / 1105 / 187', r4: '965 / 1112 / 186', limit: '±5% ของ V0', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 6, name: 'CCS811 (TVOC / eCO2)', unit: 'ppb / ppm', t0: '18 / 412', r1: '20 / 415', r2: '28 / 428', r3: '34 / 435', r4: '26 / 422', limit: 'TVOC < 50 ppb', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 7, name: 'PMS5003 (PM2.5 / PM10)', unit: 'µg/m³', t0: '8 / 11', r1: '11 / 14', r2: '9 / 12', r3: '10 / 13', r4: '9 / 12', limit: 'PM2.5 < 15 µg/m³', status: 'ผ่านเกณฑ์ (PASS)' },
-    { idx: 8, name: 'DHT22 (Temp / RH)', unit: '°C / %RH', t0: '25.0 / 55.0', r1: '25.1 / 54.8', r2: '25.2 / 55.2', r3: '25.3 / 54.9', r4: '25.2 / 55.4', limit: 'T ±1.5°C, RH ±5%', status: 'ผ่านเกณฑ์ (PASS)' },
+    { idx: 1, name: 'MQ-3 (Alcohol)', unit: 'ADC counts', t0: 380, r1: 382, r2: 391, r3: '394 (+3m Purge)', r4: 388, limit: '361 – 399 (±5%)', limitEn: '361 – 399 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 2, name: 'MQ-135 (NH3/VOC)', unit: 'ADC counts', t0: 420, r1: 422, r2: 429, r3: '436 (+3m Purge)', r4: 434, limit: '399 – 441 (±5%)', limitEn: '399 – 441 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 3, name: 'MQ-2 (Combustibles)', unit: 'ADC counts', t0: 350, r1: 352, r2: 358, r3: '363 (+3m Purge)', r4: 356, limit: '333 – 367 (±5%)', limitEn: '333 – 367 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 4, name: 'MQ-8 (Hydrogen)', unit: 'ADC counts', t0: 310, r1: 311, r2: 314, r3: '316 (+3m Purge)', r4: 313, limit: '295 – 325 (±5%)', limitEn: '295 – 325 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 5, name: 'MiCS-6814 (NH3/CO/NO2)', unit: 'mV', t0: '980 / 1120 / 185', r1: '978 / 1118 / 185', r2: '972 / 1108 / 186', r3: '968 / 1105 / 187', r4: '965 / 1112 / 186', limit: '±5% ของ V0', limitEn: '±5% of V0', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 6, name: 'CCS811 (TVOC / eCO2)', unit: 'ppb / ppm', t0: '18 / 412', r1: '20 / 415', r2: '28 / 428', r3: '34 / 435', r4: '26 / 422', limit: 'TVOC < 50 ppb', limitEn: 'TVOC < 50 ppb', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 7, name: 'PMS5003 (PM2.5 / PM10)', unit: 'µg/m³', t0: '8 / 11', r1: '11 / 14', r2: '9 / 12', r3: '10 / 13', r4: '9 / 12', limit: 'PM2.5 < 15 µg/m³', limitEn: 'PM2.5 < 15 µg/m³', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
+    { idx: 8, name: 'DHT22 (Temp / RH)', unit: '°C / %RH', t0: '25.0 / 55.0', r1: '25.1 / 54.8', r2: '25.2 / 55.2', r3: '25.3 / 54.9', r4: '25.2 / 55.4', limit: 'T ±1.5°C, RH ±5%', limitEn: 'T ±1.5°C, RH ±5%', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
   ]);
 
   // ─── ตารางที่ 5: ชุดข้อมูล Time-Series พร้อมเทรนโมเดล AI (ML Training Dataset) ───
@@ -163,7 +176,20 @@ export default function ExperimentPaperTables({
     return [];
   });
 
-  // Sync local changes to localStorage immediately
+  // Track whether localStorage already had persisted data BEFORE mount effects run
+  const hadLocalRunsRef = useRef(
+    (() => {
+      try { return Boolean(localStorage.getItem('voc_paper_single_runs_v1')); } catch { return false; }
+    })()
+  );
+  const hadLocalFramesRef = useRef(
+    (() => {
+      try { return Boolean(localStorage.getItem('voc_paper_ml_frames_v1')); } catch { return false; }
+    })()
+  );
+  const hasHydratedRef = useRef(false);
+
+  // Sync local changes to localStorage only after initial backend hydration completes
   useEffect(() => {
     try { localStorage.setItem('voc_paper_active_sheet', activeSheet); } catch { /* ignore */ }
   }, [activeSheet]);
@@ -173,30 +199,37 @@ export default function ExperimentPaperTables({
   }, [selectedRunToRecord]);
 
   useEffect(() => {
+    if (!hasHydratedRef.current) return;
     try { localStorage.setItem('voc_paper_single_runs_v1', JSON.stringify(singleRuns)); } catch { /* ignore */ }
   }, [singleRuns]);
 
   useEffect(() => {
+    if (!hasHydratedRef.current) return;
     try { localStorage.setItem('voc_paper_ml_frames_v1', JSON.stringify(customMlFrames)); } catch { /* ignore */ }
   }, [customMlFrames]);
 
-  // Load persisted state from Backend DB on mount (if localStorage was empty)
+  // Load persisted state from Backend DB on mount (before localStorage write effects fire)
   useEffect(() => {
     let mounted = true;
     async function loadFromBackend() {
       try {
         const res = await fetch(`${API}/api/experiment/persisted-state`);
-        if (!res.ok || !mounted) return;
-        const data = await res.json();
-        if (data?.state) {
-          if (Array.isArray(data.state.singleRuns) && !localStorage.getItem('voc_paper_single_runs_v1')) {
-            setSingleRuns(data.state.singleRuns);
-          }
-          if (Array.isArray(data.state.customMlFrames) && !localStorage.getItem('voc_paper_ml_frames_v1')) {
-            setCustomMlFrames(data.state.customMlFrames);
+        if (res.ok && mounted) {
+          const data = await res.json();
+          if (data?.state) {
+            if (Array.isArray(data.state.singleRuns) && data.state.singleRuns.length > 0 && !hadLocalRunsRef.current) {
+              setSingleRuns(data.state.singleRuns);
+            }
+            if (Array.isArray(data.state.customMlFrames) && !hadLocalFramesRef.current) {
+              setCustomMlFrames(data.state.customMlFrames);
+            }
           }
         }
-      } catch { /* ignore */ }
+      } catch { /* ignore */ } finally {
+        if (mounted) {
+          hasHydratedRef.current = true;
+        }
+      }
     }
     loadFromBackend();
     return () => { mounted = false; };
@@ -204,14 +237,10 @@ export default function ExperimentPaperTables({
 
   async function syncExperimentTablesToBackend(nextRuns, nextFrames) {
     try {
-      await fetch(`${API}/api/experiment/persisted-state`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          singleRuns: nextRuns,
-          customMlFrames: nextFrames,
-          updatedAt: new Date().toISOString(),
-        }),
+      await apiClient.put('/api/experiment/persisted-state', {
+        singleRuns: nextRuns,
+        customMlFrames: nextFrames,
+        updatedAt: new Date().toISOString(),
       });
     } catch { /* ignore */ }
   }
@@ -621,10 +650,10 @@ export default function ExperimentPaperTables({
             onChange={(e) => setSelectedRunToRecord(e.target.value)}
             className="px-3 py-1.5 rounded-xl bg-[#f2f3ff] border border-[#c3c6d7] text-[12px] font-semibold text-[#131b2e] cursor-pointer"
           >
-            <option value="Run 1">Run 1: สีฝุ่น (0.5g)</option>
-            <option value="Run 2">Run 2: แอลกอฮอล์ (0.3ml)</option>
-            <option value="Run 3">Run 3: ทินเนอร์ (0.15ml)</option>
-            <option value="Run 4">Run 4: แอมโมเนีย (0.15ml)</option>
+            <option value="Run 1">{isThai ? 'Run 1: สีฝุ่น (0.5g)' : 'Run 1: Powder Dust (0.5g)'}</option>
+            <option value="Run 2">{isThai ? 'Run 2: แอลกอฮอล์ (0.3ml)' : 'Run 2: Alcohol 70% (0.3ml)'}</option>
+            <option value="Run 3">{isThai ? 'Run 3: ทินเนอร์ (0.15ml)' : 'Run 3: Thinner (0.15ml)'}</option>
+            <option value="Run 4">{isThai ? 'Run 4: แอมโมเนีย (0.15ml)' : 'Run 4: Ammonia 10% (0.15ml)'}</option>
           </select>
           <button
             type="button"
@@ -658,15 +687,15 @@ export default function ExperimentPaperTables({
       {activeSheet === 'table1' && (
         <div className="overflow-x-auto rounded-2xl border border-[#eaedff]">
           <table className="w-full text-left text-[12px] border-collapse">
-            <thead className="bg-[#004ac6] text-white font-semibold text-[11px]">
+            <thead className="bg-[#004ac6] text-white [&_th]:!text-white font-semibold text-[11px]">
               <tr>
-                <th className="py-3 px-4">{isThai ? 'เซ็นเซอร์ (Sensor)' : 'Sensor'}</th>
-                <th className="py-3 px-3">{isThai ? 'แรงดันไฟฟ้า (Vout)' : 'Vout (V)'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าดิจิทัล (Raw ADC) counts' : 'Raw ADC counts'}</th>
-                <th className="py-3 px-3">{isThai ? 'ความต้านทาน R_clean (Ω)' : 'R_clean (Ω)'}</th>
-                <th className="py-3 px-3">{isThai ? 'Clean Ratio จาก Datasheet' : 'Datasheet Clean Ratio'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าความต้านทานอ้างอิง (R0)' : 'Reference R0 (Ω)'}</th>
-                <th className="py-3 px-4 text-center">{isThai ? 'สถานะสัญญาณ' : 'Signal Status'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-4 !text-white">{isThai ? 'เซ็นเซอร์ (Sensor)' : 'Sensor'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'แรงดันไฟฟ้า (Vout)' : 'Vout (V)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าดิจิทัล (Raw ADC) counts' : 'Raw ADC counts'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ความต้านทาน R_clean (Ω)' : 'R_clean (Ω)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'Clean Ratio จาก Datasheet' : 'Datasheet Clean Ratio'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าความต้านทานอ้างอิง (R0)' : 'Reference R0 (Ω)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-4 text-center !text-white">{isThai ? 'สถานะสัญญาณ' : 'Signal Status'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e] font-mono">
@@ -676,11 +705,11 @@ export default function ExperimentPaperTables({
                   <td className="py-3 px-3">{m.voutBase} V</td>
                   <td className="py-3 px-3 font-bold">{m.baseAdc}</td>
                   <td className="py-3 px-3">{m.rClean.toLocaleString()} Ω</td>
-                  <td className="py-3 px-3 text-[#505f76]">{m.cleanRatio} (ค่าคงที่มาตรฐาน)</td>
+                  <td className="py-3 px-3 text-[#505f76]">{m.cleanRatio} ({isThai ? 'ค่าคงที่มาตรฐาน' : 'Datasheet'})</td>
                   <td className="py-3 px-3 font-bold text-[#004ac6]">{m.r0.toLocaleString()} Ω</td>
                   <td className="py-3 px-4 text-center font-sans">
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                      [✓] นิ่ง
+                      {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
                     </span>
                   </td>
                 </tr>
@@ -694,7 +723,7 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3 font-bold">TVOC: {baselineData.tvoc} ppb | eCO2: {baselineData.eco2} ppm</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    [✓] นิ่ง
+                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
                   </span>
                 </td>
               </tr>
@@ -703,11 +732,11 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3">{baselineData.nh3} mV</td>
                 <td className="py-3 px-3">ADS1115 (16-bit)</td>
                 <td className="py-3 px-3">-</td>
-                <td className="py-3 px-3 text-[#505f76]">(ใช้อัตราส่วนแรงดัน V/V0)</td>
+                <td className="py-3 px-3 text-[#505f76]">{isThai ? '(ใช้อัตราส่วนแรงดัน V/V0)' : '(Voltage Ratio V/V0)'}</td>
                 <td className="py-3 px-3 font-bold">V0(NH3)={baselineData.nh3}, V0(CO)={baselineData.mics_co}, V0(NO2)={baselineData.no2} mV</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    [✓] นิ่ง
+                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
                   </span>
                 </td>
               </tr>
@@ -720,7 +749,7 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3 font-bold">PM2.5: {baselineData.pm25} µg/m³ | PM10: {baselineData.pm10} µg/m³</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    [✓] นิ่ง
+                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
                   </span>
                 </td>
               </tr>
@@ -729,11 +758,11 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3">-</td>
-                <td className="py-3 px-3 text-[#505f76]">(อุณหภูมิ/ความชื้น)</td>
+                <td className="py-3 px-3 text-[#505f76]">{isThai ? '(อุณหภูมิ/ความชื้น)' : '(Temp / Humidity)'}</td>
                 <td className="py-3 px-3 font-bold">{baselineData.temp} °C / {baselineData.rh} %RH</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    [✓] นิ่ง
+                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
                   </span>
                 </td>
               </tr>
@@ -746,17 +775,17 @@ export default function ExperimentPaperTables({
       {activeSheet === 'table2' && (
         <div className="overflow-x-auto rounded-2xl border border-[#eaedff] max-h-[540px] overflow-y-auto">
           <table className="w-full text-left text-[12px] border-collapse">
-            <thead className="bg-[#004ac6] text-white font-semibold text-[11px] sticky top-0 z-10">
+            <thead className="bg-[#004ac6] text-white [&_th]:!text-white font-semibold text-[11px] sticky top-0 z-10">
               <tr>
-                <th className="py-3 px-3">{isThai ? 'การทดลอง' : 'Run'}</th>
-                <th className="py-3 px-3">{isThai ? 'ชนิดสารทดสอบ' : 'Substance'}</th>
-                <th className="py-3 px-3">{isThai ? 'ปริมาณที่ใช้' : 'Dose'}</th>
-                <th className="py-3 px-3">{isThai ? 'เซ็นเซอร์ (1–8)' : 'Sensor'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าพีคสูงสุด (Peak Value)' : 'Peak Value'}</th>
-                <th className="py-3 px-3">{isThai ? 'เวลาตอบสนอง t90' : 't90 (s)'}</th>
-                <th className="py-3 px-3">{isThai ? 'เวลาคืนตัว t10' : 't10 (min)'}</th>
-                <th className="py-3 px-3">{isThai ? 'Rs/R_clean (เทียบ=1.0)' : 'Rs/R_clean'}</th>
-                <th className="py-3 px-3">{isThai ? 'อัตราส่วน Rs/R0 ณ จุดพีค' : 'Rs/R0 at Peak'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'การทดลอง' : 'Run'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ชนิดสารทดสอบ' : 'Substance'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ปริมาณที่ใช้' : 'Dose'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'เซ็นเซอร์ (1–8)' : 'Sensor'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าพีคสูงสุด (Peak Value)' : 'Peak Value'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'เวลาตอบสนอง t90' : 't90 (s)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'เวลาคืนตัว t10' : 't10 (min)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'Rs/R_clean (เทียบ=1.0)' : 'Rs/R_clean'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'อัตราส่วน Rs/R0 ณ จุดพีค' : 'Rs/R0 at Peak'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e] font-mono">
@@ -779,13 +808,13 @@ export default function ExperimentPaperTables({
                     >
                       <td className="py-2.5 px-3 font-sans font-bold text-[#004ac6]">{sIdx === 0 ? run.runId : ''}</td>
                       <td className="py-2.5 px-3 font-sans font-semibold">{sIdx === 0 ? (isThai ? run.substanceTh : run.substanceEn) : ''}</td>
-                      <td className="py-2.5 px-3 font-sans text-[#505f76]">{sIdx === 0 ? run.dose : ''}</td>
+                      <td className="py-2.5 px-3 font-sans text-[#505f76]">{sIdx === 0 ? (isThai ? run.dose : (run.doseEn || run.dose)) : ''}</td>
                       <td className="py-2.5 px-3 font-sans font-semibold text-[#131b2e]">{s.id}</td>
                       <td className="py-2.5 px-3 font-bold text-[#ba1a1a]">
                         {s.cleanRatio ? `ADC = ${s.peak}` : s.peak}
                       </td>
-                      <td className="py-2.5 px-3">{s.t90 !== '-' ? `${s.t90} วินาที` : '-'}</td>
-                      <td className="py-2.5 px-3">{s.t10 !== '-' ? `${s.t10} นาที` : '-'}</td>
+                      <td className="py-2.5 px-3">{s.t90 !== '-' ? (isThai ? `${s.t90} วินาที` : `${s.t90} s`) : '-'}</td>
+                      <td className="py-2.5 px-3">{s.t10 !== '-' ? (isThai ? `${s.t10} นาที` : `${s.t10} min`) : '-'}</td>
                       <td className="py-2.5 px-3 font-bold text-[#004ac6]">{rsRclean}</td>
                       <td className="py-2.5 px-3 font-semibold">{rsR0}</td>
                     </tr>
@@ -801,22 +830,22 @@ export default function ExperimentPaperTables({
       {activeSheet === 'table3' && (
         <div className="overflow-x-auto rounded-2xl border border-[#eaedff]">
           <table className="w-full text-left text-[12px] border-collapse">
-            <thead className="bg-[#004ac6] text-white font-semibold text-[11px]">
+            <thead className="bg-[#004ac6] text-white [&_th]:!text-white font-semibold text-[11px]">
               <tr>
-                <th className="py-3 px-3.5">{isThai ? 'การทดลอง' : 'Mix'}</th>
-                <th className="py-3 px-3.5">{isThai ? 'ชนิดสารผสม' : 'Mixture'}</th>
-                <th className="py-3 px-3.5">{isThai ? 'สัดส่วนที่ใช้' : 'Ratio'}</th>
-                <th className="py-3 px-4">{isThai ? 'พฤติกรรมการตอบสนองของเซ็นเซอร์ (ครบ 8 ตัว)' : '8-Sensor Response Behavior'}</th>
-                <th className="py-3 px-3.5">{isThai ? 'ผลการเปรียบเทียบกับสารเดี่ยว' : 'Comparison vs Single'}</th>
-                <th className="py-3 px-3.5">{isThai ? 'ผลการแจ้งเตือนของระบบ' : 'Alert Trigger'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 !text-white">{isThai ? 'การทดลอง' : 'Mix'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 !text-white">{isThai ? 'ชนิดสารผสม' : 'Mixture'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 !text-white">{isThai ? 'สัดส่วนที่ใช้' : 'Ratio'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-4 !text-white">{isThai ? 'พฤติกรรมการตอบสนองของเซ็นเซอร์ (ครบ 8 ตัว)' : '8-Sensor Response Behavior'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 !text-white">{isThai ? 'ผลการเปรียบเทียบกับสารเดี่ยว' : 'Comparison vs Single'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 !text-white">{isThai ? 'ผลการแจ้งเตือนของระบบ' : 'Alert Trigger'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
               {mixRuns.map((m) => (
                 <tr key={m.mixId} className="hover:bg-[#f8f9ff] align-top">
                   <td className="py-3.5 px-3.5 font-bold text-[#004ac6]">{m.mixId}</td>
-                  <td className="py-3.5 px-3.5 font-semibold">{m.nameTh}</td>
-                  <td className="py-3.5 px-3.5 font-mono text-xs">{m.dose}</td>
+                  <td className="py-3.5 px-3.5 font-semibold">{isThai ? m.nameTh : m.nameEn}</td>
+                  <td className="py-3.5 px-3.5 font-mono text-xs">{isThai ? m.dose : m.doseEn}</td>
                   <td className="py-3.5 px-4 font-mono text-xs space-y-1">
                     <div>• <b>PMS5003:</b> {m.pms}</div>
                     <div>• <b>CCS811:</b> {m.ccs}</div>
@@ -824,10 +853,10 @@ export default function ExperimentPaperTables({
                     <div>• <b>MiCS-6814:</b> {m.mics}</div>
                     <div>• <b>DHT22:</b> {m.dht}</div>
                   </td>
-                  <td className="py-3.5 px-3.5 text-xs font-medium text-emerald-800">{m.compare}</td>
+                  <td className="py-3.5 px-3.5 text-xs font-medium text-emerald-800">{isThai ? m.compare : m.compareEn}</td>
                   <td className="py-3.5 px-3.5">
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
-                      {m.alert}
+                      {isThai ? m.alert : m.alertEn}
                     </span>
                   </td>
                 </tr>
@@ -841,18 +870,18 @@ export default function ExperimentPaperTables({
       {activeSheet === 'table4' && (
         <div className="overflow-x-auto rounded-2xl border border-[#eaedff]">
           <table className="w-full text-left text-[12px] border-collapse">
-            <thead className="bg-[#004ac6] text-white font-semibold text-[11px]">
+            <thead className="bg-[#004ac6] text-white [&_th]:!text-white font-semibold text-[11px]">
               <tr>
-                <th className="py-3 px-3">{isThai ? 'ลำดับ' : '#'}</th>
-                <th className="py-3 px-3.5">{isThai ? 'เซ็นเซอร์ (Sensor 1–8)' : 'Sensor'}</th>
-                <th className="py-3 px-3">{isThai ? 'หน่วยวัด' : 'Unit'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่า Baseline เริ่มต้น (t0 ตารางที่ 1)' : 'Initial Baseline (t0)'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าหลัง Run 1 (สีฝุ่น)' : 'After Run 1 (Dust)'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าหลัง Run 2 (แอลกอฮอล์)' : 'After Run 2 (Alcohol)'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าหลัง Run 3 (ทินเนอร์)' : 'After Run 3 (Thinner)'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าหลัง Run 4 (แอมโมเนีย)' : 'After Run 4 (Ammonia)'}</th>
-                <th className="py-3 px-3">{isThai ? 'เกณฑ์ ±5%' : 'Criteria'}</th>
-                <th className="py-3 px-3.5 text-center">{isThai ? 'สถานะเกต' : 'Gate Status'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ลำดับ' : '#'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 !text-white">{isThai ? 'เซ็นเซอร์ (Sensor 1–8)' : 'Sensor'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'หน่วยวัด' : 'Unit'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่า Baseline เริ่มต้น (t0 ตารางที่ 1)' : 'Initial Baseline (t0)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าหลัง Run 1 (สีฝุ่น)' : 'After Run 1 (Dust)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าหลัง Run 2 (แอลกอฮอล์)' : 'After Run 2 (Alcohol)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าหลัง Run 3 (ทินเนอร์)' : 'After Run 3 (Thinner)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'ค่าหลัง Run 4 (แอมโมเนีย)' : 'After Run 4 (Ammonia)'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3 !text-white">{isThai ? 'เกณฑ์ ±5%' : 'Criteria'}</th>
+                <th style={{ color: '#ffffff' }} className="py-3 px-3.5 text-center !text-white">{isThai ? 'สถานะเกต' : 'Gate Status'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e] font-mono">
@@ -866,11 +895,11 @@ export default function ExperimentPaperTables({
                   <td className="py-3 px-3">{g.r2}</td>
                   <td className="py-3 px-3 text-amber-800 font-semibold">{g.r3}</td>
                   <td className="py-3 px-3">{g.r4}</td>
-                  <td className="py-3 px-3 text-xs text-[#505f76]">{g.limit}</td>
+                  <td className="py-3 px-3 text-xs text-[#505f76]">{isThai ? g.limit : g.limitEn}</td>
                   <td className="py-3 px-3.5 text-center font-sans">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
                       <CheckCircle2 size={12} />
-                      <span>{g.status}</span>
+                      <span>{isThai ? g.status : g.statusEn}</span>
                     </span>
                   </td>
                 </tr>
@@ -884,28 +913,28 @@ export default function ExperimentPaperTables({
       {activeSheet === 'ml' && (
         <div className="overflow-x-auto rounded-2xl border border-[#eaedff] max-h-[460px] overflow-y-auto">
           <table className="w-full text-left text-[11px] border-collapse font-mono">
-            <thead className="bg-[#004ac6] text-white font-semibold sticky top-0 z-10">
+            <thead className="bg-[#004ac6] text-white [&_th]:!text-white font-semibold sticky top-0 z-10">
               <tr>
-                <th className="py-2.5 px-2.5">sample_id</th>
-                <th className="py-2.5 px-2.5">label</th>
-                <th className="py-2.5 px-2.5">stage</th>
-                <th className="py-2.5 px-2">t(s)</th>
-                <th className="py-2.5 px-2">temp</th>
-                <th className="py-2.5 px-2">rh</th>
-                <th className="py-2.5 px-2">pm25</th>
-                <th className="py-2.5 px-2">pm10</th>
-                <th className="py-2.5 px-2">tvoc</th>
-                <th className="py-2.5 px-2">eco2</th>
-                <th className="py-2.5 px-2">mq3</th>
-                <th className="py-2.5 px-2">mq135</th>
-                <th className="py-2.5 px-2">mq2</th>
-                <th className="py-2.5 px-2">mq8</th>
-                <th className="py-2.5 px-2">mics_co</th>
-                <th className="py-2.5 px-2">no2</th>
-                <th className="py-2.5 px-2">nh3</th>
-                <th className="py-2.5 px-2">mq3_Rs/R0</th>
-                <th className="py-2.5 px-2">mq135_Rs/R0</th>
-                <th className="py-2.5 px-2">Fans(G25/26/4)</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2.5 !text-white">sample_id</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2.5 !text-white">label</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2.5 !text-white">stage</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">t(s)</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">temp</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">rh</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">pm25</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">pm10</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">tvoc</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">eco2</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq3</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq135</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq2</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq8</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mics_co</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">no2</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">nh3</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq3_Rs/R0</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq135_Rs/R0</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">Fans(G25/26/4)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">

@@ -34,6 +34,20 @@ export function AuthProvider({ children }) {
     }
   }, [user]);
 
+  // Listen for 401 auth-expired events from apiClient
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      setToken('');
+      setUser(null);
+      setError(null);
+      localStorage.removeItem('voc_auth_token');
+      localStorage.removeItem('voc_user_info');
+      localStorage.removeItem('voc_admin_key');
+    };
+    window.addEventListener('voc:auth-expired', handleAuthExpired);
+    return () => window.removeEventListener('voc:auth-expired', handleAuthExpired);
+  }, []);
+
   async function login(username, password) {
     setLoading(true);
     setError(null);

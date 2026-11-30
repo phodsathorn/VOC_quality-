@@ -270,6 +270,16 @@ CREATE INDEX IF NOT EXISTS idx_export_audit_time ON export_audit_records (export
 -- Phase W4: Cryptographic OTA Signatures & Model Artifact Governance
 -- =================================================================
 
+CREATE TABLE IF NOT EXISTS ota_firmwares (
+    id            SERIAL PRIMARY KEY,
+    version       VARCHAR(30) UNIQUE NOT NULL,
+    filename      VARCHAR(150) NOT NULL,
+    size_bytes    BIGINT NOT NULL,
+    status        VARCHAR(20) DEFAULT 'ACTIVE',
+    release_notes TEXT,
+    created_at    TIMESTAMPTZ DEFAULT NOW()
+);
+
 ALTER TABLE ota_firmwares ADD COLUMN IF NOT EXISTS sha256_checksum VARCHAR(64);
 ALTER TABLE ota_firmwares ADD COLUMN IF NOT EXISTS signature_ecdsa VARCHAR(256);
 ALTER TABLE ota_firmwares ADD COLUMN IF NOT EXISTS signed_by VARCHAR(50);
@@ -389,4 +399,24 @@ VALUES
         "replacedDate": null
     }'::jsonb)
 ON CONFLICT (key) DO NOTHING;
+
+-- =================================================================
+-- Training & Experiment Sessions
+-- =================================================================
+
+CREATE TABLE IF NOT EXISTS training_sessions (
+    id               SERIAL PRIMARY KEY,
+    box_id           VARCHAR(50) NOT NULL,
+    label            VARCHAR(100) NOT NULL,
+    note             TEXT DEFAULT '',
+    target_ppm       NUMERIC(10, 2),
+    liquid_volume    NUMERIC(10, 4),
+    volume_unit      VARCHAR(20) DEFAULT 'uL',
+    chamber_volume_l NUMERIC(10, 2),
+    started_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at         TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_training_sessions_box_time
+    ON training_sessions (box_id, started_at DESC);
+
 

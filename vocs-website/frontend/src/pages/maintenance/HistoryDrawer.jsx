@@ -5,6 +5,7 @@ import { useLanguage } from '../../context/LanguageContext';
 export default function HistoryDrawer({
   isOpen,
   onClose,
+  workOrders = [],
   handleDownloadCertificate,
 }) {
   const { t, lang } = useLanguage();
@@ -42,73 +43,39 @@ export default function HistoryDrawer({
         </div>
 
         <div className="p-6 flex-1 flex flex-col gap-4 overflow-y-auto">
-          <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-bold text-[#131b2e]">Oct 12, 2025 • 09:30 AM</span>
-              <span className="text-[#004ac6] text-[11px] font-semibold bg-white px-2.5 py-0.5 rounded-full shadow-2xs">Drift +2.4%</span>
+          {workOrders.length === 0 ? (
+            <div className="py-12 text-center text-sm text-[#505f76]">
+              {lang === 'TH' ? 'ยังไม่มีประวัติการบำรุงรักษาและการสอบเทียบ' : 'No calibration or maintenance history recorded yet.'}
             </div>
-            <span className="text-[12px] text-[#505f76]">{lang === 'TH' ? 'ผู้สอบเทียบ: วิศวกรสอบเทียบเครื่องมือ (Process Engineer)' : 'Technician: Process & Calibration Engineer'}</span>
-            <span className="text-[11px] text-[#505f76] font-mono">Baseline resistance: 42.1 kΩ • Zero-air certified</span>
-            <button
-              type="button"
-              onClick={() => handleDownloadCertificate('MQ-3 (Oct 12)')}
-              className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
-            >
-              <Download size={14} />
-              <span>{t('downloadPdfCert', 'Download Certificate PDF')}</span>
-            </button>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-bold text-[#131b2e]">Sep 12, 2025 • 11:15 AM</span>
-              <span className="text-[#004ac6] text-[11px] font-semibold bg-white px-2.5 py-0.5 rounded-full shadow-2xs">Drift +1.1%</span>
-            </div>
-            <span className="text-[12px] text-[#505f76]">{lang === 'TH' ? 'ผู้สอบเทียบ: วิศวกรสอบเทียบเครื่องมือ' : 'Technician: Process & Calibration Engineer'}</span>
-            <span className="text-[11px] text-[#505f76] font-mono">Baseline resistance: 41.8 kΩ</span>
-            <button
-              type="button"
-              onClick={() => handleDownloadCertificate('MQ-3 (Sep 12)')}
-              className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
-            >
-              <Download size={14} />
-              <span>{t('downloadPdfCert', 'Download Certificate PDF')}</span>
-            </button>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-bold text-[#131b2e]">Aug 10, 2025 • 02:40 PM</span>
-              <span className="text-[#004ac6] text-[11px] font-semibold bg-white px-2.5 py-0.5 rounded-full shadow-2xs">Drift -0.6%</span>
-            </div>
-            <span className="text-[12px] text-[#505f76]">{lang === 'TH' ? 'ผู้สอบเทียบ: ผู้ดูแลระบบ (System Admin)' : 'Technician: System Administrator'}</span>
-            <span className="text-[11px] text-[#505f76] font-mono">Baseline resistance: 42.5 kΩ</span>
-            <button
-              type="button"
-              onClick={() => handleDownloadCertificate('MQ-2 (Aug 10)')}
-              className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
-            >
-              <Download size={14} />
-              <span>{t('downloadPdfCert', 'Download Certificate PDF')}</span>
-            </button>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-bold text-[#131b2e]">Jul 11, 2025 • 10:05 AM</span>
-              <span className="text-[#004ac6] text-[11px] font-semibold bg-white px-2.5 py-0.5 rounded-full shadow-2xs">{lang === 'TH' ? 'ค่าอ้างอิงเริ่มต้นจากโรงงาน' : 'Initial Reference'}</span>
-            </div>
-            <span className="text-[12px] text-[#505f76]">{lang === 'TH' ? 'ผู้สอบเทียบ: ทดสอบและตรวจรับจากโรงงาน' : 'Technician: Factory Commissioning'}</span>
-            <span className="text-[11px] text-[#505f76] font-mono">Baseline resistance: 42.8 kΩ</span>
-            <button
-              type="button"
-              onClick={() => handleDownloadCertificate('Initial Factory Commissioning')}
-              className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
-            >
-              <Download size={14} />
-              <span>{t('downloadPdfCert', 'Download Certificate PDF')}</span>
-            </button>
-          </div>
+          ) : (
+            workOrders.map((wo) => (
+              <div key={wo.id} className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-bold text-[#131b2e]">{wo.title}</span>
+                  <span className="text-[#004ac6] text-[11px] font-semibold bg-white px-2.5 py-0.5 rounded-full shadow-2xs shrink-0">
+                    {wo.status}
+                  </span>
+                </div>
+                <span className="text-[12px] text-[#505f76]">
+                  {lang === 'TH' ? `ผู้ดำเนินการ: ${wo.assignee}` : `Technician: ${wo.assignee}`}
+                </span>
+                <span className="text-[11px] text-[#505f76] font-mono">
+                  {wo.id} • {wo.dueDate}
+                </span>
+                {wo.notes && (
+                  <span className="text-[11px] text-[#434655]">{wo.notes}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDownloadCertificate(`${wo.id}_${wo.title}`)}
+                  className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
+                >
+                  <Download size={14} />
+                  <span>{t('downloadPdfCert', 'Download Certificate')}</span>
+                </button>
+              </div>
+            ))
+          )}
         </div>
 
         <div className="p-6 border-t border-[#eaedff]">

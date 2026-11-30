@@ -20,7 +20,9 @@ export function LanguageProvider({ children }) {
   }, [lang]);
 
   const t = (key, fallback = '') => {
-    return translations[lang]?.[key] ?? fallback ?? key;
+    const val = translations[lang]?.[key];
+    if (val !== undefined && val !== null && val !== '') return val;
+    return fallback || key;
   };
 
   return (

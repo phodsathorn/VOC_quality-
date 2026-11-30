@@ -15,9 +15,11 @@ from db import connect_db, disconnect_db, get_pool
 from model_loader import load_model, predict, is_loaded
 from line_adapter import (
     send_escalation_alert,
+    send_escalation_alert_async,
     reply_line_message,
     push_line_message,
-    verify_line_signature
+    verify_line_signature,
+    configure_line_runtime_getter,
 )
 
 
@@ -189,13 +191,13 @@ _SYSTEM_CONFIG_STATE: dict = {
         "mics":  {"name": "8. MiCS-6814 (ADS1115)","sub": "CO / NO2 / NH3",     "warn": 450,  "crit": 300,  "duration": 15, "hyst": 25, "unit": "mV"},
     },
     "lineConfig": {
-        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.token1234567890",
-        "secret": "9df8e12a45b780cd3e45f912",
-        "groupId": "c839f10928b746a51ec94820d912f4",
+        "token": os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip(),
+        "secret": os.getenv("LINE_CHANNEL_SECRET", "").strip(),
+        "groupId": os.getenv("LINE_TARGET_GROUP_ID", "").strip(),
     },
     "telegramConfig": {
-        "botToken": "619283749:AAFn82k_w123498",
-        "chatId": "-1001827461928",
+        "botToken": os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+        "chatId": os.getenv("TELEGRAM_CHAT_ID", "").strip(),
     },
     "emailConfig": {
         "recipients": "safety@plant-ops.com, mitchell@safety-dept.org",
@@ -213,6 +215,46 @@ _SYSTEM_CONFIG_STATE: dict = {
     },
     "updated_at": None,
 }
+
+
+configure_line_runtime_getter(lambda: _SYSTEM_CONFIG_STATE.get("lineConfig") or {})
+
+_SENSITIVE_CONFIG_KEYS = {"token", "secret", "bottoken", "password"}
+
+
+def _mask_secret_value(val: str) -> str:
+    if not val:
+        return ""
+    if len(val) > 8:
+        return f"***{val[-4:]}"
+    return "********"
+
+
+def _mask_sensitive_config(obj):
+    """Return a deep copy of config dict with secret fields masked for API responses."""
+    if isinstance(obj, dict):
+        masked = {}
+        for k, v in obj.items():
+            if k.lower() in _SENSITIVE_CONFIG_KEYS and isinstance(v, str) and v:
+                masked[k] = _mask_secret_value(v)
+            else:
+                masked[k] = _mask_sensitive_config(v)
+        return masked
+    if isinstance(obj, list):
+        return [_mask_sensitive_config(item) for item in obj]
+    return obj
+
+
+def _merge_preserving_masked_secrets(existing: Optional[dict], incoming: dict) -> dict:
+    """Preserve existing stored secret when client submits back a masked placeholder."""
+    merged = dict(incoming)
+    existing_dict = existing if isinstance(existing, dict) else {}
+    for k, v in list(merged.items()):
+        if k.lower() in _SENSITIVE_CONFIG_KEYS and isinstance(v, str):
+            if v == "********" or v.startswith("***"):
+                if k in existing_dict:
+                    merged[k] = existing_dict[k]
+    return merged
 
 
 def _sync_thresholds_from_config(cfg: dict):
@@ -346,15 +388,26 @@ async def downsampling_retention_task():
                         MIN(pm25) AS pm25_min,
                         MAX(pm25) AS pm25_max
                     FROM sensor_readings
-                    WHERE recorded_at < NOW() - INTERVAL '2 minutes'
+                    WHERE recorded_at >= NOW() - INTERVAL '48 hours'
+                      AND recorded_at < NOW() - INTERVAL '2 minutes'
                     GROUP BY box_id, date_trunc('hour', recorded_at)
                     ON CONFLICT (box_id, bucket_start) DO UPDATE SET
                         sample_count = EXCLUDED.sample_count,
                         temp_avg = EXCLUDED.temp_avg,
+                        temp_min = LEAST(sensor_readings_hourly.temp_min, EXCLUDED.temp_min),
+                        temp_max = GREATEST(sensor_readings_hourly.temp_max, EXCLUDED.temp_max),
                         rh_avg = EXCLUDED.rh_avg,
+                        rh_min = LEAST(sensor_readings_hourly.rh_min, EXCLUDED.rh_min),
+                        rh_max = GREATEST(sensor_readings_hourly.rh_max, EXCLUDED.rh_max),
                         tvoc_avg = EXCLUDED.tvoc_avg,
+                        tvoc_min = LEAST(sensor_readings_hourly.tvoc_min, EXCLUDED.tvoc_min),
+                        tvoc_max = GREATEST(sensor_readings_hourly.tvoc_max, EXCLUDED.tvoc_max),
                         eco2_avg = EXCLUDED.eco2_avg,
-                        pm25_avg = EXCLUDED.pm25_avg;
+                        eco2_min = LEAST(sensor_readings_hourly.eco2_min, EXCLUDED.eco2_min),
+                        eco2_max = GREATEST(sensor_readings_hourly.eco2_max, EXCLUDED.eco2_max),
+                        pm25_avg = EXCLUDED.pm25_avg,
+                        pm25_min = LEAST(sensor_readings_hourly.pm25_min, EXCLUDED.pm25_min),
+                        pm25_max = GREATEST(sensor_readings_hourly.pm25_max, EXCLUDED.pm25_max);
                 """)
 
                 # 2. Daily aggregation from hourly rollups
@@ -387,14 +440,25 @@ async def downsampling_retention_task():
                         MIN(pm25_min) AS pm25_min,
                         MAX(pm25_max) AS pm25_max
                     FROM sensor_readings_hourly
+                    WHERE bucket_start >= NOW() - INTERVAL '7 days'
                     GROUP BY box_id, bucket_start::date
                     ON CONFLICT (box_id, bucket_date) DO UPDATE SET
                         sample_count = EXCLUDED.sample_count,
                         temp_avg = EXCLUDED.temp_avg,
+                        temp_min = LEAST(sensor_readings_daily.temp_min, EXCLUDED.temp_min),
+                        temp_max = GREATEST(sensor_readings_daily.temp_max, EXCLUDED.temp_max),
                         rh_avg = EXCLUDED.rh_avg,
+                        rh_min = LEAST(sensor_readings_daily.rh_min, EXCLUDED.rh_min),
+                        rh_max = GREATEST(sensor_readings_daily.rh_max, EXCLUDED.rh_max),
                         tvoc_avg = EXCLUDED.tvoc_avg,
+                        tvoc_min = LEAST(sensor_readings_daily.tvoc_min, EXCLUDED.tvoc_min),
+                        tvoc_max = GREATEST(sensor_readings_daily.tvoc_max, EXCLUDED.tvoc_max),
                         eco2_avg = EXCLUDED.eco2_avg,
-                        pm25_avg = EXCLUDED.pm25_avg;
+                        eco2_min = LEAST(sensor_readings_daily.eco2_min, EXCLUDED.eco2_min),
+                        eco2_max = GREATEST(sensor_readings_daily.eco2_max, EXCLUDED.eco2_max),
+                        pm25_avg = EXCLUDED.pm25_avg,
+                        pm25_min = LEAST(sensor_readings_daily.pm25_min, EXCLUDED.pm25_min),
+                        pm25_max = GREATEST(sensor_readings_daily.pm25_max, EXCLUDED.pm25_max);
                 """)
         except Exception as e:
             # Table might be preparing or offline in mock mode
@@ -440,7 +504,7 @@ async def sla_escalation_monitor_task():
                         subscriber_ids = [row["line_user_id"] for row in sub_rows]
                     except Exception:
                         subscriber_ids = []
-                    res = send_escalation_alert(alert_dict, subscriber_ids)
+                    res = await send_escalation_alert_async(alert_dict, subscriber_ids)
                     await record_audit_event(
                         action="ALERT_SLA_BREACHED",
                         resource_type="ALERT",
@@ -461,7 +525,7 @@ async def sla_escalation_monitor_task():
                                     s["line_user_id"] for s in _in_memory_line_subscribers
                                     if s["box_id"] == a.get("box_id") and s["is_active"]
                                 ]
-                                res = send_escalation_alert(a, mem_subs)
+                                res = await send_escalation_alert_async(a, mem_subs)
                                 await record_audit_event(
                                     action="ALERT_SLA_BREACHED",
                                     resource_type="ALERT",
@@ -493,7 +557,8 @@ async def device_offline_watchdog_task():
                     SELECT box_id, last_seen,
                            EXTRACT(EPOCH FROM (NOW() - last_seen))::int AS seconds_offline
                     FROM devices
-                    WHERE last_seen IS NOT NULL
+                    WHERE is_active = TRUE
+                      AND last_seen IS NOT NULL
                       AND last_seen < NOW() - INTERVAL '{int(DEVICE_OFFLINE_THRESHOLD_SEC)} seconds'
                     """
                 )
@@ -534,7 +599,7 @@ async def device_offline_watchdog_task():
                                 b_id
                             )
                             sub_ids = [r["line_user_id"] for r in sub_rows]
-                            send_escalation_alert({
+                            await send_escalation_alert_async({
                                 "id": alert_id,
                                 "box_id": b_id,
                                 "level": "High",
@@ -933,7 +998,13 @@ async def lifespan(app: FastAPI):
         if missing:
             raise RuntimeError(f"CRITICAL: Production configuration missing environment variables: {', '.join(missing)}")
         insecure_defaults = {
-            "JWT_SECRET_KEY": {"voc-secret-key-change-in-production", "secret", "change-me", "default"},
+            "JWT_SECRET_KEY": {
+                "voc-dev-secret-key-change-in-production",
+                "voc-secret-key-change-in-production",
+                "secret",
+                "change-me",
+                "default",
+            },
             "OTA_SIGNING_KEY": {"voc_ota_root_signing_key_2026", "secret", "change-me"},
             "ADMIN_API_KEY": {"voc_admin_secret_key_2026", "secret", "change-me"},
             "DEFAULT_DEVICE_TOKEN": {"voc-device-box001-secret-token", "secret", "change-me"},
@@ -942,6 +1013,9 @@ async def lifespan(app: FastAPI):
             val = os.getenv(key, "").strip()
             if val in bad_vals:
                 raise RuntimeError(f"CRITICAL: {key} is configured with an insecure default value in production.")
+        kiosk_pin = os.getenv("KIOSK_EMERGENCY_PIN", "1234").strip()
+        if kiosk_pin in {"1234", "0000", "9999", ""}:
+            raise RuntimeError("CRITICAL: KIOSK_EMERGENCY_PIN is configured with an insecure default value in production.")
     await connect_db()
     await _init_db_tables()
     load_model()  # โหลด AI Model ตอนเริ่มต้น
@@ -1192,8 +1266,8 @@ async def _verify_device_auth(box_id: str, device_token: Optional[str], pool) ->
     """ตรวจสอบความถูกต้องของ Device Token สำหรับ ESP32 Ingest"""
     if not device_token:
         return False
-    # รองรับทั้ง DEFAULT_DEVICE_TOKEN จาก env และ DEVICE_TOKEN มาตรฐานใน secrets.h ของบอร์ดทดลอง
-    if device_token in (DEFAULT_DEVICE_TOKEN, "voc_device_secret_2026", "voc-device-box001-secret-token"):
+    # รองรับ dev tokens เฉพาะโหมด development เท่านั้น (ห้ามใช้ใน production)
+    if not IS_PRODUCTION and device_token in (DEFAULT_DEVICE_TOKEN, "voc_device_secret_2026", "voc-device-box001-secret-token"):
         return True
     if pool:
         try:
@@ -1235,8 +1309,13 @@ async def verify_admin_key(
 
     # ตรวจสอบกับ JWT User Token
     jwt_user = await get_current_user_optional(request, authorization)
-    if jwt_user and jwt_user.get("role") == "admin":
-        return True
+    if jwt_user:
+        if jwt_user.get("role") == "admin":
+            return True
+        raise HTTPException(
+            status_code=403,
+            detail=f"Forbidden: Role '{jwt_user.get('role')}' does not have admin privileges."
+        )
 
     if ADMIN_API_KEY or IS_PRODUCTION:
         raise HTTPException(
@@ -1453,12 +1532,36 @@ async def update_thresholds(
 ):
     """อัปเดต threshold — สิทธิ์ Admin เท่านั้น เมื่อกดบันทึกจากหน้า Settings"""
     global THRESHOLDS
-    if body.tvoc_warn     is not None: THRESHOLDS["tvoc"]["warn"]     = body.tvoc_warn
-    if body.tvoc_critical is not None: THRESHOLDS["tvoc"]["critical"] = body.tvoc_critical
-    if body.pm25_warn     is not None: THRESHOLDS["pm25"]["warn"]     = body.pm25_warn
-    if body.pm25_critical is not None: THRESHOLDS["pm25"]["critical"] = body.pm25_critical
-    if body.eco2_warn     is not None: THRESHOLDS["eco2"]["warn"]     = body.eco2_warn
-    if body.eco2_critical is not None: THRESHOLDS["eco2"]["critical"] = body.eco2_critical
+    th_cfg = _SYSTEM_CONFIG_STATE.setdefault("thresholds", {})
+    for sensor_key, warn_val, crit_val in (
+        ("tvoc", body.tvoc_warn, body.tvoc_critical),
+        ("pm25", body.pm25_warn, body.pm25_critical),
+        ("eco2", body.eco2_warn, body.eco2_critical),
+    ):
+        if warn_val is not None:
+            THRESHOLDS[sensor_key]["warn"] = warn_val
+            if isinstance(th_cfg.get(sensor_key), dict):
+                th_cfg[sensor_key]["warn"] = warn_val
+        if crit_val is not None:
+            THRESHOLDS[sensor_key]["critical"] = crit_val
+            if isinstance(th_cfg.get(sensor_key), dict):
+                th_cfg[sensor_key]["crit"] = crit_val
+
+    _SYSTEM_CONFIG_STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+    pool = await get_pool()
+    if pool:
+        try:
+            await pool.execute(
+                """
+                INSERT INTO maintenance_state (key, state, updated_at)
+                VALUES ('system_config', $1::jsonb, NOW())
+                ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
+                """,
+                json.dumps(_SYSTEM_CONFIG_STATE),
+            )
+        except Exception as e:
+            print(f"[Thresholds DB Save Notice] {e}")
+
     return {"status": "ok", "thresholds": THRESHOLDS}
 
 
@@ -1511,6 +1614,8 @@ async def get_active_session(box_id: str = "BOX-001"):
     ESP32 เรียก endpoint นี้ก่อนส่งข้อมูล เพื่อแนบ session_id อัตโนมัติ
     """
     pool = await get_pool()
+    if not pool:
+        return {"active": False, "session_id": None, "label": None}
     row = await pool.fetchrow(
         """
         SELECT id, box_id, label, note, started_at
@@ -1556,9 +1661,12 @@ SENSOR_VALIDATION_RULES = {
 
 async def _sensor_health(pool, box_id: str, reading_row=None):
     columns = list(SENSOR_VALIDATION_RULES)
-    rows = await pool.fetch(
-        f"SELECT {', '.join(columns)}, recorded_at FROM sensor_readings WHERE box_id = $1 ORDER BY recorded_at DESC LIMIT 12", box_id
-    )
+    if not pool:
+        rows = []
+    else:
+        rows = await pool.fetch(
+            f"SELECT {', '.join(columns)}, recorded_at FROM sensor_readings WHERE box_id = $1 ORDER BY recorded_at DESC LIMIT 12", box_id
+        )
     latest = dict(reading_row) if reading_row else (dict(rows[0]) if rows else {})
     output, issues = {}, []
     for field, rule in SENSOR_VALIDATION_RULES.items():
@@ -1589,6 +1697,8 @@ async def get_sensor_health(box_id: str = "BOX-001"):
 async def get_sensor_runtime(box_id: str = "BOX-001", limit: int = 100):
     """Operating-hour counters plus recent persisted status snapshots for maintenance."""
     pool = await get_pool()
+    if not pool:
+        return {"box_id": box_id, "sensors": [], "logs": []}
     counters = await pool.fetch("SELECT sensor_id, online_seconds, last_seen FROM sensor_runtime WHERE box_id=$1 ORDER BY sensor_id", box_id)
     logs = await pool.fetch("SELECT recorded_at, device_uptime_sec, statuses FROM sensor_status_logs WHERE box_id=$1 ORDER BY recorded_at DESC LIMIT $2", box_id, min(max(limit, 1), 500))
     return {"box_id": box_id, "sensors": [dict(x) for x in counters], "logs": [dict(x) for x in logs]}
@@ -1711,17 +1821,14 @@ async def set_device_three_fans(
     box_id: str,
     body: ThreeFanControlBody,
     request: Request,
-    authorization: Optional[str] = Header(None, alias="Authorization"),
-    x_admin_key: Optional[str] = Header(None, alias="X-Admin-Key"),
+    current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
 ):
     """
     สั่งเปิด-ปิดพัดลมทั้ง 3 ตัว (Fan 1: GPIO 25, Fan 2: GPIO 26, Fan 3: GPIO 4) ผ่านหน้าเว็บ
     บันทึกสถานะลงฐานข้อมูล PostgreSQL ถาวร (ไม่รีเซ็ตเมื่อรีเฟรชหน้าเว็บหรือรีสตาร์ตเซิร์ฟเวอร์)
     และส่งคำสั่งไปยัง ESP32 ทั้งทาง /api/ingest Piggyback (ภายใน 1-3 วินาที) และ /api/device-command
     """
-    user = await get_current_user_optional(request, authorization)
-    if user and user.get("role") not in ("admin", "engineer", "operator"):
-        raise HTTPException(status_code=403, detail="Insufficient role permissions to control fans")
+    require_box_access(current_user, box_id)
 
     action = "FAN_NORMAL" if body.auto_mode else "SET_FANS"
     cmd_payload = {
@@ -1731,7 +1838,7 @@ async def set_device_three_fans(
         "auto_mode": bool(body.auto_mode),
         "preset": body.preset or "CUSTOM",
         "active_low": body.active_low,
-        "requested_by": (user or {}).get("username", "lab_experimenter"),
+        "requested_by": current_user.get("username", "operator"),
     }
 
     pool = await get_pool()
@@ -1812,7 +1919,9 @@ class SystemConfigUpdateBody(BaseModel):
 
 
 @app.get("/api/settings/config")
-async def get_system_settings_config():
+async def get_system_settings_config(
+    current_user: dict = Depends(require_roles("admin", "engineer")),
+):
     """ดึงค่าตั้งค่าระบบทั้งหมด (Thresholds, Notifications, SLA, General) จากฐานข้อมูลถาวร"""
     pool = await get_pool()
     if pool:
@@ -1826,7 +1935,7 @@ async def get_system_settings_config():
             pass
     return {
         "status": "ok",
-        "config": _SYSTEM_CONFIG_STATE,
+        "config": _mask_sensitive_config(_SYSTEM_CONFIG_STATE),
         "active_thresholds": THRESHOLDS,
     }
 
@@ -1835,21 +1944,23 @@ async def get_system_settings_config():
 async def update_system_settings_config(
     body: SystemConfigUpdateBody,
     request: Request,
-    authorization: Optional[str] = Header(None, alias="Authorization"),
+    current_user: dict = Depends(require_roles("admin", "engineer")),
 ):
     """บันทึกค่าตั้งค่าระบบทั้งหมดลงฐานข้อมูล PostgreSQL ถาวร และอัปเดตเกณฑ์แจ้งเตือน (THRESHOLDS) ทันที"""
-    user = await get_current_user_optional(request, authorization)
-    if user and user.get("role") not in ("admin", "engineer", "operator"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions to update system settings")
-
     if body.thresholds is not None:
         _SYSTEM_CONFIG_STATE["thresholds"] = body.thresholds
     if body.lineConfig is not None:
-        _SYSTEM_CONFIG_STATE["lineConfig"] = body.lineConfig
+        _SYSTEM_CONFIG_STATE["lineConfig"] = _merge_preserving_masked_secrets(
+            _SYSTEM_CONFIG_STATE.get("lineConfig"), body.lineConfig
+        )
     if body.telegramConfig is not None:
-        _SYSTEM_CONFIG_STATE["telegramConfig"] = body.telegramConfig
+        _SYSTEM_CONFIG_STATE["telegramConfig"] = _merge_preserving_masked_secrets(
+            _SYSTEM_CONFIG_STATE.get("telegramConfig"), body.telegramConfig
+        )
     if body.emailConfig is not None:
-        _SYSTEM_CONFIG_STATE["emailConfig"] = body.emailConfig
+        _SYSTEM_CONFIG_STATE["emailConfig"] = _merge_preserving_masked_secrets(
+            _SYSTEM_CONFIG_STATE.get("emailConfig"), body.emailConfig
+        )
     if body.sla is not None:
         _SYSTEM_CONFIG_STATE["sla"] = body.sla
     if body.generalConfig is not None:
@@ -1876,12 +1987,12 @@ async def update_system_settings_config(
         "SETTINGS",
         "UPDATE_SYSTEM_CONFIG",
         "SUCCESS",
-        f"Updated system settings by {(user or {}).get('username', 'web_admin')}",
+        f"Updated system settings by {current_user.get('username', 'web_admin')}",
     )
 
     return {
         "status": "saved",
-        "config": _SYSTEM_CONFIG_STATE,
+        "config": _mask_sensitive_config(_SYSTEM_CONFIG_STATE),
         "active_thresholds": THRESHOLDS,
     }
 
@@ -1902,7 +2013,10 @@ async def get_persisted_experiment_state():
 
 
 @app.put("/api/experiment/persisted-state")
-async def save_persisted_experiment_state(request: Request):
+async def save_persisted_experiment_state(
+    request: Request,
+    current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
+):
     """บันทึกข้อมูลตารางบันทึกผลการทดลองและค่าฟอร์มการทดลองลงฐานข้อมูลถาวร"""
     try:
         payload = await request.json()
@@ -1982,8 +2096,15 @@ async def trigger_device_fan_boost(
 
 
 @app.get("/api/device-command")
-async def get_device_command(box_id: str):
+async def get_device_command(box_id: str, request: Request):
     pool = await get_pool()
+    device_token = request.headers.get("X-Device-Token")
+    if not await _verify_device_auth(box_id, device_token, pool):
+        if IS_PRODUCTION:
+            raise HTTPException(
+                status_code=401,
+                detail=f"Unauthorized Device: Missing or invalid X-Device-Token for {box_id}"
+            )
     if pool:
         # DELIVERED remains eligible until the device posts its report; this makes
         # calibration and fan actuation reliable across transient Wi-Fi failures.
@@ -2012,10 +2133,17 @@ class DeviceCommandAckBody(BaseModel):
 
 
 @app.post("/api/device-command/{command_id}/ack")
-async def ack_device_command(command_id: int, body: DeviceCommandAckBody):
+async def ack_device_command(command_id: int, body: DeviceCommandAckBody, request: Request):
     """Allow ESP32 firmware to acknowledge execution of a queued command (e.g., FAN_BOOST)."""
     final_status = body.status if body.status in ("COMPLETE", "FAILED", "REJECTED") else "COMPLETE"
     pool = await get_pool()
+    device_token = request.headers.get("X-Device-Token")
+    if not await _verify_device_auth(body.box_id, device_token, pool):
+        if IS_PRODUCTION:
+            raise HTTPException(
+                status_code=401,
+                detail=f"Unauthorized Device: Missing or invalid X-Device-Token for {body.box_id}"
+            )
     if pool:
         await pool.execute(
             "UPDATE device_commands SET status=$1, completed_at=NOW(), result=$2::jsonb WHERE id=$3 AND box_id=$4",
@@ -2040,8 +2168,17 @@ class CalibrationReport(BaseModel):
     detail: str = ""
 
 @app.post("/api/calibration/report")
-async def calibration_report(body: CalibrationReport):
+async def calibration_report(body: CalibrationReport, request: Request):
     pool = await get_pool()
+    device_token = request.headers.get("X-Device-Token")
+    if not await _verify_device_auth(body.box_id, device_token, pool):
+        if IS_PRODUCTION:
+            raise HTTPException(
+                status_code=401,
+                detail=f"Unauthorized Device: Missing or invalid X-Device-Token for {body.box_id}"
+            )
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database unavailable")
     status = "COMPLETE" if body.mq3_ready else "REJECTED"
     detail = body.detail if body.mq3_ready else "Rejected: MQ-3 has not completed its required 48-hour conditioning period."
     await pool.execute("UPDATE sensor_calibrations SET status=$1, completed_at=NOW(), baselines=$2::jsonb, detail=$3 WHERE id=$4 AND box_id=$5", status, json.dumps(body.baselines), detail, body.calibration_id, body.box_id)
@@ -2049,8 +2186,13 @@ async def calibration_report(body: CalibrationReport):
     return {"status": status.lower()}
 
 @app.get("/api/calibration/{calibration_id}")
-async def get_calibration(calibration_id: int):
+async def get_calibration(
+    calibration_id: int,
+    current_user: dict = Depends(get_current_user),
+):
     pool = await get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database unavailable")
     row = await pool.fetchrow("SELECT id, box_id, status, baselines, detail, requested_at, completed_at FROM sensor_calibrations WHERE id=$1", calibration_id)
     if not row: raise HTTPException(status_code=404, detail="Calibration not found")
     return dict(row)
@@ -2225,6 +2367,8 @@ async def get_dashboard_latest(
 @app.get("/api/dashboard/history")
 async def get_dashboard_history(box_id: str = "BOX-001", range: str = "1h"):
     pool = await get_pool()
+    if not pool:
+        return []
     range_map = {"15m": "15 minutes", "1h": "1 hour", "24h": "24 hours"}
     interval = range_map.get(range, "1 hour")
     rows = await pool.fetch(
@@ -2300,6 +2444,7 @@ async def get_devices():
                 WHERE box_id = d.box_id
                 ORDER BY recorded_at DESC LIMIT 1
             ) r ON true
+            WHERE d.is_active = TRUE
             ORDER BY d.box_id
             """
         )
@@ -2498,7 +2643,7 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
 
             if active_alert:
                 # ถ้าระดับรุนแรงขึ้นจาก Warning เป็น Critical ให้อัปเกรด Alert เดิม ไม่สร้างแถวใหม่ซ้ำซ้อน
-                if active_alert["level"] == "Warning" and level == "Critical":
+                if active_alert.get("level") == "Warning" and level == "Critical":
                     await pool.execute(
                         "UPDATE alerts SET level = $1, message = $2 WHERE id = $3",
                         level, msg, active_alert["id"]
@@ -2531,7 +2676,7 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
     # 2) AI-based alert — เมื่อตรวจพบสารอันตราย
     ai_key = (box_id, "AI")
     active_ai = await pool.fetchrow(
-        "SELECT id FROM alerts WHERE box_id = $1 AND status = 'Active' AND (message LIKE 'AI%' OR level = 'High') ORDER BY id DESC LIMIT 1",
+        "SELECT id FROM alerts WHERE box_id = $1 AND status = 'Active' AND message LIKE 'AI%' ORDER BY id DESC LIMIT 1",
         box_id
     )
 
@@ -2619,7 +2764,7 @@ async def _record_sensor_runtime(pool, box_id: str, payload: IngestPayload):
 @app.post("/api/ingest")
 async def ingest_reading(payload: IngestPayload, request: Request):
     # Rate limiting — token bucket per IP
-    client_ip = request.client.host
+    client_ip = request.client.host if request.client else "unknown"
     if not _check_rate_limit(client_ip):
         return JSONResponse(
             status_code=429,
@@ -2638,6 +2783,9 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         else:
             # แจ้งเตือนใน log ใน development mode เพื่อให้ใช้งานจำลองได้สะดวก
             pass
+
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database unavailable")
 
     # 1. อัปเดต / สร้าง device และปิด Alert "ขาดการเชื่อมต่อ (Offline...)" เดิมอัตโนมัติเมื่อบอร์ดกลับมาออนไลน์
     if payload.firmware_ver:
@@ -2941,10 +3089,10 @@ async def _fetch_export_records(box_id: Optional[str] = None, session_id: Option
                 LIMIT 5000
             """
             rows = await pool.fetch(sql, *vals)
-            if rows:
-                return [dict(r) for r in rows]
+            return [dict(r) for r in rows]
         except Exception as e:
             print(f"[Export Fetch Error] {e}")
+            return []
 
     now = datetime.now(timezone.utc)
     return [
@@ -3092,8 +3240,13 @@ def _calculate_maintenance_view():
         noise_factor = max(0.0, 1.0 - (noise / 0.25))
         hi = round((0.40 * age_factor + 0.35 * drift_factor + 0.25 * noise_factor) * 100)
         
-        degrad_rate = (hi - meta["critHI"]) / (age if age > 0 else 1)
-        rul = round((hi - meta["critHI"]) / degrad_rate) if degrad_rate > 0 else 9999
+        degrad_rate = (100.0 - hi) / max(age, 1)
+        if hi <= meta["critHI"]:
+            rul = 0
+        elif degrad_rate > 0:
+            rul = max(0, round((hi - meta["critHI"]) / degrad_rate))
+        else:
+            rul = max(0, meta["lifespan"] - age)
         cal_overdue = st["lastCalDaysAgo"] >= meta["calInterval"]
 
         trend = [max(meta["critHI"] - 5, round(hi + (29 - d) * (degrad_rate * 0.8), 1)) for d in range(30)]
@@ -3123,8 +3276,15 @@ def _calculate_maintenance_view():
 
     filter_age = _MAINTENANCE_STATE["filter"]["age"]
     filter_lifespan = 180
+    filter_crit_hi = 20
     filter_hi = round(max(0.0, (1.0 - (filter_age / filter_lifespan))) * 100)
-    filter_rul = max(0, round((filter_hi - 20) / (filter_hi / (filter_age if filter_age > 0 else 1)))) if filter_hi > 0 else 0
+    filter_degrad_rate = (100.0 - filter_hi) / max(filter_age, 1)
+    if filter_hi <= filter_crit_hi:
+        filter_rul = 0
+    elif filter_degrad_rate > 0:
+        filter_rul = max(0, round((filter_hi - filter_crit_hi) / filter_degrad_rate))
+    else:
+        filter_rul = max(0, filter_lifespan - filter_age)
 
     return {
         "sensors": sensor_list,

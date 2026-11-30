@@ -16,6 +16,17 @@ from fastapi.responses import PlainTextResponse
 def create_operational_router(*, get_pool, app_start_time: float, metrics: dict, in_memory_alerts: list) -> APIRouter:
     router = APIRouter(tags=["Operational"])
 
+    async def _count_active_alerts(pool) -> int:
+        if pool:
+            try:
+                val = await pool.fetchval(
+                    "SELECT COUNT(*) FROM alerts WHERE status NOT IN ('Resolved', 'Verified')"
+                )
+                return int(val or 0)
+            except Exception:
+                pass
+        return len([a for a in in_memory_alerts if a.get("status") not in ("Resolved", "Verified")])
+
     @router.get("/")
     @router.head("/")
     @router.get("/health")
@@ -58,6 +69,7 @@ def create_operational_router(*, get_pool, app_start_time: float, metrics: dict,
             mem_mb = 0.0
 
         db_stats = {"status": "disconnected", "active_connections": 0, "pool_size": 0, "max_size": 0}
+        pool = None
         try:
             pool = await get_pool()
             if pool and not pool._closed:
@@ -68,9 +80,9 @@ def create_operational_router(*, get_pool, app_start_time: float, metrics: dict,
                 db_stats["active_connections"] = max(0, total_holders - idle_count)
                 db_stats["max_size"] = getattr(pool, "_maxsize", 10)
         except Exception:
-            pass
+            pool = None
 
-        active_alerts = len([a for a in in_memory_alerts if not a.get("resolved")])
+        active_alerts = await _count_active_alerts(pool)
 
         return {
             "status": "HEALTHY",
@@ -96,7 +108,12 @@ def create_operational_router(*, get_pool, app_start_time: float, metrics: dict,
         total_req = metrics["total_requests"]
         total_err = metrics["total_errors"]
         ingest_req = metrics["ingest_requests"]
-        active_alerts = len([a for a in in_memory_alerts if not a.get("resolved")])
+        pool = None
+        try:
+            pool = await get_pool()
+        except Exception:
+            pool = None
+        active_alerts = await _count_active_alerts(pool)
 
         lines = [
             "# HELP voc_uptime_seconds Application uptime in seconds",

@@ -14,12 +14,46 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import hmac
 import os
+import sys
 import time
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, Header
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from line_adapter import send_escalation_alert
+
+
+_STATUS_ORDER = {
+    "Active": 1,
+    "Acknowledged": 2,
+    "In progress": 3,
+    "Resolved": 4,
+    "Verified": 5,
+}
+
+_VALID_TRANSITIONS = {
+    "Acknowledged": {"Active"},
+    "In progress": {"Active", "Acknowledged"},
+    "Resolved": {"Active", "Acknowledged", "In progress"},
+    "Verified": {"Resolved"},
+}
+
+
+def _get_main_attr(name: str, default=None):
+    for mod_name in ("main", "__main__"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, name):
+            return getattr(mod, name)
+    return default
+
+
+def _validate_transition(current_status: str, target_status: str) -> None:
+    allowed = _VALID_TRANSITIONS.get(target_status, set())
+    if current_status not in allowed:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Invalid alert state transition: cannot move from '{current_status}' to '{target_status}'.",
+        )
 
 
 class AlertActionBody(BaseModel):
@@ -55,20 +89,24 @@ def create_alerts_router(
     kiosk_pin_max_attempts: int,
     kiosk_pin_window_sec: float,
     get_current_user_optional=None,
+    system_config_state: Optional[dict] = None,
 ) -> APIRouter:
     router = APIRouter(tags=["Alerts"])
 
-    async def _resolve_operator_user(request: Request, authorization: Optional[str]) -> dict:
-        if get_current_user_optional:
-            user = await get_current_user_optional(request, authorization)
-            if user:
-                return user
-        return {
-            "id": 1,
-            "username": "web_operator",
-            "role": "admin",
-            "assigned_boxes": ["BOX-001", "BOX-002"],
-        }
+    def _get_sla_minutes(level: str) -> int:
+        cfg = system_config_state if system_config_state is not None else (_get_main_attr("_SYSTEM_CONFIG_STATE") or {})
+        sla_cfg = cfg.get("sla") if isinstance(cfg, dict) else {}
+        if not isinstance(sla_cfg, dict):
+            sla_cfg = {}
+        try:
+            warn_min = max(1, int(sla_cfg.get("warningMinutes", 10)))
+        except (TypeError, ValueError):
+            warn_min = 10
+        try:
+            crit_min = max(1, int(sla_cfg.get("criticalMinutes", 5)))
+        except (TypeError, ValueError):
+            crit_min = 5
+        return warn_min if level == "Warning" else crit_min
 
     @router.get("/api/alerts")
     async def get_alerts(box_id: Optional[str] = None, status: Optional[str] = None, limit: int = 50):
@@ -143,6 +181,7 @@ def create_alerts_router(
                 except Exception:
                     item["remaining_sla_seconds"] = 0
             res.append(item)
+        res.sort(key=lambda x: _STATUS_ORDER.get(x.get("status"), 5))
         return res[:limit]
 
     @router.get("/api/alerts/summary")
@@ -173,10 +212,9 @@ def create_alerts_router(
         alert_id: int,
         request: Request,
         body: Optional[AlertActionBody] = None,
-        authorization: Optional[str] = Header(None, alias="Authorization"),
+        current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
     ):
         """ขั้นตอนที่ 2: รับทราบ Alert (Active -> Acknowledged)"""
-        current_user = await _resolve_operator_user(request, authorization)
         username = current_user.get("username", "operator")
         role = current_user.get("role", "operator")
         source = body.source_screen if body and body.source_screen else "Web Dashboard"
@@ -187,6 +225,8 @@ def create_alerts_router(
             alert_info = await pool.fetchrow("SELECT box_id, level, status FROM alerts WHERE id = $1", alert_id)
             if not alert_info:
                 raise HTTPException(status_code=404, detail="Alert not found")
+            require_box_access(current_user, alert_info["box_id"])
+            _validate_transition(alert_info["status"], "Acknowledged")
 
             row = await pool.fetchrow(
                 """
@@ -204,22 +244,19 @@ def create_alerts_router(
             box_id = row["box_id"]
             level = row["level"]
         else:
-            found = False
-            box_id = "BOX-001"
-            level = "Warning"
-            for a in in_memory_alerts:
-                if a["id"] == alert_id:
-                    a["status"] = "Acknowledged"
-                    a["acknowledged_at"] = datetime.now(timezone.utc).isoformat()
-                    a["acknowledged_by"] = username
-                    a["acknowledged_role"] = role
-                    a["source_screen"] = source
-                    box_id = a.get("box_id", "BOX-001")
-                    level = a.get("level", "Warning")
-                    found = True
-                    break
-            if not found:
+            target = next((a for a in in_memory_alerts if a["id"] == alert_id), None)
+            if not target:
                 raise HTTPException(status_code=404, detail="Alert not found")
+            box_id = target.get("box_id", "BOX-001")
+            level = target.get("level", "Warning")
+            require_box_access(current_user, box_id)
+            _validate_transition(target.get("status", "Active"), "Acknowledged")
+
+            target["status"] = "Acknowledged"
+            target["acknowledged_at"] = datetime.now(timezone.utc).isoformat()
+            target["acknowledged_by"] = username
+            target["acknowledged_role"] = role
+            target["source_screen"] = source
 
         await record_audit_event(
             action="ACKNOWLEDGE_ALERT",
@@ -237,10 +274,9 @@ def create_alerts_router(
         alert_id: int,
         request: Request,
         body: Optional[AlertActionBody] = None,
-        authorization: Optional[str] = Header(None, alias="Authorization"),
+        current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
     ):
-        """ขั้นตอนที่ 3: เริ่มปฏิบัติการแก้ไข (Acknowledged -> In progress)"""
-        current_user = await _resolve_operator_user(request, authorization)
+        """ขั้นตอนที่ 3: เริ่มปฏิบัติการแก้ไข (Active/Acknowledged -> In progress)"""
         username = current_user.get("username", "operator")
         ip = request.client.host if request.client else "unknown"
 
@@ -249,6 +285,8 @@ def create_alerts_router(
             alert_info = await pool.fetchrow("SELECT box_id, level, status FROM alerts WHERE id = $1", alert_id)
             if not alert_info:
                 raise HTTPException(status_code=404, detail="Alert not found")
+            require_box_access(current_user, alert_info["box_id"])
+            _validate_transition(alert_info["status"], "In progress")
 
             row = await pool.fetchrow(
                 """
@@ -264,20 +302,17 @@ def create_alerts_router(
             box_id = row["box_id"]
             level = row["level"]
         else:
-            found = False
-            box_id = "BOX-001"
-            level = "Warning"
-            for a in in_memory_alerts:
-                if a["id"] == alert_id:
-                    a["status"] = "In progress"
-                    a["in_progress_at"] = datetime.now(timezone.utc).isoformat()
-                    a["in_progress_by"] = username
-                    box_id = a.get("box_id", "BOX-001")
-                    level = a.get("level", "Warning")
-                    found = True
-                    break
-            if not found:
+            target = next((a for a in in_memory_alerts if a["id"] == alert_id), None)
+            if not target:
                 raise HTTPException(status_code=404, detail="Alert not found")
+            box_id = target.get("box_id", "BOX-001")
+            level = target.get("level", "Warning")
+            require_box_access(current_user, box_id)
+            _validate_transition(target.get("status", "Active"), "In progress")
+
+            target["status"] = "In progress"
+            target["in_progress_at"] = datetime.now(timezone.utc).isoformat()
+            target["in_progress_by"] = username
 
         await record_audit_event(
             action="ALERT_IN_PROGRESS",
@@ -295,10 +330,9 @@ def create_alerts_router(
         alert_id: int,
         request: Request,
         body: Optional[AlertActionBody] = None,
-        authorization: Optional[str] = Header(None, alias="Authorization"),
+        current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
     ):
-        """ขั้นตอนที่ 4: บันทึกการแก้ไขเสร็จสิ้น (In progress -> Resolved)"""
-        current_user = await _resolve_operator_user(request, authorization)
+        """ขั้นตอนที่ 4: บันทึกการแก้ไขเสร็จสิ้น (Active/Acknowledged/In progress -> Resolved)"""
         username = current_user.get("username", "operator")
         ip = request.client.host if request.client else "unknown"
 
@@ -315,6 +349,8 @@ def create_alerts_router(
                 raise HTTPException(status_code=404, detail="Alert not found")
             level = alert_info["level"]
             box_id = alert_info["box_id"]
+            require_box_access(current_user, box_id)
+            _validate_transition(alert_info["status"], "Resolved")
 
             await pool.fetchrow(
                 """
@@ -330,20 +366,19 @@ def create_alerts_router(
                 username, note, evidence, alert_id,
             )
         else:
-            found = False
-            for a in in_memory_alerts:
-                if a["id"] == alert_id:
-                    level = a.get("level", "Warning")
-                    box_id = a.get("box_id", "BOX-001")
-                    a["status"] = "Resolved"
-                    a["resolved_at"] = datetime.now(timezone.utc).isoformat()
-                    a["resolved_by"] = username
-                    a["resolution_note"] = note
-                    a["evidence_url"] = evidence
-                    found = True
-                    break
-            if not found:
+            target = next((a for a in in_memory_alerts if a["id"] == alert_id), None)
+            if not target:
                 raise HTTPException(status_code=404, detail="Alert not found")
+            level = target.get("level", "Warning")
+            box_id = target.get("box_id", "BOX-001")
+            require_box_access(current_user, box_id)
+            _validate_transition(target.get("status", "Active"), "Resolved")
+
+            target["status"] = "Resolved"
+            target["resolved_at"] = datetime.now(timezone.utc).isoformat()
+            target["resolved_by"] = username
+            target["resolution_note"] = note
+            target["evidence_url"] = evidence
 
         await record_audit_event(
             action="RESOLVE_ALERT",
@@ -360,33 +395,53 @@ def create_alerts_router(
     async def resolve_all_active_alerts(
         request: Request,
         body: Optional[AlertActionBody] = None,
-        authorization: Optional[str] = Header(None, alias="Authorization"),
+        current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
     ):
         """เคลียร์และปิดการแจ้งเตือนที่ค้างอยู่ทั้งหมด (Active / Acknowledged / In progress -> Resolved)"""
-        current_user = await _resolve_operator_user(request, authorization)
         username = current_user.get("username", "operator")
         note = (body.note.strip() if body and body.note else "") or "เคลียร์รายการแจ้งเตือนทั้งหมดจากหน้าแดชบอร์ด"
         ip = request.client.host if request.client else "unknown"
+        is_admin = current_user.get("role") == "admin"
+        assigned_boxes = list(current_user.get("assigned_boxes") or [])
 
         resolved_count = 0
         pool = await get_pool()
         if pool:
-            rows = await pool.fetch(
-                """
-                UPDATE alerts
-                SET status = 'Resolved',
-                    resolved_at = NOW(),
-                    resolved_by = $1,
-                    resolution_note = $2
-                WHERE status IN ('Active', 'Acknowledged', 'In progress')
-                RETURNING id
-                """,
-                username, note,
-            )
+            if is_admin:
+                rows = await pool.fetch(
+                    """
+                    UPDATE alerts
+                    SET status = 'Resolved',
+                        resolved_at = NOW(),
+                        resolved_by = $1,
+                        resolution_note = $2
+                    WHERE status IN ('Active', 'Acknowledged', 'In progress')
+                    RETURNING id
+                    """,
+                    username, note,
+                )
+            elif assigned_boxes:
+                rows = await pool.fetch(
+                    """
+                    UPDATE alerts
+                    SET status = 'Resolved',
+                        resolved_at = NOW(),
+                        resolved_by = $1,
+                        resolution_note = $2
+                    WHERE status IN ('Active', 'Acknowledged', 'In progress')
+                      AND box_id = ANY($3::text[])
+                    RETURNING id
+                    """,
+                    username, note, assigned_boxes,
+                )
+            else:
+                rows = []
             resolved_count = len(rows)
         else:
             for a in in_memory_alerts:
                 if a.get("status") in ("Active", "Acknowledged", "In progress"):
+                    if not is_admin and a.get("box_id") not in assigned_boxes:
+                        continue
                     a["status"] = "Resolved"
                     a["resolved_at"] = datetime.now(timezone.utc).isoformat()
                     a["resolved_by"] = username
@@ -420,6 +475,12 @@ def create_alerts_router(
         box_id = "BOX-001"
         level = "High"
         if pool:
+            alert_info = await pool.fetchrow("SELECT box_id, level, status FROM alerts WHERE id = $1", alert_id)
+            if not alert_info:
+                raise HTTPException(status_code=404, detail="Alert not found")
+            require_box_access(current_user, alert_info["box_id"])
+            _validate_transition(alert_info["status"], "Verified")
+
             row = await pool.fetchrow(
                 """
                 UPDATE alerts
@@ -432,24 +493,21 @@ def create_alerts_router(
                 """,
                 username, note, alert_id,
             )
-            if not row:
-                raise HTTPException(status_code=404, detail="Alert not found")
             box_id = row["box_id"]
             level = row["level"]
         else:
-            found = False
-            for a in in_memory_alerts:
-                if a["id"] == alert_id:
-                    a["status"] = "Verified"
-                    a["verified_at"] = datetime.now(timezone.utc).isoformat()
-                    a["verified_by"] = username
-                    a["verification_note"] = note
-                    box_id = a.get("box_id", "BOX-001")
-                    level = a.get("level", "High")
-                    found = True
-                    break
-            if not found:
+            target = next((a for a in in_memory_alerts if a["id"] == alert_id), None)
+            if not target:
                 raise HTTPException(status_code=404, detail="Alert not found")
+            box_id = target.get("box_id", "BOX-001")
+            level = target.get("level", "High")
+            require_box_access(current_user, box_id)
+            _validate_transition(target.get("status", "Active"), "Verified")
+
+            target["status"] = "Verified"
+            target["verified_at"] = datetime.now(timezone.utc).isoformat()
+            target["verified_by"] = username
+            target["verification_note"] = note
 
         await record_audit_event(
             action="VERIFY_ALERT",
@@ -471,7 +529,7 @@ def create_alerts_router(
         """สร้าง Alert ฉุกเฉินด้วยตนเองจากหน้า Kiosk หรือ Web Dashboard"""
         require_box_access(current_user, body.box_id)
         level = body.level if body.level in ("Warning", "High", "Critical") else "High"
-        sla_min = 10 if level == "Warning" else 5
+        sla_min = _get_sla_minutes(level)
         now_utc = datetime.now(timezone.utc)
         sla_deadline = now_utc + timedelta(minutes=sla_min)
         ip = request.client.host if request.client else "unknown"
@@ -560,7 +618,7 @@ def create_alerts_router(
         kiosk_pin_failures.pop(ip, None)
 
         level = body.level if body.level in ("Warning", "High", "Critical") else "Critical"
-        sla_min = 5
+        sla_min = _get_sla_minutes(level)
         now_utc = datetime.now(timezone.utc)
         sla_deadline = now_utc + timedelta(minutes=sla_min)
 

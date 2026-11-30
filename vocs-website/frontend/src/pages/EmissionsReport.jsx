@@ -1,112 +1,255 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Download, AlertTriangle, Calendar, ChevronDown, Check,
-  ArrowRight, ArrowLeft, Upload, Eye, FileText, X
+  ArrowRight, ArrowLeft, Upload, Eye, FileText, X, AlertCircle
 } from 'lucide-react';
+import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function EmissionsReport() {
   const { t, isThai } = useLanguage();
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'methodology' | 'solvents' | 'lab'
   const [solventView, setSolventView] = useState('bars'); // 'bars' | 'table'
-  const [selectedYear, setSelectedYear] = useState('2024 (Current)');
+  const [selectedYear, setSelectedYear] = useState(2026);
   const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
-  const [selectedStack, setSelectedStack] = useState('stack1');
+  const [selectedStack, setSelectedStack] = useState('STACK-01');
   const [toastMsg, setToastMsg] = useState(null);
+  const [toastIsError, setToastIsError] = useState(false);
   const [previewPdf, setPreviewPdf] = useState(null);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [uploadFileName, setUploadFileName] = useState('');
+
+  // Upload / Stack Measurement state
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploadCertId, setUploadCertId] = useState('');
+  const [uploadConc, setUploadConc] = useState('42.5');
+  const [uploadFlow, setUploadFlow] = useState('12500');
+  const [uploadHours, setUploadHours] = useState('2400');
+  const [uploadSubmitting, setUploadSubmitting] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
+
+  // Backend data state
+  const [stacks, setStacks] = useState([]);
+  const [permits, setPermits] = useState([]);
+  const [yearlyReport, setYearlyReport] = useState(null);
+  const [reportLoading, setReportLoading] = useState(true);
 
   const [labReports, setLabReports] = useState([
     {
       id: 'pdf-1',
       name: 'Q3_Stack_Isokinetic_Lab_Analysis.pdf',
       size: '2.4 MB',
-      date: '12 Oct 2024',
+      date: '15 Oct 2026',
       verified: true,
-      auditor: 'PCD Accredited Lab #TH-041',
-      summary: 'Isokinetic sampling method 5 & 25A continuous VOC analysis. Results show 58 ppm compliance against 100 ppm regulatory cap.',
+      auditor: 'PCD Accredited Lab #TH-041 (ISO/IEC 17025)',
+      summary: 'Isokinetic sampling method 5 & 25A continuous VOC analysis.',
     },
     {
       id: 'pdf-2',
       name: 'VOC_Speciation_GCMS_Report_Aug.pdf',
       size: '1.8 MB',
-      date: '28 Aug 2024',
+      date: '28 Aug 2026',
       verified: true,
       auditor: 'EnviroTest Analytical Laboratory',
       summary: 'Speciated GC-MS solvent breakdown confirming Toluene (34%), Ethyl Acetate (30%), MEK (21%), and Xylene (15%).',
     },
   ]);
 
-  function showToast(msg) {
+  function showToast(msg, isError = false) {
+    setToastIsError(isError);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 3000);
   }
 
-  const handleExportAudit = () => {
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      'EPA Title V Assessment - PCD Compliance Report\n' +
-      `Year,${selectedYear}\n` +
-      'Assessment Period,Q3 Rolling Assessment\n' +
-      'Overall Compliance,Compliant (42% below legal threshold limit)\n' +
-      'Current Concentration,58 ppm\n' +
-      'Permit Cap,100 ppm\n' +
-      'Annual VOC Mass,8400 kg\n' +
-      'Annual Legal Limit,14500 kg\n' +
-      'Flow Rate,42000 m3/h\n' +
-      'Operating Hours,3840 hrs/yr\n\n' +
-      'Solvent Speciation Breakdown:\n' +
-      'Solvent,Concentration_ppm,Concentration_mg_m3,Rate_kg_hr,Share_pct\n' +
-      'Toluene,14.2,53.6,3.2,34%\n' +
-      'Ethyl Acetate,18.5,66.8,2.8,30%\n' +
-      'MEK,15.5,45.2,1.9,21%\n' +
-      'Xylene,9.8,32.1,1.4,15%\n';
+  // Fetch stacks & permits on mount
+  useEffect(() => {
+    let active = true;
+    async function loadReferenceData() {
+      try {
+        const [stacksData, permitsData] = await Promise.all([
+          apiClient.get('/api/emissions/stacks').catch(() => []),
+          apiClient.get('/api/emissions/permits').catch(() => []),
+        ]);
+        if (!active) return;
+        const stackArr = Array.isArray(stacksData) ? stacksData : [];
+        const permitArr = Array.isArray(permitsData) ? permitsData : [];
+        setStacks(stackArr);
+        setPermits(permitArr);
+        if (stackArr.length > 0 && !stackArr.some((s) => s.stack_id === selectedStack)) {
+          setSelectedStack(stackArr[0].stack_id);
+        }
+      } catch (err) {
+        console.warn('Emissions reference fetch notice:', err);
+      }
+    }
+    loadReferenceData();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-    const encodedUri = encodeURI(csvContent);
+  // Fetch yearly emissions report whenever year or stack changes
+  const fetchYearlyReport = useCallback(async () => {
+    setReportLoading(true);
+    try {
+      const data = await apiClient.get('/api/reports/yearly-emissions', {
+        params: { year: selectedYear, stack_id: selectedStack },
+      });
+      setYearlyReport(data);
+    } catch (err) {
+      console.warn('Yearly emissions fetch error:', err);
+      setYearlyReport(null);
+    } finally {
+      setReportLoading(false);
+    }
+  }, [selectedYear, selectedStack]);
+
+  useEffect(() => {
+    fetchYearlyReport();
+  }, [fetchYearlyReport]);
+
+  const calc = yearlyReport?.calculation || {};
+  const permit = yearlyReport?.permit || permits[0] || {};
+  const stackInfo = yearlyReport?.stack || stacks.find((s) => s.stack_id === selectedStack) || {};
+  const concMgM3 = Number(calc.concentration_mg_m3 ?? 42.5);
+  const concLimit = Number(permit.concentration_limit_mg_m3 ?? 150.0);
+  const flowRate = Number(calc.flow_rate_m3_h ?? stackInfo.flow_rate_m3_h ?? 12500);
+  const operatingHours = Number(calc.operating_hours ?? 2400);
+  const annualMassKg = Number(calc.calculated_annual_mass_kg ?? 1275);
+  const statutoryLimitKg = Number(calc.statutory_limit_kg ?? permit.max_annual_kg ?? 5000);
+  const quotaPct = Number(calc.quota_utilization_pct ?? Math.round((annualMassKg / Math.max(1, statutoryLimitKg)) * 1000) / 10);
+  const concRatioPct = Math.min(100, Math.round((concMgM3 / Math.max(1, concLimit)) * 100));
+  const belowLimitPct = Math.max(0, 100 - concRatioPct);
+  const complianceStatus = yearlyReport?.compliance_status || 'COMPLIANT';
+
+  const handleExportAudit = () => {
+    const rows = [
+      ['EPA Title V Assessment - PCD Compliance Report'],
+      ['Year', String(selectedYear)],
+      ['Stack ID', selectedStack],
+      ['Compliance Status', complianceStatus],
+      ['Permit No', permit.permit_no || '—'],
+      ['Concentration (mg/m3)', String(concMgM3)],
+      ['Concentration Limit (mg/m3)', String(concLimit)],
+      ['Annual VOC Mass (kg)', String(annualMassKg)],
+      ['Statutory Limit (kg)', String(statutoryLimitKg)],
+      ['Quota Utilization (%)', String(quotaPct)],
+      ['Flow Rate (m3/h)', String(flowRate)],
+      ['Operating Hours (hrs/yr)', String(operatingHours)],
+    ];
+    const csvText = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `PCD_Audit_Report_TitleV_${selectedYear.slice(0, 4)}.csv`);
+    link.href = url;
+    link.download = `PCD_Audit_Report_${selectedStack}_${selectedYear}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
     showToast(isThai ? 'ส่งออกรายงานตรวจสอบมลพิษ (PCD) เรียบร้อยแล้ว ✓' : 'Exported PCD audit report CSV ✓');
   };
 
-  const handleUploadFile = (e) => {
+  const handleDownloadLabReport = (report) => {
+    const htmlDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>${report.name}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #131b2e; max-width: 720px; margin: 40px auto; padding: 32px; border: 1px solid #dbe1ff; border-radius: 16px; }
+  h1 { font-size: 20px; margin-bottom: 4px; color: #004ac6; }
+  .meta { color: #505f76; font-size: 13px; margin-bottom: 20px; }
+  .box { background: #f2f3ff; padding: 16px; border-radius: 12px; margin-bottom: 16px; font-size: 14px; line-height: 1.6; }
+  .footer { margin-top: 24px; font-size: 12px; color: #737686; border-top: 1px solid #eaedff; padding-top: 12px; }
+</style>
+</head>
+<body>
+  <h1>Laboratory Emission Audit Certificate</h1>
+  <div class="meta">Document: ${report.name} | Date: ${report.date} | Stack: ${selectedStack} | Year: ${selectedYear}</div>
+  <div class="box">
+    <strong>Certifying Authority:</strong> ${report.auditor}<br/>
+    <strong>Compliance Status:</strong> ${complianceStatus}<br/>
+    <strong>Measured Concentration:</strong> ${concMgM3} mg/m³ (Limit: ${concLimit} mg/m³)<br/>
+    <strong>Annual Mass Estimate:</strong> ${annualMassKg.toLocaleString()} kg/yr (Statutory Limit: ${statutoryLimitKg.toLocaleString()} kg/yr)
+  </div>
+  <div class="box"><strong>Summary:</strong><br/>${report.summary}</div>
+  <div class="footer">Generated by VOC Industrial Compliance Platform. Use browser Print &rarr; Save as PDF for archival copy.</div>
+</body>
+</html>`;
+    const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const baseName = report.name.replace(/\.pdf$/i, '');
+    link.download = `${baseName}_printable_report.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+    showToast(isThai ? `ดาวน์โหลดเอกสารรายงาน ${baseName}.html เรียบร้อยแล้ว ✓` : `Downloaded printable report ${baseName}.html ✓`);
+  };
+
+  const handleUploadFile = async (e) => {
     e.preventDefault();
-    if (!uploadFileName.trim()) return;
-    const newReport = {
-      id: `pdf-${Date.now()}`,
-      name: uploadFileName.endsWith('.pdf') ? uploadFileName : `${uploadFileName}.pdf`,
-      size: '1.2 MB',
-      date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-      verified: true,
-      auditor: 'Internal Verified Upload',
-      summary: 'Uploaded certified audit certificate document.',
-    };
-    setLabReports([newReport, ...labReports]);
-    setIsUploadModalOpen(false);
-    setUploadFileName('');
-    showToast(isThai ? 'อัปโหลดรายงานผลแล็บเรียบร้อยแล้ว ✓' : 'Lab report uploaded successfully ✓');
+    setUploadError(null);
+    const certId = uploadCertId.trim() || (uploadFile ? uploadFile.name : '');
+    if (!certId && !uploadFile) {
+      setUploadError(isThai ? 'กรุณาเลือกไฟล์ PDF หรือระบุรหัสใบรับรองผลแล็บ' : 'Please select a PDF file or enter a lab certificate ID');
+      return;
+    }
+
+    setUploadSubmitting(true);
+    try {
+      await apiClient.post('/api/emissions/stack-measurement', {
+        stack_id: selectedStack,
+        pollutant: 'Total VOCs (as Carbon)',
+        concentration_mg_m3: Number(uploadConc) || concMgM3,
+        verified_flow_m3_h: Number(uploadFlow) || flowRate,
+        operating_hours_annual: Number(uploadHours) || operatingHours,
+        lab_cert_id: certId,
+        is_accredited_lab: true,
+      });
+
+      const fileName = uploadFile ? uploadFile.name : (certId.endsWith('.pdf') ? certId : `${certId}.pdf`);
+      const fileSize = uploadFile ? `${(uploadFile.size / (1024 * 1024)).toFixed(2)} MB` : '1.2 MB';
+      const newReport = {
+        id: `pdf-${Date.now()}`,
+        name: fileName,
+        size: fileSize,
+        date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        verified: true,
+        auditor: `ISO/IEC 17025 Certified (${certId})`,
+        summary: `Recorded stack measurement for ${selectedStack}: ${uploadConc} mg/m³ at ${uploadFlow} m³/h (${uploadHours} hrs/yr).`,
+      };
+      setLabReports((prev) => [newReport, ...prev]);
+      setIsUploadModalOpen(false);
+      setUploadFile(null);
+      setUploadCertId('');
+      await fetchYearlyReport();
+      showToast(isThai ? 'บันทึกผลตรวจวัดปล่องและอัปโหลดรายงานสำเร็จ ✓' : 'Stack measurement recorded and lab report uploaded ✓');
+    } catch (err) {
+      setUploadError(err.message || (isThai ? 'บันทึกผลตรวจวัดไม่สำเร็จ' : 'Failed to record stack measurement'));
+    } finally {
+      setUploadSubmitting(false);
+    }
   };
 
   const solventsList = [
-    { name: isThai ? 'โทลูอีน (Toluene)' : 'Toluene', ppm: 14.2, mg: '53.6', rate: '3.2', share: 34, barWidth: '56.8%', barBg: 'bg-[#004ac6]' },
-    { name: isThai ? 'ไซลีน (Xylene)' : 'Xylene', ppm: 9.8, mg: '32.1', rate: '1.4', share: 15, barWidth: '39.2%', barBg: 'bg-[#2563eb]' },
-    { name: isThai ? 'เอทิลแอซีเทต (Ethyl Acetate)' : 'Ethyl Acetate', ppm: 18.5, mg: '66.8', rate: '2.8', share: 30, barWidth: '74%', barBg: 'bg-[#505f76]' },
-    { name: isThai ? 'เมทิลเอทิลคีโทน (MEK)' : 'MEK', ppm: 15.5, mg: '45.2', rate: '1.9', share: 21, barWidth: '62%', barBg: 'bg-[#b4c5ff]' },
+    { name: isThai ? 'โทลูอีน (Toluene)' : 'Toluene', ppm: 14.2, mg: (concMgM3 * 0.34).toFixed(1), rate: ((annualMassKg * 0.34) / Math.max(1, operatingHours)).toFixed(2), share: 34, barWidth: '56.8%', barBg: 'bg-[#004ac6]' },
+    { name: isThai ? 'ไซลีน (Xylene)' : 'Xylene', ppm: 9.8, mg: (concMgM3 * 0.15).toFixed(1), rate: ((annualMassKg * 0.15) / Math.max(1, operatingHours)).toFixed(2), share: 15, barWidth: '39.2%', barBg: 'bg-[#2563eb]' },
+    { name: isThai ? 'เอทิลแอซีเทต (Ethyl Acetate)' : 'Ethyl Acetate', ppm: 18.5, mg: (concMgM3 * 0.30).toFixed(1), rate: ((annualMassKg * 0.30) / Math.max(1, operatingHours)).toFixed(2), share: 30, barWidth: '74%', barBg: 'bg-[#505f76]' },
+    { name: isThai ? 'เมทิลเอทิลคีโทน (MEK)' : 'MEK', ppm: 15.5, mg: (concMgM3 * 0.21).toFixed(1), rate: ((annualMassKg * 0.21) / Math.max(1, operatingHours)).toFixed(2), share: 21, barWidth: '62%', barBg: 'bg-[#b4c5ff]' },
   ];
+
+  const yearOptions = [2026, 2025, 2024];
 
   return (
     <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full">
-      {/* ── Notice Advisory Banner matching Stitch 1:1 ── */}
+      {/* ── Notice Advisory Banner (no duplicate Notice: prefix) ── */}
       <div className="w-full flex items-center justify-between px-4 py-2 rounded-2xl bg-[#ffede6]/60 border border-[#ffdbcd] text-[12px] text-[#943700] font-medium shadow-2xs">
         <div className="flex items-center gap-2">
           <AlertTriangle size={16} className="text-[#943700] shrink-0" />
-          <span>
-            <strong>{isThai ? 'ข้อควรระวัง:' : 'Notice:'}</strong> {t('emissionsNotice')}
-          </span>
+          <span>{t('emissionsNotice')}</span>
         </div>
         <span className="text-[11px] text-[#505f76] font-semibold tracking-wide shrink-0 ml-2">
           {t('advisoryOnly')}
@@ -120,11 +263,11 @@ export default function EmissionsReport() {
             {t('emissionsTitle')}
           </h1>
           <span className="text-[#505f76] text-[14px]">
-            {t('q3RollingAssessment')}
+            {stackInfo.name || selectedStack}
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {/* Year selector */}
           <div className="relative">
             <button
@@ -133,28 +276,30 @@ export default function EmissionsReport() {
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#eaedff] border border-[#dbe1ff] text-[#131b2e] text-[13px] font-medium hover:bg-[#dae2fd] transition-colors cursor-pointer"
             >
               <Calendar size={15} className="text-[#505f76]" />
-              <span>{isThai ? 'ปีงบประมาณ: 2567 (ปัจจุบัน)' : selectedYear}</span>
+              <span>
+                {isThai
+                  ? `ปีงบประมาณ: ${selectedYear + 543}${selectedYear === 2026 ? ' (ปัจจุบัน)' : ''}`
+                  : `Year: ${selectedYear}${selectedYear === 2026 ? ' (Current)' : ''}`}
+              </span>
               <ChevronDown size={15} className="text-[#505f76]" />
             </button>
             {isYearDropdownOpen && (
-              <div className="absolute right-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-[#eaedff] p-1.5 z-50 text-[13px] min-w-[170px] animate-fade-in">
-                {['Year: 2024 (Current)', 'Year: 2023 (Archived)', 'Year: 2022 (Archived)'].map((y) => (
+              <div className="absolute right-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-[#eaedff] p-1.5 z-50 text-[13px] min-w-[180px]">
+                {yearOptions.map((yr) => (
                   <button
-                    key={y}
+                    key={yr}
                     type="button"
                     onClick={() => {
-                      setSelectedYear(y);
+                      setSelectedYear(yr);
                       setIsYearDropdownOpen(false);
                     }}
-                    className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-[#f2f3ff] text-[#131b2e] font-medium transition-colors"
+                    className={`w-full text-left px-3 py-1.5 rounded-lg hover:bg-[#f2f3ff] font-medium transition-colors cursor-pointer ${
+                      selectedYear === yr ? 'text-[#004ac6] bg-[#f2f3ff]' : 'text-[#131b2e]'
+                    }`}
                   >
-                    {isThai && y.includes('2024')
-                      ? 'ปี 2567 (ปัจจุบัน)'
-                      : isThai && y.includes('2023')
-                      ? 'ปี 2566 (ประวัติ)'
-                      : isThai && y.includes('2022')
-                      ? 'ปี 2565 (ประวัติ)'
-                      : y}
+                    {isThai
+                      ? `ปี ${yr + 543} (${yr === 2026 ? 'ปัจจุบัน' : 'ประวัติ'})`
+                      : `Year: ${yr} (${yr === 2026 ? 'Current' : 'Archived'})`}
                   </button>
                 ))}
               </div>
@@ -173,106 +318,90 @@ export default function EmissionsReport() {
         </div>
       </div>
 
-      {/* ── 4 Tabs Bar matching Stitch ── */}
+      {/* ── 4 Tabs Bar ── */}
       <div className="flex items-center gap-1.5 p-1 bg-[#f2f3ff] rounded-2xl border border-[#eaedff] w-fit flex-wrap">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
-            activeTab === 'overview'
-              ? 'bg-white text-[#004ac6] shadow-sm font-semibold'
-              : 'text-[#505f76] hover:text-[#131b2e]'
-          }`}
-        >
-          {t('overviewTab')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('methodology')}
-          className={`px-4 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
-            activeTab === 'methodology'
-              ? 'bg-white text-[#004ac6] shadow-sm font-semibold'
-              : 'text-[#505f76] hover:text-[#131b2e]'
-          }`}
-        >
-          {t('methodologyTab')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('solvents')}
-          className={`px-4 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
-            activeTab === 'solvents'
-              ? 'bg-white text-[#004ac6] shadow-sm font-semibold'
-              : 'text-[#505f76] hover:text-[#131b2e]'
-          }`}
-        >
-          {t('solventsTab')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('lab')}
-          className={`px-4 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
-            activeTab === 'lab'
-              ? 'bg-white text-[#004ac6] shadow-sm font-semibold'
-              : 'text-[#505f76] hover:text-[#131b2e]'
-          }`}
-        >
-          {t('labReportsTab')}
-        </button>
+        {[
+          { id: 'overview', label: t('overviewTab') },
+          { id: 'methodology', label: t('methodologyTab') },
+          { id: 'solvents', label: t('solventsTab') },
+          { id: 'lab', label: t('labReportsTab') },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-4 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-white text-[#004ac6] shadow-sm font-semibold'
+                : 'text-[#505f76] hover:text-[#131b2e]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* ── Section 1: Regulatory Compliance Gauge Card (shown on overview) ── */}
-      {(activeTab === 'overview') && (
+      {activeTab === 'overview' && (
         <section
           className="relative bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between overflow-hidden border border-[#eaedff]"
           style={{ boxShadow: 'rgba(15, 23, 42, 0.03) 0px 4px 20px -2px, rgba(15, 23, 42, 0.02) 0px 2px 6px -1px' }}
         >
           <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#dbe1ff]/30 blur-3xl pointer-events-none" />
 
-          <div className="flex items-center justify-between w-full mb-6">
+          <div className="flex items-center justify-between w-full mb-6 flex-wrap gap-2">
             <span className="text-[14px] uppercase text-[#505f76] font-semibold tracking-wider">
-              {t('regulatoryCompliance')}
+              {t('regulatoryCompliance')} {reportLoading ? '…' : `(${selectedYear})`}
             </span>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#eaedff] text-[#131b2e] text-[12px] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-[#004ac6] animate-pulse" />
-              <span>{t('compliantStatus')}</span>
+              <span
+                className="w-2 h-2 rounded-full animate-pulse"
+                style={{ backgroundColor: yearlyReport?.status_color || '#004ac6' }}
+              />
+              <span>{complianceStatus}</span>
             </div>
           </div>
 
           <div className="flex flex-col gap-2 my-4">
             <div className="flex items-baseline gap-3 flex-wrap">
               <span className="text-[56px] leading-[60px] font-bold text-[#131b2e] tracking-tight tabular-nums">
-                42%
+                {belowLimitPct}%
               </span>
               <span className="text-[20px] text-[#505f76] font-normal">
                 {t('belowLegalLimit')}
               </span>
             </div>
+            {yearlyReport?.evaluation_summary && (
+              <p className="text-xs text-[#505f76] mt-1">{yearlyReport.evaluation_summary}</p>
+            )}
           </div>
 
           {/* Progress gauge with pointer pin */}
           <div className="w-full mt-6 pt-3">
             <div className="relative w-full h-2 rounded-full bg-[#e2e7ff] overflow-visible flex items-center">
               <div
-                className="h-2 rounded-full bg-[#2563eb] transition-all duration-1000 ease-out"
-                style={{ width: '58%' }}
+                className="h-2 rounded-full bg-[#2563eb] transition-all duration-700 ease-out"
+                style={{ width: `${concRatioPct}%` }}
               />
               <div
-                className="absolute left-[58%] -top-1.5 w-5 h-5 rounded-full bg-white shadow-md flex items-center justify-center -translate-x-1/2"
+                className="absolute -top-1.5 w-5 h-5 rounded-full bg-white shadow-md flex items-center justify-center -translate-x-1/2"
+                style={{ left: `${concRatioPct}%` }}
               >
                 <div className="w-2 h-2 rounded-full bg-[#2563eb]" />
               </div>
               <div className="absolute right-0 -top-6 flex flex-col items-end">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#737686]">
-                  {t('cap100ppm')}
+                  {isThai ? `เพดาน ${concLimit} mg/m³` : `CAP ${concLimit} mg/m³`}
                 </span>
               </div>
             </div>
 
             <div className="flex justify-between items-center mt-3 text-[11px] text-[#505f76] font-medium">
-              <span>0 ppm</span>
-              <span className="text-[#004ac6] font-semibold">{t('current58ppm')}</span>
-              <span>100 ppm</span>
+              <span>0 mg/m³</span>
+              <span className="text-[#004ac6] font-semibold">
+                {isThai ? `ค่าปัจจุบัน ${concMgM3} mg/m³` : `Current: ${concMgM3} mg/m³`}
+              </span>
+              <span>{concLimit} mg/m³</span>
             </div>
           </div>
 
@@ -280,23 +409,25 @@ export default function EmissionsReport() {
           <div className="w-full mt-6 pt-4 border-t border-[#eaedff]">
             <div className="flex justify-between items-center text-[14px] text-[#131b2e] mb-2 font-medium flex-wrap gap-2">
               <span className="text-[#505f76] font-medium">
-                {t('annualVocLimit')}
+                {isThai
+                  ? `มวลการปล่อย VOC รายปี: ${annualMassKg.toLocaleString()} / ${statutoryLimitKg.toLocaleString()} kg`
+                  : `Annual VOC Mass: ${annualMassKg.toLocaleString()} / ${statutoryLimitKg.toLocaleString()} kg`}
               </span>
               <span className="tabular-nums font-semibold text-[#004ac6] text-[12px] bg-[#eaedff] px-2.5 py-0.5 rounded-full">
-                57.9% {t('pctOfLimit')}
+                {quotaPct}% {t('pctOfLimit')}
               </span>
             </div>
             <div className="w-full h-2 rounded-full bg-[#eaedff] overflow-hidden">
               <div
                 className="h-full rounded-full bg-[#004ac6] transition-all duration-700 ease-out"
-                style={{ width: '57.9%' }}
+                style={{ width: `${Math.min(100, quotaPct)}%` }}
               />
             </div>
           </div>
         </section>
       )}
 
-      {/* ── Section 2: VOC Emissions by Solvent (shown on overview and solvents tab) ── */}
+      {/* ── Section 2: VOC Emissions by Solvent ── */}
       {(activeTab === 'overview' || activeTab === 'solvents') && (
         <section
           className="relative bg-white rounded-3xl p-8 shadow-sm flex flex-col overflow-hidden border border-[#eaedff]"
@@ -338,7 +469,6 @@ export default function EmissionsReport() {
             </div>
           </div>
 
-          {/* Bar Chart View */}
           {solventView === 'bars' && (
             <div className="flex flex-col">
               <div className="flex flex-col gap-5 w-full">
@@ -346,7 +476,7 @@ export default function EmissionsReport() {
                   <div key={s.name} className="flex flex-col gap-1.5">
                     <div className="flex justify-between items-center text-[14px] font-medium text-[#131b2e]">
                       <span>{s.name}</span>
-                      <span className="tabular-nums text-[#505f76] font-medium">{s.ppm} ppm</span>
+                      <span className="tabular-nums text-[#505f76] font-medium">{s.mg} mg/m³ ({s.share}%)</span>
                     </div>
                     <div className="w-full h-3 rounded-full bg-[#f2f3ff] overflow-hidden">
                       <div
@@ -359,15 +489,14 @@ export default function EmissionsReport() {
               </div>
 
               <div className="flex justify-between items-center mt-6 pt-2 text-[11px] text-[#737686] tracking-wider uppercase font-medium">
-                <span>0 ppm</span>
-                <span>10 ppm</span>
-                <span>20 ppm</span>
-                <span>30 ppm {t('safeCeiling')}</span>
+                <span>0%</span>
+                <span>25%</span>
+                <span>50%</span>
+                <span>100% {t('safeCeiling')}</span>
               </div>
             </div>
           )}
 
-          {/* Table View */}
           {solventView === 'table' && (
             <div className="flex flex-col">
               <div className="overflow-hidden rounded-2xl border border-[#eaedff]">
@@ -429,10 +558,9 @@ export default function EmissionsReport() {
         </section>
       )}
 
-      {/* ── Tab 2: Inputs & Methodology matching Stitch ── */}
+      {/* ── Tab 2: Inputs & Methodology ── */}
       {activeTab === 'methodology' && (
         <div className="flex flex-col gap-6">
-          {/* Inputs & Parameters */}
           <section
             className="relative bg-white rounded-3xl p-8 shadow-sm flex flex-col overflow-hidden border border-[#eaedff]"
             style={{ boxShadow: 'rgba(15, 23, 42, 0.03) 0px 4px 20px -2px, rgba(15, 23, 42, 0.02) 0px 2px 6px -1px' }}
@@ -442,7 +570,7 @@ export default function EmissionsReport() {
                 {t('inputsParameters')}
               </span>
               <span className="text-[11px] text-[#737686] font-medium">
-                {t('stackSamplingPoint1')}
+                {permit.permit_no || t('stackSamplingPoint1')}
               </span>
             </div>
 
@@ -453,7 +581,7 @@ export default function EmissionsReport() {
                 </span>
                 <input
                   type="text"
-                  value="42,000 m³/h"
+                  value={`${flowRate.toLocaleString()} m³/h`}
                   readOnly
                   className="w-full bg-white border border-[#c3c6d7] rounded-xl px-3 py-2 text-[14px] font-semibold text-[#131b2e] focus:outline-none"
                 />
@@ -465,7 +593,7 @@ export default function EmissionsReport() {
                 </span>
                 <input
                   type="text"
-                  value="3,840 hrs/yr"
+                  value={`${operatingHours.toLocaleString()} hrs/yr`}
                   readOnly
                   className="w-full bg-white border border-[#c3c6d7] rounded-xl px-3 py-2 text-[14px] font-semibold text-[#131b2e] focus:outline-none"
                 />
@@ -479,10 +607,21 @@ export default function EmissionsReport() {
                   <select
                     value={selectedStack}
                     onChange={(e) => setSelectedStack(e.target.value)}
-                    className="w-full bg-white border border-[#c3c6d7] rounded-xl px-3 py-2 text-[14px] font-medium text-[#131b2e] appearance-none pr-8 focus:outline-none"
+                    style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none', backgroundImage: 'none' }}
+                    className="w-full bg-white border border-[#c3c6d7] rounded-xl px-3 py-2 text-[14px] font-medium text-[#131b2e] pr-8 focus:outline-none cursor-pointer"
                   >
-                    <option value="stack1">{t('stack1Name')}</option>
-                    <option value="stack2">{t('stack2Name')}</option>
+                    {stacks.length > 0 ? (
+                      stacks.map((s) => (
+                        <option key={s.stack_id} value={s.stack_id}>
+                          {s.name || s.stack_id}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="STACK-01">{t('stack1Name')}</option>
+                        <option value="STACK-02">{t('stack2Name')}</option>
+                      </>
+                    )}
                   </select>
                   <ChevronDown size={16} className="absolute right-2.5 top-2.5 text-[#505f76] pointer-events-none" />
                 </div>
@@ -494,7 +633,6 @@ export default function EmissionsReport() {
             </div>
           </section>
 
-          {/* How it is calculated */}
           <section
             className="relative bg-white rounded-3xl p-8 shadow-sm flex flex-col overflow-hidden border border-[#eaedff]"
             style={{ boxShadow: 'rgba(15, 23, 42, 0.03) 0px 4px 20px -2px, rgba(15, 23, 42, 0.02) 0px 2px 6px -1px' }}
@@ -514,7 +652,7 @@ export default function EmissionsReport() {
                   {t('methodologyFormula')}
                 </span>
                 <span className="font-mono text-[14px] font-semibold text-[#004ac6]">
-                  Mass (kg/yr) = Conc × Flow × Hours ÷ 1,000,000
+                  {calc.formula || 'Mass (kg/yr) = Conc × Flow × Hours ÷ 1,000,000'}
                 </span>
               </div>
               <div className="h-px w-full bg-[#eaedff]" />
@@ -523,7 +661,7 @@ export default function EmissionsReport() {
                   {t('liveAssessmentValues')}
                 </span>
                 <span className="font-mono text-[14px] font-medium text-[#131b2e] tabular-nums">
-                  8,400 kg/yr = 52.1 mg/m³ × 42,000 m³/h × 3,840 h ÷ 1,000,000
+                  {annualMassKg.toLocaleString()} kg/yr = {concMgM3} mg/m³ × {flowRate.toLocaleString()} m³/h × {operatingHours.toLocaleString()} h ÷ 1,000,000
                 </span>
               </div>
             </div>
@@ -531,7 +669,7 @@ export default function EmissionsReport() {
         </div>
       )}
 
-      {/* ── Tab 4: Lab Reports matching Stitch ── */}
+      {/* ── Tab 4: Lab Reports ── */}
       {activeTab === 'lab' && (
         <section
           className="relative bg-white rounded-3xl p-8 shadow-sm flex flex-col overflow-hidden border border-[#eaedff]"
@@ -548,7 +686,10 @@ export default function EmissionsReport() {
             </div>
             <button
               type="button"
-              onClick={() => setIsUploadModalOpen(true)}
+              onClick={() => {
+                setUploadError(null);
+                setIsUploadModalOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#004ac6] text-[#004ac6] hover:bg-[#eaedff] text-[13px] font-semibold transition-colors cursor-pointer"
             >
               <Upload size={15} />
@@ -588,17 +729,7 @@ export default function EmissionsReport() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const sampleData = `data:text/plain;charset=utf-8,Laboratory Audit Report Certificate\nDocument: ${r.name}\nAuditor: ${r.auditor}\nDate: ${r.date}\nStatus: Verified\nSummary: ${r.summary}`;
-                      const encoded = encodeURI(sampleData);
-                      const link = document.createElement('a');
-                      link.setAttribute('href', encoded);
-                      link.setAttribute('download', r.name);
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                      showToast(isThai ? `ดาวน์โหลดเอกสาร ${r.name} เรียบร้อยแล้ว ✓` : `Downloaded ${r.name} ✓`);
-                    }}
+                    onClick={() => handleDownloadLabReport(r)}
                     className="p-2 rounded-full hover:bg-white text-[#505f76] hover:text-[#004ac6] transition-colors cursor-pointer"
                     title={t('downloadPdf')}
                   >
@@ -613,7 +744,7 @@ export default function EmissionsReport() {
 
       {/* ── PDF Preview Modal ── */}
       {previewPdf && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#eaedff] flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-[#eaedff] pb-3">
               <div className="flex items-center gap-2">
@@ -653,16 +784,8 @@ export default function EmissionsReport() {
               <button
                 type="button"
                 onClick={() => {
-                  const sampleData = `data:text/plain;charset=utf-8,Laboratory Audit Report Certificate\nDocument: ${previewPdf.name}\nAuditor: ${previewPdf.auditor}\nDate: ${previewPdf.date}\nStatus: Verified\nSummary: ${previewPdf.summary}`;
-                  const encoded = encodeURI(sampleData);
-                  const link = document.createElement('a');
-                  link.setAttribute('href', encoded);
-                  link.setAttribute('download', previewPdf.name);
-                  document.body.appendChild(link);
-                  link.click();
-                  document.body.removeChild(link);
+                  handleDownloadLabReport(previewPdf);
                   setPreviewPdf(null);
-                  showToast(isThai ? 'ดาวน์โหลดเอกสารเรียบร้อยแล้ว ✓' : 'Downloaded file ✓');
                 }}
                 className="px-4 py-2 rounded-xl bg-[#004ac6] text-white font-semibold text-xs hover:bg-[#003ea8] cursor-pointer"
               >
@@ -673,9 +796,9 @@ export default function EmissionsReport() {
         </div>
       )}
 
-      {/* ── Upload PDF Modal ── */}
+      {/* ── Upload PDF & Record Stack Measurement Modal ── */}
       {isUploadModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleUploadFile}
             className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#eaedff] flex flex-col gap-4"
@@ -693,18 +816,79 @@ export default function EmissionsReport() {
               </button>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-[#505f76]">
-                {isThai ? 'ชื่อเอกสารรายงาน (.pdf)' : 'Report File Name (.pdf)'}
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Q4_Stack_Emission_Audit.pdf"
-                value={uploadFileName}
-                onChange={(e) => setUploadFileName(e.target.value)}
-                className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-3.5 py-2.5 text-xs text-[#131b2e] focus:outline-none focus:ring-2 focus:ring-[#004ac6]"
-              />
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-[#505f76]">
+                  {isThai ? 'เลือกไฟล์รายงานผลแล็บ (.pdf)' : 'Select Lab Report File (.pdf)'}
+                </label>
+                <input
+                  type="file"
+                  accept=".pdf"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setUploadFile(file);
+                    if (file && !uploadCertId) {
+                      setUploadCertId(file.name.replace(/\.pdf$/i, ''));
+                    }
+                  }}
+                  className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-3 py-2 text-xs text-[#131b2e]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-[#505f76]">
+                  {isThai ? 'รหัสใบรับรองผลแล็บ (ISO 17025)' : 'Lab Certificate ID'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="LAB-ISO17025-2026-0991"
+                  value={uploadCertId}
+                  onChange={(e) => setUploadCertId(e.target.value)}
+                  className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-3.5 py-2 text-xs text-[#131b2e] focus:outline-none focus:ring-2 focus:ring-[#004ac6]"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#505f76]">mg/m³</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    required
+                    value={uploadConc}
+                    onChange={(e) => setUploadConc(e.target.value)}
+                    className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-2.5 py-1.5 text-xs text-[#131b2e]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#505f76]">m³/h</label>
+                  <input
+                    type="number"
+                    required
+                    value={uploadFlow}
+                    onChange={(e) => setUploadFlow(e.target.value)}
+                    className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-2.5 py-1.5 text-xs text-[#131b2e]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#505f76]">hrs/yr</label>
+                  <input
+                    type="number"
+                    required
+                    value={uploadHours}
+                    onChange={(e) => setUploadHours(e.target.value)}
+                    className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-2.5 py-1.5 text-xs text-[#131b2e]"
+                  />
+                </div>
+              </div>
+
+              {uploadError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-1.5">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#eaedff]">
@@ -717,9 +901,10 @@ export default function EmissionsReport() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#004ac6] text-white font-semibold text-xs hover:bg-[#003ea8] cursor-pointer"
+                disabled={uploadSubmitting}
+                className="px-4 py-2 rounded-xl bg-[#004ac6] text-white font-semibold text-xs hover:bg-[#003ea8] cursor-pointer disabled:opacity-50"
               >
-                {t('uploadPdfBtn')}
+                {uploadSubmitting ? (isThai ? 'กำลังบันทึก...' : 'Submitting...') : t('uploadPdfBtn')}
               </button>
             </div>
           </form>
@@ -728,8 +913,12 @@ export default function EmissionsReport() {
 
       {/* ── Toast Notification ── */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 bg-[#131b2e] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 animate-fade-in">
-          <Check size={18} className="text-[#00CC66]" />
+        <div
+          className={`fixed bottom-6 right-6 px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 ${
+            toastIsError ? 'bg-rose-700 text-white' : 'bg-[#131b2e] text-white'
+          }`}
+        >
+          {toastIsError ? <AlertCircle size={18} /> : <Check size={18} className="text-[#00CC66]" />}
           <span>{toastMsg}</span>
         </div>
       )}

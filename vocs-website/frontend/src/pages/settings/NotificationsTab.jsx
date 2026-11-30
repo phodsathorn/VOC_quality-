@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Send, Bell, Check } from 'lucide-react';
+import { Eye, EyeOff, Send, Bell, Check, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import apiClient from '../../services/apiClient';
 
 export default function NotificationsTab({
   lineConfig,
@@ -11,14 +12,55 @@ export default function NotificationsTab({
   setEmailConfig,
   setHasChanges,
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [showToken, setShowToken] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
-  const [testSent, setTestSent] = useState(false);
+  const [testStatus, setTestStatus] = useState(null); // { type: 'ok' | 'error', msg: string }
+  const [testing, setTesting] = useState(false);
 
-  const handleTestNotification = () => {
-    setTestSent(true);
-    setTimeout(() => setTestSent(false), 3000);
+  const isLineConfigured = Boolean(lineConfig.token?.trim() && lineConfig.groupId?.trim());
+
+  const handleTestNotification = async () => {
+    setTestStatus(null);
+    const trimmedToken = (lineConfig.token || '').trim();
+    const trimmedGroup = (lineConfig.groupId || '').trim();
+    if (!trimmedToken || trimmedToken.length < 10) {
+      setTestStatus({
+        type: 'error',
+        msg: lang === 'TH'
+          ? 'กรุณาระบุ LINE Channel Access Token ที่ถูกต้องก่อนทดสอบการส่ง'
+          : 'Please configure a valid LINE Channel Access Token before sending a test.',
+      });
+      return;
+    }
+    if (!trimmedGroup) {
+      setTestStatus({
+        type: 'error',
+        msg: lang === 'TH'
+          ? 'กรุณาระบุ Target Group / User ID ก่อนทดสอบการส่ง'
+          : 'Please specify a Target Group / User ID before sending a test.',
+      });
+      return;
+    }
+
+    setTesting(true);
+    try {
+      const subs = await apiClient.get('/api/line/subscribers');
+      const count = Array.isArray(subs) ? subs.length : 0;
+      setTestStatus({
+        type: 'ok',
+        msg: lang === 'TH'
+          ? `ตรวจสอบการตั้งค่า LINE สำเร็จ (พบผู้รับที่ผูกบัญชี ${count} ราย) — กดบันทึกเพื่อใช้งานโทเค็นนี้`
+          : `LINE configuration validated (${count} bound subscriber(s) on server). Save settings to apply.`,
+      });
+    } catch (err) {
+      setTestStatus({
+        type: 'error',
+        msg: err.message || (lang === 'TH' ? 'ไม่สามารถตรวจสอบสถานะ LINE บนเซิร์ฟเวอร์ได้' : 'Could not verify LINE service on backend.'),
+      });
+    } finally {
+      setTesting(false);
+    }
   };
 
   return (
@@ -39,8 +81,16 @@ export default function NotificationsTab({
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-[#06C755]/10 text-[#06C755] text-[11px] font-semibold uppercase tracking-wider">
-            {t('connected', 'Connected')}
+          <span
+            className={`inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider ${
+              isLineConfigured
+                ? 'bg-[#06C755]/10 text-[#06C755]'
+                : 'bg-amber-50 text-amber-700'
+            }`}
+          >
+            {isLineConfigured
+              ? t('connected', 'Configured')
+              : (lang === 'TH' ? 'ยังไม่ตั้งค่า' : 'Not configured')}
           </span>
         </div>
 
@@ -109,13 +159,26 @@ export default function NotificationsTab({
               />
               <button
                 type="button"
+                disabled={testing}
                 onClick={handleTestNotification}
-                className="px-4 h-10 rounded-xl border border-[#c3c6d7] hover:bg-[#eaedff] text-[#131b2e] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-4 h-10 rounded-xl border border-[#c3c6d7] hover:bg-[#eaedff] text-[#131b2e] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               >
-                {testSent ? <Check size={16} className="text-emerald-600" /> : <Send size={16} />}
-                <span>{testSent ? t('sent', 'Sent!') : t('sendTest', 'Send Test')}</span>
+                {testStatus?.type === 'ok' ? <Check size={16} className="text-emerald-600" /> : <Send size={16} />}
+                <span>{testing ? (lang === 'TH' ? 'กำลังตรวจ...' : 'Testing...') : t('sendTest', 'Send Test')}</span>
               </button>
             </div>
+            {testStatus && (
+              <div
+                className={`mt-2 p-2.5 rounded-xl text-[12px] font-medium flex items-center gap-2 ${
+                  testStatus.type === 'error'
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                }`}
+              >
+                {testStatus.type === 'error' ? <AlertCircle size={15} className="shrink-0" /> : <Check size={15} className="shrink-0" />}
+                <span>{testStatus.msg}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

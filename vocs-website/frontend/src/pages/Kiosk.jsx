@@ -7,6 +7,7 @@ import {
 import { API } from '../config';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import apiClient from '../services/apiClient';
 
 export default function Kiosk() {
   const { isThai } = useLanguage();
@@ -102,12 +103,12 @@ export default function Kiosk() {
     return () => clearInterval(t);
   }, [currentMode, isFanRunning, fanCountdown]);
 
-  function triggerFeedback(msg) {
+  function triggerFeedback(msg, type = 'success') {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToastMessage(msg);
+    setToastMessage({ text: msg, type });
     toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
-    }, 2400);
+    }, 3000);
   }
 
   const isSubmittingRef = useRef(false);
@@ -121,7 +122,7 @@ export default function Kiosk() {
       if (pin.length >= 4) {
         submitEmergency(pin);
       } else {
-        triggerFeedback(isThai ? 'กรุณากรอกรหัส PIN 4 หลักให้ครบถ้วน' : 'Please enter all 4 digits of the PIN');
+        triggerFeedback(isThai ? 'กรุณากรอกรหัส PIN 4 หลักให้ครบถ้วน' : 'Please enter all 4 digits of the PIN', 'error');
       }
       return;
     }
@@ -137,6 +138,7 @@ export default function Kiosk() {
   async function submitEmergency(enteredPin) {
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    const pinToSend = typeof enteredPin === 'string' ? enteredPin : pin;
     setCurrentMode('sending');
     try {
       const res = await fetch(`${API}/api/alerts`, {
@@ -145,7 +147,7 @@ export default function Kiosk() {
         body: JSON.stringify({
           box_id: 'BOX-001',
           level: 'Critical',
-          pin: enteredPin ?? pin,
+          pin: pinToSend,
           message: isThai
             ? '🚨 แจ้งเหตุฉุกเฉินสารเคมีรั่วไหลจากหน้าจอ Kiosk หน้างาน (ยืนยันรหัส PIN แล้ว)'
             : '🚨 Emergency chemical spill alarm triggered from onsite Kiosk (PIN Verified)',
@@ -157,11 +159,11 @@ export default function Kiosk() {
       } else if (res.status === 403) {
         setPin('');
         setCurrentMode('pin');
-        triggerFeedback(isThai ? 'รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่' : 'Invalid Emergency PIN. Please try again.');
+        triggerFeedback(isThai ? 'รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่' : 'Invalid Emergency PIN. Please try again.', 'error');
       } else if (res.status === 429) {
         setPin('');
         setCurrentMode('pin');
-        triggerFeedback(isThai ? 'กรอก PIN ผิดหลายครั้ง กรุณารอ 60 วินาที' : 'Too many failed PIN attempts. Wait 60s.');
+        triggerFeedback(isThai ? 'กรอก PIN ผิดหลายครั้ง กรุณารอ 60 วินาที' : 'Too many failed PIN attempts. Wait 60s.', 'error');
       } else {
         setTimeout(() => setCurrentMode('failed'), 1200);
       }
@@ -176,7 +178,7 @@ export default function Kiosk() {
 
   async function sendFanCommand(action, durationSeconds = 300) {
     if (!token) {
-      triggerFeedback(isThai ? 'คำสั่งพัดลมจำลองบนหน้าจอ (ไม่ได้ล็อกอิน)' : 'Fan boost local mode (no auth token)');
+      triggerFeedback(isThai ? 'คำสั่งพัดลมจำลองบนหน้าจอ (ไม่ได้ล็อกอิน)' : 'Fan boost local mode (no auth token)', 'error');
       return;
     }
     try {
@@ -192,13 +194,14 @@ export default function Kiosk() {
         triggerFeedback(
           action === 'FAN_BOOST'
             ? (isThai ? '✓ ส่งคำสั่งเร่งพัดลม 100% ไปยังกล่อง BOX-001 แล้ว' : '✓ Dispatched 100% Fan Boost command to BOX-001')
-            : (isThai ? '✓ ส่งคำสั่งกลับสู่โหมดพัดลมปกติแล้ว' : '✓ Dispatched normal fan mode command to BOX-001')
+            : (isThai ? '✓ ส่งคำสั่งกลับสู่โหมดพัดลมปกติแล้ว' : '✓ Dispatched normal fan mode command to BOX-001'),
+          'success'
         );
       } else {
-        triggerFeedback(isThai ? 'ไม่สามารถส่งคำสั่งไปยังกล่องได้ (HTTP ' + res.status + ')' : `Fan command failed (HTTP ${res.status})`);
+        triggerFeedback(isThai ? 'ไม่สามารถส่งคำสั่งไปยังกล่องได้ (HTTP ' + res.status + ')' : `Fan command failed (HTTP ${res.status})`, 'error');
       }
     } catch {
-      triggerFeedback(isThai ? 'เครือข่ายขัดข้อง ไม่สามารถส่งคำสั่งพัดลมได้' : 'Network error sending fan command');
+      triggerFeedback(isThai ? 'เครือข่ายขัดข้อง ไม่สามารถส่งคำสั่งพัดลมได้' : 'Network error sending fan command', 'error');
     }
   }
 
@@ -216,18 +219,44 @@ export default function Kiosk() {
   }
 
   function toggleChecklistItem(id) {
-    setChecklist(
-      checklist.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item))
+    setChecklist((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item))
     );
   }
 
-  function saveMaintenanceChecklist() {
-    setCurrentMode('normal');
-    triggerFeedback(
-      isThai
-        ? '✓ บันทึกผลการตรวจสอบซ่อมบำรุงประจำวันเรียบร้อยแล้ว'
-        : '✓ Daily maintenance verification saved successfully'
+  async function saveMaintenanceChecklist() {
+    const completed = checklist.filter((i) => i.checked).map((i) => i.textEn);
+    const pending = checklist.filter((i) => !i.checked).map((i) => i.textEn);
+    const checklistMap = Object.fromEntries(
+      checklist.map((item) => [item.textEn, Boolean(item.checked)])
     );
+    try {
+      await apiClient.post('/api/maintenance/work-orders', {
+        box_id: 'BOX-001',
+        task_type: 'KIOSK_DAILY_INSPECTION',
+        title: isThai
+          ? 'ตรวจเช็กซ่อมบำรุงประจำวัน (Kiosk)'
+          : 'Daily Maintenance Inspection (Kiosk)',
+        checklist: checklistMap,
+        notes: `Completed ${completed.length}/${checklist.length} items${
+          pending.length ? ` | Pending: ${pending.join('; ')}` : ''
+        }`,
+      });
+      setCurrentMode('normal');
+      triggerFeedback(
+        isThai
+          ? '✓ บันทึกผลการตรวจสอบซ่อมบำรุงประจำวันเรียบร้อยแล้ว'
+          : '✓ Daily maintenance verification saved successfully',
+        'success'
+      );
+    } catch (err) {
+      triggerFeedback(
+        isThai
+          ? `ไม่สามารถบันทึกงานซ่อมบำรุงได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
+          : `Failed to save maintenance log (${err?.message || 'Error'})`,
+        'error'
+      );
+    }
   }
 
   // Values from live readings or standard nominal baseline
@@ -235,13 +264,17 @@ export default function Kiosk() {
   const isStale = data?.is_stale ?? (!isOnline);
 
   const rawPm25 = data?.environment?.pm25 ?? data?.latest_reading?.pm25;
+  const rawTvoc = data?.environment?.tvoc ?? data?.latest_reading?.tvoc;
+  const rawTemp = data?.environment?.temp ?? data?.latest_reading?.temp;
+  const rawRh = data?.environment?.rh ?? data?.latest_reading?.rh;
+  const rawEco2 = data?.environment?.eco2 ?? data?.latest_reading?.eco2;
   const isPm25Fault = rawPm25 != null && rawPm25 < 0;
 
-  const tvocVal = Math.round(data?.environment?.tvoc ?? data?.latest_reading?.tvoc ?? 0);
-  const pm25Val = isPm25Fault ? null : Math.round(rawPm25 ?? 0);
-  const tempVal = Math.round(data?.environment?.temp ?? data?.latest_reading?.temp ?? 0);
-  const rhVal = Math.round(data?.environment?.rh ?? data?.latest_reading?.rh ?? 0);
-  const eco2Val = Math.round(data?.environment?.eco2 ?? data?.latest_reading?.eco2 ?? 0);
+  const tvocVal = rawTvoc != null ? Math.round(rawTvoc) : 0;
+  const pm25Val = isPm25Fault ? null : (rawPm25 != null ? Math.round(rawPm25) : null);
+  const tempVal = rawTemp != null ? Math.round(rawTemp) : 0;
+  const rhVal = rawRh != null ? Math.round(rawRh) : 0;
+  const eco2Val = rawEco2 != null ? Math.round(rawEco2) : 0;
 
   // Circumference for r=78 is ~490.08
   const tvocOffset = Math.max(0, 490.08 - (Math.min(tvocVal, 220) / 220) * 490.08);
@@ -250,7 +283,49 @@ export default function Kiosk() {
 
   const isSensorAvailable = isOnline && !isStale && data?.environment != null;
   const isSafe = isSensorAvailable && tvocVal < 120 && pm25Val != null && pm25Val < 37.5 && eco2Val < 1000;
-  const isEco2Normal = isSensorAvailable && eco2Val < 1000;
+
+  // Dynamic status badge helpers for TVOC, Temp, Humidity, and eCO2
+  const tvocStatus = !isSensorAvailable || rawTvoc == null
+    ? 'stale'
+    : tvocVal >= 220
+      ? 'critical'
+      : tvocVal >= 120
+        ? 'warning'
+        : 'normal';
+  const tempStatus = !isSensorAvailable || rawTemp == null
+    ? 'stale'
+    : (tempVal < 20 || tempVal > 32)
+      ? 'warning'
+      : 'normal';
+  const rhStatus = !isSensorAvailable || rawRh == null
+    ? 'stale'
+    : (rhVal < 40 || rhVal > 70)
+      ? 'warning'
+      : 'normal';
+  const tempRhOverallStatus = (tempStatus === 'stale' && rhStatus === 'stale')
+    ? 'stale'
+    : (tempStatus === 'warning' || rhStatus === 'warning')
+      ? 'warning'
+      : 'normal';
+  // eCO2: 0 ppm or offline must NOT show Warning; only >= 1000 ppm is Warning
+  const eco2Status = !isSensorAvailable || rawEco2 == null
+    ? 'stale'
+    : eco2Val >= 1000
+      ? 'warning'
+      : 'normal';
+
+  const statusBadgeClass = (st) => {
+    if (st === 'critical') return 'bg-rose-100 text-rose-700';
+    if (st === 'warning') return 'bg-[#fef3c7] text-[#b45309]';
+    if (st === 'stale') return 'bg-slate-100 text-slate-600';
+    return 'bg-[#dcfce7] text-[#16a34a]';
+  };
+  const statusBadgeLabel = (st) => {
+    if (st === 'critical') return isThai ? 'วิกฤต' : 'Critical';
+    if (st === 'warning') return isThai ? 'เฝ้าระวัง' : 'Warning';
+    if (st === 'stale') return isThai ? 'ข้อมูลค้าง' : 'Stale';
+    return isThai ? 'ปกติ' : 'Normal';
+  };
 
   // Format seconds to mm:ss
   const formatTime = (seconds) => {
@@ -260,7 +335,7 @@ export default function Kiosk() {
   };
 
   return (
-    <main className="w-full min-h-screen bg-[#faf8ff] flex flex-col justify-start px-4 md:px-6 pt-4 pb-10">
+    <div className="w-full min-h-screen bg-[#faf8ff] flex flex-col justify-start px-4 md:px-6 pt-4 pb-10">
       <div className="flex flex-col w-full max-w-7xl mx-auto select-none gap-6">
 
         {/* ── Demo / Simulation Mode State Switcher ── */}
@@ -449,8 +524,8 @@ export default function Kiosk() {
               <span className="text-[16px] font-bold text-[#505f76] tracking-wide">
                 {isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOC (TVOC)'}
               </span>
-              <span className="px-3 py-1 rounded-full bg-[#dcfce7] text-[#16a34a] text-[13px] font-bold">
-                {isThai ? 'ปกติ' : 'Normal'}
+              <span className={`px-3 py-1 rounded-full text-[13px] font-bold ${statusBadgeClass(tvocStatus)}`}>
+                {statusBadgeLabel(tvocStatus)}
               </span>
             </div>
             <div className="relative w-44 h-44 flex items-center justify-center my-1">
@@ -557,8 +632,8 @@ export default function Kiosk() {
               <span className="text-[16px] font-bold text-[#505f76] tracking-wide">
                 {isThai ? 'อุณหภูมิ / ความชื้น' : 'Temperature / Humidity'}
               </span>
-              <span className="px-3 py-1 rounded-full bg-[#dcfce7] text-[#16a34a] text-[13px] font-bold">
-                {isThai ? 'ปกติ' : 'Normal'}
+              <span className={`px-3 py-1 rounded-full text-[13px] font-bold ${statusBadgeClass(tempRhOverallStatus)}`}>
+                {statusBadgeLabel(tempRhOverallStatus)}
               </span>
             </div>
             <div className="w-full h-44 flex items-center justify-around my-1 px-2">
@@ -572,8 +647,8 @@ export default function Kiosk() {
                   </span>
                   <span className="text-[20px] font-bold text-[#505f76] ml-1">°C</span>
                 </div>
-                <span className="text-[12px] font-medium text-[#16a34a] bg-[#dcfce7] px-2.5 py-0.5 rounded-full mt-2">
-                  {isThai ? 'ปกติ' : 'Normal'}
+                <span className={`text-[12px] font-medium px-2.5 py-0.5 rounded-full mt-2 ${statusBadgeClass(tempStatus)}`}>
+                  {statusBadgeLabel(tempStatus)}
                 </span>
               </div>
               <div className="h-20 w-[1px] bg-[#c3c6d7]/40" />
@@ -587,8 +662,8 @@ export default function Kiosk() {
                   </span>
                   <span className="text-[20px] font-bold text-[#505f76] ml-1">%RH</span>
                 </div>
-                <span className="text-[12px] font-medium text-[#16a34a] bg-[#dcfce7] px-2.5 py-0.5 rounded-full mt-2">
-                  {isThai ? 'ปกติ' : 'Normal'}
+                <span className={`text-[12px] font-medium px-2.5 py-0.5 rounded-full mt-2 ${statusBadgeClass(rhStatus)}`}>
+                  {statusBadgeLabel(rhStatus)}
                 </span>
               </div>
             </div>
@@ -605,10 +680,8 @@ export default function Kiosk() {
               <span className="text-[16px] font-bold text-[#505f76] tracking-wide">
                 {isThai ? 'ก๊าซคาร์บอนไดออกไซด์ (eCO₂)' : 'Equivalent CO₂ (eCO₂)'}
               </span>
-              <span className={`px-3 py-1 rounded-full text-[13px] font-bold ${
-                isEco2Normal ? 'bg-[#dcfce7] text-[#16a34a]' : 'bg-[#fef3c7] text-[#b45309]'
-              }`}>
-                {isEco2Normal ? (isThai ? 'ปกติ' : 'Normal') : (isThai ? 'เฝ้าระวัง' : 'Warning')}
+              <span className={`px-3 py-1 rounded-full text-[13px] font-bold ${statusBadgeClass(eco2Status)}`}>
+                {statusBadgeLabel(eco2Status)}
               </span>
             </div>
             <div className="relative w-44 h-44 flex items-center justify-center my-1">
@@ -623,7 +696,7 @@ export default function Kiosk() {
                   strokeWidth="14"
                 />
                 <circle
-                  className={isEco2Normal ? "text-[#2563eb]" : "text-[#d97706]"}
+                  className={eco2Status === 'warning' ? 'text-[#d97706]' : 'text-[#2563eb]'}
                   cx="100"
                   cy="100"
                   fill="none"
@@ -815,7 +888,7 @@ export default function Kiosk() {
               </button>
               <button
                 type="button"
-                onClick={submitEmergency}
+                onClick={() => submitEmergency()}
                 className="min-h-[60px] rounded-2xl bg-[#ba1a1a] text-white text-[18px] font-bold shadow-md hover:bg-[#a01414] transition-all active:scale-98 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw size={22} />
@@ -920,13 +993,12 @@ export default function Kiosk() {
               {checklist.map((item) => (
                 <label
                   key={item.id}
-                  onClick={() => toggleChecklistItem(item.id)}
                   className="flex items-center gap-5 p-4 rounded-2xl border-2 border-[#e2e8f0] bg-white hover:bg-[#f2f3ff] cursor-pointer transition-all active:scale-99"
                 >
                   <input
                     type="checkbox"
                     checked={item.checked}
-                    onChange={() => {}}
+                    onChange={() => toggleChecklistItem(item.id)}
                     className="w-8 h-8 rounded text-[#004ac6] focus:ring-[#004ac6] accent-[#004ac6] cursor-pointer"
                   />
                   <span className="text-[20px] font-bold text-[#131b2e] flex-grow">
@@ -964,10 +1036,14 @@ export default function Kiosk() {
       {/* ── Interactive Feedback Toast Notification ── */}
       {toastMessage && (
         <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#131b2e]/90 backdrop-blur-md text-white px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 z-50 animate-in fade-in slide-in-from-bottom-4 duration-200">
-          <Check size={20} className="text-[#00CC66]" />
-          <span className="text-[16px] font-bold">{toastMessage}</span>
+          {toastMessage.type === 'error' ? (
+            <AlertOctagon size={20} className="text-[#ef4444] shrink-0" />
+          ) : (
+            <Check size={20} className="text-[#00CC66] shrink-0" />
+          )}
+          <span className="text-[16px] font-bold">{toastMessage.text}</span>
         </div>
       )}
-    </main>
+    </div>
   );
 }

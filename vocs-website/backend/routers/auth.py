@@ -12,10 +12,22 @@ import csv
 from datetime import datetime, timezone
 import io
 import json
+import os
+import sys
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+
+
+def _resolve_is_production(explicit_flag: Optional[bool]) -> bool:
+    if explicit_flag is not None:
+        return bool(explicit_flag)
+    for mod_name in ("main", "__main__"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "IS_PRODUCTION"):
+            return bool(getattr(mod, "IS_PRODUCTION"))
+    return os.getenv("ENVIRONMENT", "development").lower() == "production"
 
 
 class LoginRequest(BaseModel):
@@ -56,6 +68,7 @@ def create_auth_router(
     access_token_expire_minutes: int,
     in_memory_users: dict,
     in_memory_audit_events: list,
+    is_production: Optional[bool] = None,
 ) -> APIRouter:
     router = APIRouter(tags=["Auth & Users"])
 
@@ -81,6 +94,7 @@ def create_auth_router(
             )
 
         pool = await get_pool()
+        prod = _resolve_is_production(is_production)
         user_row = None
         if pool:
             try:
@@ -93,8 +107,10 @@ def create_auth_router(
                     user_row = dict(row)
             except Exception as e:
                 print(f"[Login DB Error] {e}")
-
-        if not user_row and username.lower() in in_memory_users:
+                raise HTTPException(status_code=500, detail="Authentication service database error")
+        elif prod:
+            raise HTTPException(status_code=503, detail="Database unavailable")
+        elif username.lower() in in_memory_users:
             user_row = in_memory_users[username.lower()]
 
         if not user_row or not user_row.get("is_active", True):
@@ -186,6 +202,7 @@ def create_auth_router(
     async def list_users(current_user: dict = Depends(require_roles("admin"))):
         """เรียกดูรายชื่อผู้ใช้ทั้งหมดในระบบ (เฉพาะ Admin)"""
         pool = await get_pool()
+        prod = _resolve_is_production(is_production)
         if pool:
             try:
                 rows = await pool.fetch(
@@ -199,6 +216,10 @@ def create_auth_router(
                 return [dict(r) for r in rows]
             except Exception as e:
                 print(f"[List Users DB Error] {e}")
+                raise HTTPException(status_code=500, detail="Failed to list users from database")
+
+        if prod:
+            raise HTTPException(status_code=503, detail="Database unavailable")
 
         return [
             {
@@ -239,6 +260,7 @@ def create_auth_router(
         ip = request.client.host if request.client else "unknown"
 
         pool = await get_pool()
+        prod = _resolve_is_production(is_production)
         new_id = None
         if pool:
             try:
@@ -254,6 +276,8 @@ def create_auth_router(
                 if "unique" in str(e).lower():
                     raise HTTPException(status_code=409, detail=f"Username '{username}' already exists")
                 raise HTTPException(status_code=500, detail=str(e))
+        elif prod:
+            raise HTTPException(status_code=503, detail="Database unavailable")
         else:
             if username.lower() in in_memory_users:
                 raise HTTPException(status_code=409, detail=f"Username '{username}' already exists")
@@ -342,6 +366,8 @@ def create_auth_router(
                 raise
             except Exception as e:
                 raise HTTPException(status_code=500, detail=str(e))
+        elif _resolve_is_production(is_production):
+            raise HTTPException(status_code=503, detail="Database unavailable")
         else:
             found = False
             for u in in_memory_users.values():
@@ -374,15 +400,27 @@ def create_auth_router(
             raise HTTPException(status_code=400, detail="Cannot deactivate your own admin account")
 
         pool = await get_pool()
+        prod = _resolve_is_production(is_production)
         ip = request.client.host if request.client else "unknown"
 
         if pool:
-            await pool.execute("UPDATE users SET is_active = FALSE, updated_at = NOW() WHERE id = $1", user_id)
+            row = await pool.fetchrow(
+                "UPDATE users SET is_active = FALSE, updated_at = NOW() WHERE id = $1 RETURNING id",
+                user_id,
+            )
+            if not row:
+                raise HTTPException(status_code=404, detail="User not found")
+        elif prod:
+            raise HTTPException(status_code=503, detail="Database unavailable")
         else:
+            found = False
             for u in in_memory_users.values():
                 if u["id"] == user_id:
                     u["is_active"] = False
+                    found = True
                     break
+            if not found:
+                raise HTTPException(status_code=404, detail="User not found")
 
         await record_audit_event(
             action="DEACTIVATE_USER",

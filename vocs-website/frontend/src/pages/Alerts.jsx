@@ -1,17 +1,21 @@
 import IncidentDrawer from "./alerts/IncidentDrawer";
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Bell, Check, ChevronDown, Search, Calendar, SlidersHorizontal
+  Bell, Check, ChevronDown, Search, Calendar, SlidersHorizontal, AlertTriangle
 } from 'lucide-react';
 import { API } from '../config';
+import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 
+const PAGE_SIZE = 5;
+
 export default function Alerts() {
-  const { token } = useAuth();
+  const { user } = useAuth();
   const { isThai } = useLanguage();
   const [searchTerm, setSearchTerm] = useState('');
   const [severityFilter, setSeverityFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('All time');
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -125,14 +129,17 @@ export default function Alerts() {
 
   const [selectedIncident, setSelectedIncident] = useState(incidents[0]);
   const [actionSelection, setActionSelection] = useState('fan-boost');
-  const [ownerSelection, setOwnerSelection] = useState('em');
+  const [ownerSelection, setOwnerSelection] = useState(() => {
+    const r = (user?.role || '').toLowerCase();
+    return ['admin', 'engineer', 'operator', 'viewer'].includes(r) ? r : 'admin';
+  });
   const [mitigationNote, setMitigationNote] = useState('');
   const [toastAck, setToastAck] = useState(null);
-  const [summaryCounts, setSummaryCounts] = useState({ critical: 0, warning: 1, resolved: 5 });
+  const [summaryCounts, setSummaryCounts] = useState({ critical: 0, warning: 0, resolved: 0 });
 
-  function showToast(msg) {
-    setToastAck(msg);
-    setTimeout(() => setToastAck(null), 2500);
+  function showToast(text, type = 'success') {
+    setToastAck({ text, type });
+    setTimeout(() => setToastAck(null), 3000);
   }
 
   // Live real data polling from backend
@@ -211,6 +218,9 @@ export default function Alerts() {
                 title: `Incident #${a.id}: ${msgText ? msgText.slice(0, 32) : 'VOC Anomaly'}`,
                 meta: `${formattedTime} • Level: ${level}`,
                 time: formattedTime,
+                created_at: a.created_at || null,
+                acknowledged_at: a.acknowledged_at || null,
+                resolved_at: a.resolved_at || null,
                 isToday,
                 level: level,
                 levelBg: isCritical ? 'bg-rose-50 border border-rose-200/80' : isWarning ? 'bg-amber-50 border border-amber-200/80' : isNormal ? 'bg-emerald-50 border border-emerald-200/80' : 'bg-sky-50 border border-sky-200/80',
@@ -225,8 +235,8 @@ export default function Alerts() {
                 ownerInitials: (a.acknowledged_by || a.resolved_by || 'SC').slice(0, 2).toUpperCase(),
                 slaMinutes: a.remaining_sla_seconds ? Math.max(1, Math.round(a.remaining_sla_seconds / 60)) : 6,
                 slaTarget: 10,
-                peakPpb: a.peak_reading || 218,
-                limitPpb: 200,
+                peakPpb: a.peak_reading ?? null,
+                limitPpb: isCritical ? 300 : 200,
               };
             });
             setIncidents(mapped);
@@ -242,7 +252,7 @@ export default function Alerts() {
           setSummaryCounts({
             critical: (Number(s.Critical) || 0) + (Number(s.High) || 0),
             warning: Number(s.Warning) || 0,
-            resolved: Number(s.Resolved) || 5,
+            resolved: Number(s.Resolved ?? 0),
           });
         }
       } catch (err) {
@@ -260,48 +270,78 @@ export default function Alerts() {
 
   async function handleAcknowledge() {
     if (!selectedIncident) return;
+    const prevIncidents = incidents;
+    const prevSelected = selectedIncident;
+    const ackTimeIso = new Date().toISOString();
+
     setIncidents((prev) =>
       prev.map((item) =>
         item.id === selectedIncident.id
-          ? { ...item, status: 'Acknowledged', statusBg: 'bg-sky-50 border border-sky-200/80', statusText: 'text-sky-700' }
+          ? {
+              ...item,
+              status: 'Acknowledged',
+              acknowledged_at: ackTimeIso,
+              statusBg: 'bg-sky-50 border border-sky-200/80',
+              statusText: 'text-sky-700',
+            }
           : item
       )
     );
     setSelectedIncident((prev) => ({
       ...prev,
       status: 'Acknowledged',
+      acknowledged_at: ackTimeIso,
       statusBg: 'bg-sky-50 border border-sky-200/80',
       statusText: 'text-sky-700',
     }));
-    showToast(isThai ? `รับทราบเหตุการณ์ #${selectedIncident.id} แล้ว ✓` : `Acknowledged Incident #${selectedIncident.id} ✓`);
 
     try {
-      await fetch(`${API}/api/alerts/${selectedIncident.id}/acknowledge`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ source_screen: 'Web Dashboard' }),
+      await apiClient.patch(`/api/alerts/${selectedIncident.id}/acknowledge`, {
+        source_screen: 'Web Dashboard',
+        owner: ownerSelection,
       });
+      showToast(
+        isThai ? `รับทราบเหตุการณ์ #${selectedIncident.id} แล้ว ✓` : `Acknowledged Incident #${selectedIncident.id} ✓`,
+        'success'
+      );
       window.dispatchEvent(new Event('voc_alerts_updated'));
     } catch (err) {
       console.warn('Acknowledge patch:', err);
+      setIncidents(prevIncidents);
+      setSelectedIncident(prevSelected);
+      showToast(
+        isThai
+          ? `ไม่สามารถรับทราบเหตุการณ์ได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
+          : `Failed to acknowledge incident (${err?.message || 'Error'})`,
+        'error'
+      );
     }
   }
 
   async function handleResolve() {
     if (!selectedIncident) return;
+    const prevIncidents = incidents;
+    const prevSelected = selectedIncident;
+    const prevSummary = summaryCounts;
+    const resolvedTimeIso = new Date().toISOString();
+
     setIncidents((prev) =>
       prev.map((item) =>
         item.id === selectedIncident.id
-          ? { ...item, status: 'Resolved', statusBg: 'bg-emerald-50 border border-emerald-200/80', statusText: 'text-emerald-700' }
+          ? {
+              ...item,
+              status: 'Resolved',
+              resolved_at: resolvedTimeIso,
+              statusBg: 'bg-emerald-50 border border-emerald-200/80',
+              statusText: 'text-emerald-700',
+            }
           : item
       )
     );
     setSelectedIncident((prev) => ({
       ...prev,
       status: 'Resolved',
+      resolved_at: resolvedTimeIso,
       statusBg: 'bg-emerald-50 border border-emerald-200/80',
       statusText: 'text-emerald-700',
     }));
@@ -311,31 +351,43 @@ export default function Alerts() {
       warning: selectedIncident.level === 'Warning' ? Math.max(0, prev.warning - 1) : prev.warning,
       resolved: prev.resolved + 1,
     }));
-    showToast(isThai ? `บันทึกว่าแก้ไขเหตุการณ์ #${selectedIncident.id} เสร็จสิ้นแล้ว ✓` : `Marked Incident #${selectedIncident.id} as resolved ✓`);
 
     try {
-      await fetch(`${API}/api/alerts/${selectedIncident.id}/resolve`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          note: mitigationNote || actionSelection || 'ตรวจสอบและเคลียร์เหตุการณ์จากหน้าเว็บเรียบร้อยแล้ว',
-          evidence: actionSelection,
-        }),
+      await apiClient.patch(`/api/alerts/${selectedIncident.id}/resolve`, {
+        note: mitigationNote || actionSelection || 'ตรวจสอบและเคลียร์เหตุการณ์จากหน้าเว็บเรียบร้อยแล้ว',
+        evidence: actionSelection,
+        owner: ownerSelection,
       });
+      showToast(
+        isThai ? `บันทึกว่าแก้ไขเหตุการณ์ #${selectedIncident.id} เสร็จสิ้นแล้ว ✓` : `Marked Incident #${selectedIncident.id} as resolved ✓`,
+        'success'
+      );
       window.dispatchEvent(new Event('voc_alerts_updated'));
     } catch (err) {
       console.warn('Resolve patch:', err);
+      setIncidents(prevIncidents);
+      setSelectedIncident(prevSelected);
+      setSummaryCounts(prevSummary);
+      showToast(
+        isThai
+          ? `ไม่สามารถบันทึกการแก้ไขได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
+          : `Failed to resolve incident (${err?.message || 'Error'})`,
+        'error'
+      );
     }
   }
 
   async function handleResolveAllActive() {
+    const prevIncidents = incidents;
+    const prevSelected = selectedIncident;
+    const prevSummary = summaryCounts;
+    const resolvedTimeIso = new Date().toISOString();
+
     setIncidents((prev) =>
       prev.map((item) => ({
         ...item,
         status: 'Resolved',
+        resolved_at: item.resolved_at || resolvedTimeIso,
         statusBg: 'bg-emerald-50 border border-emerald-200/80',
         statusText: 'text-emerald-700',
       }))
@@ -345,6 +397,7 @@ export default function Alerts() {
         ? {
             ...prev,
             status: 'Resolved',
+            resolved_at: prev.resolved_at || resolvedTimeIso,
             statusBg: 'bg-emerald-50 border border-emerald-200/80',
             statusText: 'text-emerald-700',
           }
@@ -355,22 +408,28 @@ export default function Alerts() {
       warning: 0,
       resolved: prev.resolved + prev.critical + prev.warning,
     }));
-    showToast(isThai ? 'เคลียร์และปิดการแจ้งเตือนที่ค้างอยู่ทั้งหมดเรียบร้อยแล้ว ✓' : 'Cleared and resolved all active alerts ✓');
 
     try {
-      await fetch(`${API}/api/alerts/resolve-all`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          note: 'เคลียร์รายการแจ้งเตือนที่ค้างอยู่ทั้งหมดจากหน้าการแจ้งเตือน',
-        }),
+      await apiClient.post('/api/alerts/resolve-all', {
+        note: 'เคลียร์รายการแจ้งเตือนที่ค้างอยู่ทั้งหมดจากหน้าการแจ้งเตือน',
+        owner: ownerSelection,
       });
+      showToast(
+        isThai ? 'เคลียร์และปิดการแจ้งเตือนที่ค้างอยู่ทั้งหมดเรียบร้อยแล้ว ✓' : 'Cleared and resolved all active alerts ✓',
+        'success'
+      );
       window.dispatchEvent(new Event('voc_alerts_updated'));
     } catch (err) {
       console.warn('Resolve all error:', err);
+      setIncidents(prevIncidents);
+      setSelectedIncident(prevSelected);
+      setSummaryCounts(prevSummary);
+      showToast(
+        isThai
+          ? `ไม่สามารถเคลียร์การแจ้งเตือนทั้งหมดได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
+          : `Failed to resolve all alerts (${err?.message || 'Error'})`,
+        'error'
+      );
     }
   }
 
@@ -378,17 +437,36 @@ export default function Alerts() {
     setSelectedIncident(null);
   }
 
-  // Filter incidents (รองรับการกรองตามวันที่จริง วันนี้ vs ทั้งหมด)
+  // Filter incidents (รองรับการกรองตามวันที่จริง ระดับ และสถานะ)
   const filteredIncidents = useMemo(() => {
     return incidents.filter((inc) => {
       const matchSearch = searchTerm
         ? (inc.condition + inc.owner + (inc.rule || '')).toLowerCase().includes(searchTerm.toLowerCase())
         : true;
-      const matchSeverity = severityFilter === 'All' ? true : inc.level.toLowerCase() === severityFilter.toLowerCase();
+      const lvl = (inc.level || '').toLowerCase();
+      const matchSeverity =
+        severityFilter === 'All'
+          ? true
+          : severityFilter === 'Critical'
+            ? (lvl === 'critical' || lvl === 'high')
+            : lvl === severityFilter.toLowerCase();
+      const matchStatus =
+        statusFilter === 'All'
+          ? true
+          : (inc.status || '').toLowerCase() === statusFilter.toLowerCase();
       const matchDate = dateFilter === 'Today' ? Boolean(inc.isToday) : true;
-      return matchSearch && matchSeverity && matchDate;
+      return matchSearch && matchSeverity && matchStatus && matchDate;
     });
-  }, [incidents, searchTerm, severityFilter, dateFilter]);
+  }, [incidents, searchTerm, severityFilter, statusFilter, dateFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredIncidents.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedIncidents = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredIncidents.slice(start, start + PAGE_SIZE);
+  }, [filteredIncidents, safePage]);
+  const showingFrom = filteredIncidents.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const showingTo = Math.min(safePage * PAGE_SIZE, filteredIncidents.length);
 
   return (
     <div className="flex flex-col w-full gap-8 max-w-7xl mx-auto">
@@ -414,9 +492,13 @@ export default function Alerts() {
             <span className="text-xs text-[#434655]">
               {isThai ? 'ต้องดำเนินการทันที' : 'Immediate action req.'}
             </span>
-            <span className="text-[#004ac6] font-medium hover:translate-x-0.5 transition-transform cursor-pointer">
+            <button
+              type="button"
+              onClick={() => { setSeverityFilter('Critical'); setStatusFilter('All'); setCurrentPage(1); }}
+              className="text-[#004ac6] font-medium hover:translate-x-0.5 transition-transform cursor-pointer"
+            >
               {isThai ? 'ดูรายการ →' : 'View →'}
-            </span>
+            </button>
           </div>
         </div>
 
@@ -440,9 +522,13 @@ export default function Alerts() {
             <span className="text-xs text-[#434655]">
               {isThai ? 'คำแนะนำตามเกณฑ์' : 'Threshold advisory'}
             </span>
-            <span className="text-[#004ac6] font-medium hover:translate-x-0.5 transition-transform cursor-pointer">
+            <button
+              type="button"
+              onClick={() => { setSeverityFilter('Warning'); setStatusFilter('All'); setCurrentPage(1); }}
+              className="text-[#004ac6] font-medium hover:translate-x-0.5 transition-transform cursor-pointer"
+            >
               {isThai ? 'ดูรายการ →' : 'View →'}
-            </span>
+            </button>
           </div>
         </div>
 
@@ -466,9 +552,13 @@ export default function Alerts() {
             <span className="text-xs text-[#434655]">
               {isThai ? 'บันทึกประวัติแล้ว' : 'Logs archived'}
             </span>
-            <span className="text-[#004ac6] font-medium hover:translate-x-0.5 transition-transform cursor-pointer">
+            <button
+              type="button"
+              onClick={() => { setSeverityFilter('All'); setStatusFilter('Resolved'); setCurrentPage(1); }}
+              className="text-[#004ac6] font-medium hover:translate-x-0.5 transition-transform cursor-pointer"
+            >
               {isThai ? 'ดูรายการ →' : 'View →'}
-            </span>
+            </button>
           </div>
         </div>
       </div>
@@ -511,15 +601,24 @@ export default function Alerts() {
                 type="text"
                 placeholder={isThai ? 'ค้นหาสภาวะ ผู้รับผิดชอบ หรือกฎเกณฑ์...' : 'Search condition, owner or rule...'}
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
                 className="w-full bg-[#f2f3ff] text-[#131b2e] placeholder:text-[#737686]/70 text-xs rounded-2xl py-2 pl-9 pr-3 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 border border-transparent focus:border-[#004ac6]/30"
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {statusFilter !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => { setStatusFilter('All'); setCurrentPage(1); }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#e2e7ff] hover:bg-[#d0e1fb] text-[#004ac6] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <span>{isThai ? `สถานะ: แก้ไขแล้ว ✕` : `Status: ${statusFilter} ✕`}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setDateFilter((d) => (d === 'Today' ? 'All time' : 'Today'))}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] text-xs font-medium transition-colors"
+                onClick={() => { setDateFilter((d) => (d === 'Today' ? 'All time' : 'Today')); setCurrentPage(1); }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] text-xs font-medium transition-colors cursor-pointer"
               >
                 <Calendar size={14} className="text-[#505f76]" />
                 <span>{isThai ? `วันที่: ${dateFilter === 'Today' ? 'วันนี้' : 'ทั้งหมด'}` : `Date: ${dateFilter}`}</span>
@@ -527,8 +626,11 @@ export default function Alerts() {
               </button>
               <button
                 type="button"
-                onClick={() => setSeverityFilter((s) => (s === 'All' ? 'Warning' : s === 'Warning' ? 'Critical' : 'All'))}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] text-xs font-medium transition-colors"
+                onClick={() => {
+                  setSeverityFilter((s) => (s === 'All' ? 'Warning' : s === 'Warning' ? 'Critical' : 'All'));
+                  setCurrentPage(1);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#131b2e] text-xs font-medium transition-colors cursor-pointer"
               >
                 <SlidersHorizontal size={14} className="text-[#505f76]" />
                 <span>
@@ -554,7 +656,7 @@ export default function Alerts() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eaedff]/60">
-                {filteredIncidents.map((inc) => {
+                {paginatedIncidents.map((inc) => {
                   const isSelected = selectedIncident?.id === inc.id;
                   const displayLevel = isThai
                     ? (inc.level === 'Warning'
@@ -666,61 +768,46 @@ export default function Alerts() {
             </table>
           </div>
 
-          {/* Table Footer with pagination matching Stitch */}
+          {/* Table Footer with real pagination */}
           <div className="flex items-center justify-between pt-4 mt-3 border-t border-[#eaedff] text-xs text-[#505f76]">
             <span>
               {isThai ? (
-                <>แสดง <strong className="font-semibold text-[#131b2e]">1-{filteredIncidents.length}</strong> จาก <strong className="font-semibold text-[#131b2e]">24</strong> รายการ</>
+                <>แสดง <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> จาก <strong className="font-semibold text-[#131b2e]">{filteredIncidents.length}</strong> รายการ</>
               ) : (
-                <>Showing <strong className="font-semibold text-[#131b2e]">1-{filteredIncidents.length}</strong> of <strong className="font-semibold text-[#131b2e]">24</strong> incidents</>
+                <>Showing <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> of <strong className="font-semibold text-[#131b2e]">{filteredIncidents.length}</strong> incidents</>
               )}
             </span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 aria-label="Previous page"
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage === 1}
                 className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors ${
-                  currentPage === 1 ? 'opacity-40 cursor-not-allowed text-[#a0a5bd]' : 'hover:bg-[#f2f3ff] text-[#131b2e] cursor-pointer'
+                  safePage === 1 ? 'opacity-40 cursor-not-allowed text-[#a0a5bd]' : 'hover:bg-[#f2f3ff] text-[#131b2e] cursor-pointer'
                 }`}
               >
                 ‹
               </button>
-              <button
-                type="button"
-                onClick={() => setCurrentPage(1)}
-                className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors cursor-pointer ${
-                  currentPage === 1 ? 'bg-[#004ac6] text-white shadow-xs' : 'hover:bg-[#f2f3ff] text-[#131b2e]'
-                }`}
-              >
-                1
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentPage(2)}
-                className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors cursor-pointer ${
-                  currentPage === 2 ? 'bg-[#004ac6] text-white shadow-xs' : 'hover:bg-[#f2f3ff] text-[#131b2e]'
-                }`}
-              >
-                2
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentPage(3)}
-                className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors cursor-pointer ${
-                  currentPage === 3 ? 'bg-[#004ac6] text-white shadow-xs' : 'hover:bg-[#f2f3ff] text-[#131b2e]'
-                }`}
-              >
-                3
-              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  type="button"
+                  onClick={() => setCurrentPage(pageNum)}
+                  className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors cursor-pointer ${
+                    safePage === pageNum ? 'bg-[#004ac6] text-white shadow-xs' : 'hover:bg-[#f2f3ff] text-[#131b2e]'
+                  }`}
+                >
+                  {pageNum}
+                </button>
+              ))}
               <button
                 type="button"
                 aria-label="Next page"
-                onClick={() => setCurrentPage(p => Math.min(3, p + 1))}
-                disabled={currentPage === 3}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
                 className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors ${
-                  currentPage === 3 ? 'opacity-40 cursor-not-allowed text-[#a0a5bd]' : 'hover:bg-[#f2f3ff] text-[#131b2e] cursor-pointer'
+                  safePage >= totalPages ? 'opacity-40 cursor-not-allowed text-[#a0a5bd]' : 'hover:bg-[#f2f3ff] text-[#131b2e] cursor-pointer'
                 }`}
               >
                 ›
@@ -747,8 +834,12 @@ export default function Alerts() {
       {/* Toast Feedback */}
       {toastAck && (
         <div className="fixed bottom-6 right-6 bg-[#131b2e] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 animate-fade-in">
-          <Check size={18} className="text-[#00CC66]" />
-          <span>{toastAck}</span>
+          {toastAck.type === 'error' ? (
+            <AlertTriangle size={18} className="text-[#ef4444] shrink-0" />
+          ) : (
+            <Check size={18} className="text-[#00CC66] shrink-0" />
+          )}
+          <span>{toastAck.text}</span>
         </div>
       )}
     </div>

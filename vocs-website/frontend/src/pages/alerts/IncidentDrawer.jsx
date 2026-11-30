@@ -16,6 +16,52 @@ export default function IncidentDrawer({
 }) {
   const { isThai } = useLanguage();
 
+  const formatClock = (isoOrDate) => {
+    if (!isoOrDate) return null;
+    const d = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+    if (isNaN(d.getTime())) return null;
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+
+  const eventDate = selectedIncident?.created_at ? new Date(selectedIncident.created_at) : null;
+  const hasValidEventDate = eventDate && !isNaN(eventDate.getTime());
+  const eventTimeLabel = hasValidEventDate
+    ? formatClock(eventDate)
+    : (String(selectedIncident?.time || '').match(/\d{2}:\d{2}/)?.[0] || '—');
+  const minus15Label = hasValidEventDate
+    ? formatClock(new Date(eventDate.getTime() - 15 * 60000))
+    : '-15m';
+  const plus15Label = hasValidEventDate
+    ? formatClock(new Date(eventDate.getTime() + 15 * 60000))
+    : '+15m';
+  const ackTimeLabel = formatClock(selectedIncident?.acknowledged_at);
+  const resolvedTimeLabel = formatClock(selectedIncident?.resolved_at);
+
+  const isAcknowledged =
+    selectedIncident?.status === 'Acknowledged' ||
+    selectedIncident?.status === 'รับทราบแล้ว' ||
+    selectedIncident?.status === 'Resolved' ||
+    selectedIncident?.status === 'แก้ไขแล้ว';
+  const isResolved =
+    selectedIncident?.status === 'Resolved' ||
+    selectedIncident?.status === 'แก้ไขแล้ว';
+
+  const selectResetStyle = {
+    appearance: 'none',
+    WebkitAppearance: 'none',
+    MozAppearance: 'none',
+    backgroundImage: 'none',
+  };
+
+  const displayLevel = (lvl) => {
+    if (!isThai) return lvl || 'Normal';
+    if (lvl === 'Critical') return 'วิกฤต';
+    if (lvl === 'High') return 'ความเสี่ยงสูง';
+    if (lvl === 'Warning') return 'เฝ้าระวัง';
+    if (lvl === 'Advisory') return 'ข้อแนะนำ';
+    return 'ปกติ';
+  };
+
   return (
     <div
       className="lg:col-span-4 bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-[#eaedff] flex flex-col justify-between transition-all duration-300"
@@ -33,8 +79,8 @@ export default function IncidentDrawer({
             <span className="text-[14px] text-[#434655] mt-1 font-normal">
               {selectedIncident
                 ? (isThai
-                    ? `${String(selectedIncident.time || '').replace('Today', 'วันนี้').replace('Yesterday', 'เมื่อวาน')} • ระดับ: ${selectedIncident.level === 'Warning' ? 'เฝ้าระวัง' : selectedIncident.level === 'Critical' ? 'วิกฤต' : 'ปกติ'}`
-                    : selectedIncident.meta)
+                    ? `${String(selectedIncident.time || '').replace('Today', 'วันนี้').replace('Yesterday', 'เมื่อวาน')} • ระดับ: ${displayLevel(selectedIncident.level)}`
+                    : `${String(selectedIncident.time || '').replace('วันนี้', 'Today').replace('เมื่อวาน', 'Yesterday')} • Level: ${selectedIncident.level || 'Normal'}`)
                 : (isThai ? 'เลือกเหตุการณ์จากตารางเพื่อดูรายละเอียด' : 'Select an incident from the log')}
             </span>
           </div>
@@ -89,7 +135,9 @@ export default function IncidentDrawer({
                   {isThai ? 'ช่วงเวลา 30 นาทีก่อนและหลังเกิดเหตุ' : '30 minutes around the event'}
                 </span>
                 <span className="text-[10px] text-[#ba1a1a] font-medium">
-                  {isThai ? `สูงสุด: ${selectedIncident.peakPpb || 218} ppb` : `Peak: ${selectedIncident.peakPpb || 218} ppb`}
+                  {selectedIncident.peakPpb != null
+                    ? (isThai ? `สูงสุด: ${selectedIncident.peakPpb} ppb` : `Peak: ${selectedIncident.peakPpb} ppb`)
+                    : (selectedIncident.rule || (isThai ? 'ตามกฎตรวจวัด' : 'Rule trigger'))}
                 </span>
               </div>
               <div className="relative w-full h-20">
@@ -98,16 +146,16 @@ export default function IncidentDrawer({
                   <path d="M0,66 C35,66 50,65 80,63 C110,60 125,58 140,24 C148,10 156,12 165,34 C175,54 200,60 230,62 C260,64 280,64 300,65" fill="none" stroke="#004ac6" strokeWidth="2.5" />
                   <path d="M0,66 C35,66 50,65 80,63 C110,60 125,58 140,24 C148,10 156,12 165,34 C175,54 200,60 230,62 C260,64 280,64 300,65 L300,80 L0,80 Z" fill="#004ac6" fillOpacity="0.08" />
                   <circle cx="152" cy="18" r="4.5" fill="#ba1a1a" stroke="#ffffff" strokeWidth="2" />
-                  <text x="156" y="16" fill="#ba1a1a" fontSize="9" fontWeight="bold">14:20</text>
+                  <text x="156" y="16" fill="#ba1a1a" fontSize="9" fontWeight="bold">{eventTimeLabel}</text>
                   <text x="4" y="24" fill="#ba1a1a" fontSize="8" fontWeight="500" opacity="0.9">
-                    {isThai ? `เกณฑ์ ${selectedIncident.limitPpb || 200} ppb` : `Limit ${selectedIncident.limitPpb || 200} ppb`}
+                    {selectedIncident.rule || (isThai ? `เกณฑ์ ${selectedIncident.limitPpb || 200} ppb` : `Limit ${selectedIncident.limitPpb || 200} ppb`)}
                   </text>
                 </svg>
               </div>
               <div className="flex items-center justify-between text-[10px] text-[#505f76] font-mono">
-                <span>14:05</span>
-                <span>14:20</span>
-                <span>14:35</span>
+                <span>{minus15Label}</span>
+                <span>{eventTimeLabel}</span>
+                <span>{plus15Label}</span>
               </div>
             </div>
 
@@ -121,43 +169,36 @@ export default function IncidentDrawer({
                   <span className="absolute -left-5 top-1 w-2.5 h-2.5 rounded-full bg-[#10b981] ring-2 ring-white" />
                   <div className="flex flex-col text-xs">
                     <span className="font-medium text-[#131b2e]">
-                      {isThai ? 'ตรวจพบเหตุการณ์' : 'Created'} <span className="text-[11px] text-[#505f76] font-normal">• 14:20</span>
+                      {isThai ? 'ตรวจพบเหตุการณ์' : 'Created'} <span className="text-[11px] text-[#505f76] font-normal">• {eventTimeLabel}</span>
                     </span>
                     <span className="text-[11px] text-[#505f76]">
-                      {isThai ? 'ระบบตรวจพบอัตโนมัติ (TVOC > 200 ppb)' : 'System trigger (TVOC > 200 ppb)'}
+                      {isThai ? `เงื่อนไข: ${selectedIncident.rule || selectedIncident.condition}` : `Trigger: ${selectedIncident.rule || selectedIncident.condition}`}
                     </span>
                   </div>
                 </div>
                 <div className="relative flex items-start gap-2">
-                  <span className="absolute -left-5 top-1 w-2.5 h-2.5 rounded-full bg-[#10b981] ring-2 ring-white" />
+                  <span className={`absolute -left-5 top-1 w-2.5 h-2.5 rounded-full ring-2 ring-white ${isAcknowledged ? 'bg-[#10b981]' : 'border-2 border-[#c3c6d7] bg-white'}`} />
                   <div className="flex flex-col text-xs">
-                    <span className="font-medium text-[#131b2e]">
-                      {isThai ? 'รับทราบเหตุการณ์' : 'Acknowledged'} <span className="text-[11px] text-[#505f76] font-normal">• 14:23</span>
-                    </span>
-                    <span className="text-[11px] text-[#505f76]">{selectedIncident.owner}</span>
-                  </div>
-                </div>
-                <div className="relative flex items-start gap-2">
-                  <span className="absolute -left-5 top-1 w-2.5 h-2.5 rounded-full bg-[#004ac6] animate-pulse ring-2 ring-white" />
-                  <div className="flex flex-col text-xs">
-                    <span className="font-medium text-[#004ac6]">
-                      {isThai ? 'กำลังแก้ไข' : 'In progress'} <span className="text-[11px] text-[#505f76] font-normal">• 14:26</span>
+                    <span className={`font-medium ${isAcknowledged ? 'text-[#131b2e]' : 'text-[#505f76]'}`}>
+                      {isThai ? 'รับทราบเหตุการณ์' : 'Acknowledged'}
+                      {ackTimeLabel && <span className="text-[11px] text-[#505f76] font-normal"> • {ackTimeLabel}</span>}
                     </span>
                     <span className="text-[11px] text-[#505f76]">
-                      {selectedIncident.owner} {isThai ? '(เร่งพัดลมดูดอากาศ 100%)' : '(Exhaust fan boosted)'}
+                      {isAcknowledged ? selectedIncident.owner : (isThai ? 'รอผู้รับผิดชอบกดรับทราบ' : 'Awaiting acknowledgement')}
                     </span>
                   </div>
                 </div>
                 <div className="relative flex items-start gap-2">
-                  <span className={`absolute -left-5 top-1 w-2.5 h-2.5 rounded-full ring-2 ring-white ${selectedIncident.status === 'Resolved' || selectedIncident.status === 'แก้ไขแล้ว' ? 'bg-[#10b981]' : 'border-2 border-[#c3c6d7] bg-white'}`} />
+                  <span className={`absolute -left-5 top-1 w-2.5 h-2.5 rounded-full ring-2 ring-white ${isResolved ? 'bg-[#10b981]' : isAcknowledged ? 'bg-[#004ac6] animate-pulse' : 'border-2 border-[#c3c6d7] bg-white'}`} />
                   <div className="flex flex-col text-xs">
-                    <span className={`font-medium ${selectedIncident.status === 'Resolved' || selectedIncident.status === 'แก้ไขแล้ว' ? 'text-[#10b981]' : 'text-[#505f76]'}`}>
+                    <span className={`font-medium ${isResolved ? 'text-[#10b981]' : isAcknowledged ? 'text-[#004ac6]' : 'text-[#505f76]'}`}>
                       {isThai ? 'แก้ไขเสร็จสิ้น' : 'Resolved'}
+                      {resolvedTimeLabel && <span className="text-[11px] text-[#505f76] font-normal"> • {resolvedTimeLabel}</span>}
                     </span>
-                    <span className="text-[11px] text-[#505f76]/70">
-                      {selectedIncident.status === 'Resolved' || selectedIncident.status === 'แก้ไขแล้ว'
+                    <span className="text-[11px] text-[#505f76]/80">
+                      {isResolved
                         ? (isThai ? 'ตรวจสอบยืนยันเรียบร้อยแล้ว ✓' : 'Completed & verified ✓')
-                        : (isThai ? 'รอดำเนินการให้เสร็จสิ้น' : 'Pending completion • Unassigned')}
+                        : (isThai ? 'รอดำเนินการให้เสร็จสิ้น' : 'Pending completion')}
                     </span>
                   </div>
                 </div>
@@ -179,6 +220,7 @@ export default function IncidentDrawer({
               id="incident-action"
               value={actionSelection}
               onChange={(e) => setActionSelection(e.target.value)}
+              style={selectResetStyle}
               className="w-full appearance-none bg-[#f2f3ff] text-[#131b2e] rounded-2xl py-3 px-4 pr-10 text-[14px] font-normal focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
             >
               <option value="fan-boost">
@@ -213,12 +255,13 @@ export default function IncidentDrawer({
               id="incident-owner"
               value={ownerSelection}
               onChange={(e) => setOwnerSelection(e.target.value)}
+              style={selectResetStyle}
               className="w-full appearance-none bg-[#f2f3ff] text-[#131b2e] rounded-2xl py-3 px-4 pr-10 text-[14px] font-normal focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
             >
-              <option value="admin">System Administrator ({isThai ? 'ผู้ดูแลระบบส่วนกลาง' : 'System Admin'})</option>
-              <option value="engineer">Process & Calibration Engineer ({isThai ? 'วิศวกรสอบเทียบ' : 'Process Eng.'})</option>
-              <option value="operator">Line Operator ({isThai ? 'พนักงานประจำตู้พ่นสี' : 'Booth Operator'})</option>
-              <option value="viewer">Safety & Compliance Auditor ({isThai ? 'เจ้าหน้าที่ความปลอดภัย (จป.)' : 'H&S Auditor'})</option>
+              <option value="admin">{isThai ? 'ผู้ดูแลระบบส่วนกลาง (Admin)' : 'System Administrator'}</option>
+              <option value="engineer">{isThai ? 'วิศวกรกระบวนการและสอบเทียบ (Engineer)' : 'Process & Calibration Engineer'}</option>
+              <option value="operator">{isThai ? 'พนักงานประจำตู้พ่นสี (Operator)' : 'Line Operator'}</option>
+              <option value="viewer">{isThai ? 'เจ้าหน้าที่ความปลอดภัย (จป.)' : 'Safety & Compliance Auditor'}</option>
             </select>
             <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-[#434655]">
               <ChevronDown size={18} />

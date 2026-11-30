@@ -630,4 +630,18 @@ export default {
     ambientText: 'อากาศทั่วไป',
     iso16000RefText: 'อ้างอิงมาตรฐาน ISO-16000 • แผงตรวจวัดประจุไฟฟ้าสถิต',
     modelVerText: 'แบบจำลอง v1.3',
+
+    // Common & Settings / Maintenance / Alerts parity keys
+    responseSla: 'เวลาตอบสนองตาม SLA',
+    settingsTitle: 'ตั้งค่าระบบ',
+    settingsSubtitle: 'กำหนดค่าเกณฑ์แจ้งเตือน การส่งข้อความ บัญชีผู้ใช้ และพารามิเตอร์ระบบ',
+    targetSensor: 'เซนเซอร์เป้าหมาย',
+    priority: 'ระดับความสำคัญ',
+    instructions: 'คำแนะนำการดำเนินการ',
+    noData: 'ไม่มีข้อมูล',
+    defaultTargetGroupId: 'รหัสกลุ่มเป้าหมายเริ่มต้น',
+    sent: 'ส่งแล้ว',
+    sendTest: 'ส่งข้อความทดสอบ',
+    loading: 'กำลังโหลด...',
+    inactive: 'ไม่ใช้งาน',
 };

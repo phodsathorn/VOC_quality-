@@ -5,6 +5,7 @@ import {
   Sliders, User, Edit3, Thermometer, Fan, RotateCcw, Crosshair
 } from 'lucide-react';
 import { API } from '../config';
+import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { saveBaseline } from '../utils/ppmConverter';
@@ -26,9 +27,10 @@ function voutToResistance(vout) {
 }
 
 export default function DataCollection() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { t, lang } = useLanguage();
   const isThai = lang === 'TH';
+  const defaultOperatorName = user?.full_name || user?.username || 'Operator';
 
   const [compound, setCompound] = useState(() => {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.compound || 'Powder_Dust'; } catch { return 'Powder_Dust'; }
@@ -40,17 +42,23 @@ export default function DataCollection() {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.sampleId || 'SMP-2026-0842'; } catch { return 'SMP-2026-0842'; }
   });
   const [operator, setOperator] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.operator || 'E. Mitchell'; } catch { return 'E. Mitchell'; }
+    try {
+      const savedOp = JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.operator;
+      if (savedOp && savedOp !== 'E. Mitchell') return savedOp;
+    } catch { /* ignore */ }
+    return defaultOperatorName;
   });
   const [note, setNote] = useState(() => {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.note || ''; } catch { return ''; }
   });
   const [isSampling, setIsSampling] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState(null);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const timerRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('live'); // 'live' | 'past' | 'model'
   const [toastMsg, setToastMsg] = useState(null);
+  const [toastIsError, setToastIsError] = useState(false);
 
   // ─── Live Telemetry & 3-Fan State (GPIO 25, GPIO 26, GPIO 4) ───
   const [liveTelemetry, setLiveTelemetry] = useState(null);
@@ -151,9 +159,10 @@ export default function DataCollection() {
     { id: 'SMP-2026-0101', compound: 'Thinner', compoundTh: 'ทินเนอร์', quality: 'Suspect', isSuspect: true, profile: 'P-HighTemp' },
   ]);
 
-  function showToast(msg) {
+  function showToast(msg, isErr = false) {
+    setToastIsError(isErr);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 3000);
   }
 
   // ─── Poll Live Telemetry & 3-Fan State from BOX-001 every 3s ───
@@ -164,7 +173,7 @@ export default function DataCollection() {
       const d = await res.json();
       setLiveTelemetry(d);
       // Sync fan state from server ONLY if the user hasn't just manually toggled fans (15s lock)
-      // and only if the server has a real updated_at timestamp from a fan command
+      // and preserve active_low polarity setting
       const msSinceManualToggle = Date.now() - lastManualFanChangeRef.current;
       if (d.fans && msSinceManualToggle > 15000 && d.fans.updated_at) {
         setFans((prev) => {
@@ -232,7 +241,7 @@ export default function DataCollection() {
     } catch { /* ignore */ }
     setIsUpdatingFans(true);
     try {
-      const authToken = token || localStorage.getItem('token') || '';
+      const authToken = token || localStorage.getItem('voc_auth_token') || '';
       const res = await fetch(`${API}/api/devices/BOX-001/fans`, {
         method: 'POST',
         headers: {
@@ -248,15 +257,15 @@ export default function DataCollection() {
             : `Fans saved & updated: IN1=${nextF1 ? 'ON' : 'OFF'}, IN2=${nextF2 ? 'ON' : 'OFF'}, IN3=${nextF3 ? 'ON' : 'OFF'}`
         );
       } else {
+        const errBody = await res.json().catch(() => ({}));
         showToast(
-          isThai
-            ? `จำสถานะพัดลมไว้ในระบบแล้ว: IN1=${nextF1 ? 'ON' : 'OFF'}, IN2=${nextF2 ? 'ON' : 'OFF'}, IN3=${nextF3 ? 'ON' : 'OFF'}`
-            : `Saved fan state: IN1=${nextF1 ? 'ON' : 'OFF'}, IN2=${nextF2 ? 'ON' : 'OFF'}, IN3=${nextF3 ? 'ON' : 'OFF'}`
+          errBody.detail || (isThai ? `สั่งงานพัดลมไม่สำเร็จ (${res.status})` : `Fan update failed (${res.status})`),
+          true
         );
       }
     } catch (err) {
       console.warn('Fan control error:', err);
-      showToast(isThai ? 'จำสถานะพัดลมและส่งคำสั่งไปยังคิวอุปกรณ์แล้ว' : 'Saved fan state & queued command');
+      showToast(err.message || (isThai ? 'เกิดข้อผิดพลาดในการสั่งงานพัดลม' : 'Network error updating fans'), true);
     } finally {
       setIsUpdatingFans(false);
     }
@@ -328,87 +337,109 @@ export default function DataCollection() {
   }, [isSampling]);
 
   // Load real past sessions from backend if available
-  useEffect(() => {
-    let isMounted = true;
-    async function loadSessions() {
-      try {
-        const res = await fetch(`${API}/api/training/sessions`);
-        if (res.ok && isMounted) {
-          const list = await res.json();
-          if (Array.isArray(list) && list.length > 0) {
-            const mapped = list.map((s) => ({
-              id: `SMP-${s.id}`,
-              compound: s.label || 'Toluene',
-              compoundTh: s.label || 'โทลูอีน',
-              quality: 'OK',
-              isSuspect: false,
-              profile: 'P-Standard',
-            }));
-            setPastSessions(mapped);
-          }
-        }
-      } catch (err) {
-        console.warn('Training sessions load notice:', err);
+  const loadSessions = useCallback(async () => {
+    try {
+      const list = await apiClient.get('/api/training/sessions');
+      if (Array.isArray(list) && list.length > 0) {
+        const mapped = list.map((s) => ({
+          id: `SMP-${s.id}`,
+          dbId: s.id,
+          compound: s.label || 'Toluene',
+          compoundTh: s.label || 'โทลูอีน',
+          quality: 'OK',
+          isSuspect: false,
+          profile: 'P-Standard',
+        }));
+        setPastSessions(mapped);
       }
+    } catch (err) {
+      console.warn('Training sessions load notice:', err);
     }
-    loadSessions();
   }, []);
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
 
   async function toggleSampling() {
     const nextState = !isSampling;
-    setIsSampling(nextState);
 
     if (nextState) {
       setTimerSeconds(0);
-      const newId = `SMP-2025-${Math.floor(Math.random() * 900 + 100)}`;
-      setSampleId(newId);
-      showToast(lang === 'TH' ? 'เริ่มกระบวนการบันทึกข้อมูลตัวอย่างแล้ว...' : 'Started data acquisition session...');
-
       try {
-        await fetch(`${API}/api/training/sessions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            box_id: 'BOX-001',
-            label: compound,
-            target_ppm: parseFloat(concentration) || 50,
-          }),
+        const created = await apiClient.post('/api/training/sessions', {
+          box_id: 'BOX-001',
+          label: compound,
+          note: note || undefined,
+          target_ppm: parseFloat(concentration) || 50,
         });
+        const createdId = created?.id ?? null;
+        setActiveSessionId(createdId);
+        setSampleId(createdId ? `SMP-${createdId}` : `SMP-${Date.now().toString().slice(-4)}`);
+        setIsSampling(true);
+        showToast(lang === 'TH' ? 'เริ่มกระบวนการบันทึกข้อมูลตัวอย่างแล้ว...' : 'Started data acquisition session...');
       } catch (err) {
-        console.warn('Start session API notice:', err);
+        showToast(err.message || (lang === 'TH' ? 'เริ่มบันทึกข้อมูลไม่สำเร็จ' : 'Failed to start session'), true);
       }
     } else {
-      showToast(lang === 'TH' ? 'สิ้นสุดการเก็บตัวอย่างและบันทึกข้อมูลแล้ว ✓' : 'Acquisition stopped and sample saved ✓');
-      const newSession = {
-        id: sampleId,
-        compound: compound,
-        compoundTh: compound,
-        quality: 'OK',
-        isSuspect: false,
-        profile: 'P-Standard',
-      };
-      setPastSessions((prev) => [newSession, ...prev]);
+      try {
+        if (activeSessionId) {
+          await apiClient.patch(`/api/training/sessions/${activeSessionId}/end`, {});
+        }
+        setIsSampling(false);
+        const finishedId = activeSessionId;
+        setActiveSessionId(null);
+        showToast(lang === 'TH' ? 'สิ้นสุดการเก็บตัวอย่างและบันทึกข้อมูลแล้ว ✓' : 'Acquisition stopped and sample saved ✓');
+        if (finishedId) {
+          await loadSessions();
+        } else {
+          const newSession = {
+            id: sampleId,
+            dbId: null,
+            compound,
+            compoundTh: compound,
+            quality: 'OK',
+            isSuspect: false,
+            profile: 'P-Standard',
+          };
+          setPastSessions((prev) => [newSession, ...prev]);
+        }
+      } catch (err) {
+        showToast(err.message || (lang === 'TH' ? 'หยุดบันทึกข้อมูลไม่สำเร็จ' : 'Failed to stop session'), true);
+      }
     }
   }
 
-  function handleRelabel(id) {
+  async function handleRelabel(id) {
     const target = pastSessions.find((s) => s.id === id);
     if (!target) return;
     const newCompound = prompt(lang === 'TH' ? 'ระบุชื่อสารเคมีใหม่:' : 'Enter new chemical compound:', target.compound);
-    if (newCompound) {
+    if (!newCompound || !newCompound.trim()) return;
+    const trimmed = newCompound.trim();
+    try {
+      if (target.dbId) {
+        await apiClient.patch(`/api/training/sessions/${target.dbId}`, { label: trimmed });
+      }
       setPastSessions((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, compound: newCompound, compoundTh: newCompound } : s))
+        prev.map((s) => (s.id === id ? { ...s, compound: trimmed, compoundTh: trimmed } : s))
       );
       showToast(lang === 'TH' ? 'อัปเดตป้ายชื่อตัวอย่างแล้ว ✓' : 'Sample relabeled successfully ✓');
+    } catch (err) {
+      showToast(err.message || (lang === 'TH' ? 'อัปเดตป้ายชื่อไม่สำเร็จ' : 'Failed to relabel session'), true);
     }
   }
 
-  function handleDelete(id) {
-    setPastSessions((prev) => prev.filter((s) => s.id !== id));
-    showToast(lang === 'TH' ? 'ลบข้อมูลตัวอย่างแล้ว' : 'Sample deleted');
+  async function handleDelete(id) {
+    const target = pastSessions.find((s) => s.id === id);
+    try {
+      if (target?.dbId) {
+        await apiClient.delete(`/api/training/sessions/${target.dbId}`);
+      }
+      setPastSessions((prev) => prev.filter((s) => s.id !== id));
+      showToast(lang === 'TH' ? 'ลบข้อมูลตัวอย่างแล้ว' : 'Sample deleted');
+    } catch (err) {
+      showToast(err.message || (lang === 'TH' ? 'ลบข้อมูลตัวอย่างไม่สำเร็จ' : 'Failed to delete session'), true);
+    }
   }
 
   function handleFlag(id) {
@@ -498,7 +529,7 @@ export default function DataCollection() {
         </div>
         <div className="inline-flex items-center gap-2 self-start md:self-auto px-3.5 py-1.5 rounded-full bg-white shadow-xs border border-[#eaedff]">
           <span className={`w-2 h-2 rounded-full ${isBoxOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-          <span className="text-[11px] text-[#505f76] font-medium uppercase tracking-wider">
+          <span className="text-[11px] text-[#505f76] font-medium tracking-wider">
             {isThai
               ? `อุณหภูมิกล่อง ${curTemp}°C · ความชื้น ${curRh}% · PM2.5 ${curPm25} / PM10 ${curPm10} µg/m³`
               : `Chamber Temp ${curTemp}°C · RH ${curRh}% · PM2.5 ${curPm25} / PM10 ${curPm10} µg/m³`}
@@ -606,7 +637,6 @@ export default function DataCollection() {
               descTh: 'ดูดมวลไอระเหยเข้าสู่ห้องเซนเซอร์ (นาทีที่ 03:30–10:00)',
               descEn: 'Draws chemical vapor into sensor chamber',
               active: fans.fan1,
-              onToggle: () => handleSetThreeFans(!fans.fan1, fans.fan2, fans.fan3, 'MANUAL_FAN1'),
             },
             {
               key: 'fan2',
@@ -616,7 +646,6 @@ export default function DataCollection() {
               descTh: 'ดูดไล่ไอสารเคมีทิ้งออกนอกกล่อง (นาทีที่ 10:00–22:00)',
               descEn: 'Purges chemical vapor out of chamber',
               active: fans.fan2,
-              onToggle: () => handleSetThreeFans(fans.fan1, !fans.fan2, fans.fan3, 'MANUAL_FAN2'),
             },
             {
               key: 'fan3',
@@ -626,7 +655,6 @@ export default function DataCollection() {
               descTh: 'พัดลมตัวที่ 3 สำหรับช่วยกระจายไอสารหรือช่วยเร่งระบายอากาศ',
               descEn: 'Third fan on GPIO 4 for circulation / auxiliary purge',
               active: fans.fan3,
-              onToggle: () => handleSetThreeFans(fans.fan1, fans.fan2, !fans.fan3, 'MANUAL_FAN3'),
             },
           ].map((item) => (
             <div
@@ -638,8 +666,8 @@ export default function DataCollection() {
               }`}
             >
               <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-semibold text-[#131b2e] truncate">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] font-semibold text-[#131b2e] leading-snug">
                     {isThai ? item.titleTh : item.titleEn}
                   </span>
                   <span className="px-2 py-0.5 rounded-md bg-white border border-[#e2e8f0] font-mono text-[10px] font-bold text-[#004ac6] shrink-0">
@@ -654,7 +682,11 @@ export default function DataCollection() {
               <button
                 type="button"
                 disabled={isUpdatingFans}
-                onClick={item.onToggle}
+                onClick={() => {
+                  if (item.key === 'fan1') handleSetThreeFans(!fans.fan1, fans.fan2, fans.fan3, 'MANUAL_FAN1');
+                  else if (item.key === 'fan2') handleSetThreeFans(fans.fan1, !fans.fan2, fans.fan3, 'MANUAL_FAN2');
+                  else handleSetThreeFans(fans.fan1, fans.fan2, !fans.fan3, 'MANUAL_FAN3');
+                }}
                 className={`px-3.5 py-2 rounded-xl text-[12px] font-semibold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   item.active
                     ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-xs'
@@ -692,7 +724,8 @@ export default function DataCollection() {
                     id="chem-select"
                     value={compound}
                     onChange={(e) => setCompound(e.target.value)}
-                    className="w-full bg-[#f2f3ff] text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 appearance-none focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
+                    style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none', backgroundImage: 'none' }}
+                    className="w-full bg-[#f2f3ff] text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
                   >
                     {compounds.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1455,8 +1488,12 @@ export default function DataCollection() {
 
       {/* Toast Alert */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 bg-[#131b2e] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 animate-fade-in">
-          <Check size={18} className="text-[#00CC66]" />
+        <div
+          className={`fixed bottom-6 right-6 px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 ${
+            toastIsError ? 'bg-rose-700 text-white' : 'bg-[#131b2e] text-white'
+          }`}
+        >
+          {toastIsError ? <AlertTriangle size={18} /> : <Check size={18} className="text-[#00CC66]" />}
           <span>{toastMsg}</span>
         </div>
       )}

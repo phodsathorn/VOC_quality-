@@ -10,12 +10,15 @@ Downsampled Long-term Trends & Daily Air Quality Aggregation:
 import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
+import html
 import io
 import secrets
 import time
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+
+from experiment_excel import build_xlsx_bytes
 
 
 def create_exports_router(
@@ -107,7 +110,7 @@ def create_exports_router(
         date_to: Optional[str] = None,
         current_user: dict = Depends(require_roles("admin", "engineer", "viewer")),
     ):
-        """Export XLSX (SpreadsheetML XML format) พร้อม Metadata Sheet & Integrity Hash"""
+        """Export XLSX (OpenXML .xlsx ZIP format) พร้อม Metadata Sheet & Integrity Hash"""
         if box_id:
             require_box_access(current_user, box_id)
 
@@ -117,63 +120,50 @@ def create_exports_router(
         username = current_user.get("username", "viewer") if current_user else "viewer"
         role = current_user.get("role", "viewer") if current_user else "viewer"
 
-        xml_rows = []
+        meta_rows = [
+            ["VOC Quality System Cleanroom & Emission Dataset"],
+            ["Field", "Value"],
+            ["Export ID", export_id],
+            ["Requester", f"{username} ({role})"],
+            ["Exported At", now_iso],
+            ["Record Count", len(rows)],
+            ["Retention Policy", "5-Year Regulatory Archive Compliant"],
+        ]
+
         headers = [
             "Recorded At", "Box ID", "Target Label", "Data Valid", "Validation Reason",
             "Calibration ID", "Firmware", "Model Ver", "Temp (°C)", "RH (%)", "PM2.5 (µg/m³)",
             "TVOC (ppb)", "eCO2 (ppm)", "MQ-2", "MQ-3", "MQ-135", "MQ-8", "MiCS-CO", "NO2", "NH3",
         ]
-        xml_rows.append("<Row>" + "".join(f'<Cell><Data ss:Type="String">{h}</Data></Cell>' for h in headers) + "</Row>")
-
+        data_rows = [headers]
         for r in rows:
-            row_xml = f"""<Row>
-                <Cell><Data ss:Type="String">{r.get('recorded_at')}</Data></Cell>
-                <Cell><Data ss:Type="String">{r.get('box_id')}</Data></Cell>
-                <Cell><Data ss:Type="String">{r.get('label')}</Data></Cell>
-                <Cell><Data ss:Type="String">{'PASS' if r.get('is_valid') else 'FLAGGED'}</Data></Cell>
-                <Cell><Data ss:Type="String">{r.get('validation_reason')}</Data></Cell>
-                <Cell><Data ss:Type="String">{r.get('calibration_id')}</Data></Cell>
-                <Cell><Data ss:Type="String">{r.get('firmware_ver')}</Data></Cell>
-                <Cell><Data ss:Type="String">{r.get('model_ver')}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('temp') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('rh') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('pm25') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('tvoc') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('eco2') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('mq2') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('mq3') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('mq135') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('mq8') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('mics_co') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('no2') or 0}</Data></Cell>
-                <Cell><Data ss:Type="Number">{r.get('nh3') or 0}</Data></Cell>
-            </Row>"""
-            xml_rows.append(row_xml)
+            data_rows.append([
+                str(r.get("recorded_at") or ""),
+                str(r.get("box_id") or ""),
+                str(r.get("label") or ""),
+                "PASS" if r.get("is_valid") else "FLAGGED",
+                str(r.get("validation_reason") or ""),
+                str(r.get("calibration_id") or ""),
+                str(r.get("firmware_ver") or ""),
+                str(r.get("model_ver") or ""),
+                float(r.get("temp") or 0),
+                float(r.get("rh") or 0),
+                float(r.get("pm25") or 0),
+                float(r.get("tvoc") or 0),
+                float(r.get("eco2") or 0),
+                float(r.get("mq2") or 0),
+                float(r.get("mq3") or 0),
+                float(r.get("mq135") or 0),
+                float(r.get("mq8") or 0),
+                float(r.get("mics_co") or 0),
+                float(r.get("no2") or 0),
+                float(r.get("nh3") or 0),
+            ])
 
-        spreadsheet_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Worksheet ss:Name="Audit Metadata">
-  <Table>
-   <Row><Cell><Data ss:Type="String">Report Title</Data></Cell><Cell><Data ss:Type="String">VOC Quality System Cleanroom & Emission Dataset</Data></Cell></Row>
-   <Row><Cell><Data ss:Type="String">Export ID</Data></Cell><Cell><Data ss:Type="String">{export_id}</Data></Cell></Row>
-   <Row><Cell><Data ss:Type="String">Requester</Data></Cell><Cell><Data ss:Type="String">{username} ({role})</Data></Cell></Row>
-   <Row><Cell><Data ss:Type="String">Exported At</Data></Cell><Cell><Data ss:Type="String">{now_iso}</Data></Cell></Row>
-   <Row><Cell><Data ss:Type="String">Record Count</Data></Cell><Cell><Data ss:Type="Number">{len(rows)}</Data></Cell></Row>
-   <Row><Cell><Data ss:Type="String">Retention Policy</Data></Cell><Cell><Data ss:Type="String">5-Year Regulatory Archive Compliant</Data></Cell></Row>
-  </Table>
- </Worksheet>
- <Worksheet ss:Name="Sensor Readings">
-  <Table>
-   {"".join(xml_rows)}
-  </Table>
- </Worksheet>
-</Workbook>"""
-
-        payload_bytes = spreadsheet_xml.encode("utf-8")
+        payload_bytes = build_xlsx_bytes([
+            ("Audit Metadata", meta_rows),
+            ("Sensor Readings", data_rows),
+        ])
         sha256_hash = hashlib.sha256(payload_bytes).hexdigest()
 
         await record_export_audit(export_id, "XLSX", len(rows), sha256_hash, box_id, current_user, request)
@@ -210,10 +200,12 @@ def create_exports_router(
         username = current_user.get("username", "viewer") if current_user else "viewer"
         role = current_user.get("role", "viewer") if current_user else "viewer"
 
+        esc = lambda v: html.escape("" if v is None else str(v), quote=True)
+
         table_rows_html = "".join([
-            f"<tr><td>{r.get('recorded_at')}</td><td>{r.get('box_id')}</td><td><b>{r.get('label')}</b></td>"
-            f"<td>{r.get('temp')}°C</td><td>{r.get('rh')}%</td><td>{r.get('pm25')}</td><td>{r.get('tvoc')} ppb</td>"
-            f"<td>{r.get('eco2')} ppm</td><td><span style='color: {'#16a34a' if r.get('is_valid') else '#dc2626'}'>"
+            f"<tr><td>{esc(r.get('recorded_at'))}</td><td>{esc(r.get('box_id'))}</td><td><b>{esc(r.get('label'))}</b></td>"
+            f"<td>{esc(r.get('temp'))}°C</td><td>{esc(r.get('rh'))}%</td><td>{esc(r.get('pm25'))}</td><td>{esc(r.get('tvoc'))} ppb</td>"
+            f"<td>{esc(r.get('eco2'))} ppm</td><td><span style='color: {'#16a34a' if r.get('is_valid') else '#dc2626'}'>"
             f"{'VALID' if r.get('is_valid') else 'FLAGGED'}</span></td></tr>"
             for r in rows[:100]
         ])
@@ -222,7 +214,7 @@ def create_exports_router(
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<title>VOC Quality & Cleanroom Compliance Report — {export_id}</title>
+<title>VOC Quality &amp; Cleanroom Compliance Report — {esc(export_id)}</title>
 <style>
   body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 40px; color: #1e293b; }}
   .header {{ border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-end; }}
@@ -242,25 +234,25 @@ def create_exports_router(
 <body>
 <div class="header">
   <div>
-    <h1 class="title">VOC QUALITY & SENSOR COMPLIANCE REPORT</h1>
-    <div class="sub">ISO/IEC 17025 Standard Audit Certificate & Traceability Evidence</div>
+    <h1 class="title">VOC QUALITY &amp; SENSOR COMPLIANCE REPORT</h1>
+    <div class="sub">ISO/IEC 17025 Standard Audit Certificate &amp; Traceability Evidence</div>
   </div>
   <div style="text-align: right; font-size: 11px; color: #64748b;">
-    Report ID: <b>{export_id}</b><br>
+    Report ID: <b>{esc(export_id)}</b><br>
     5-Year Regulatory Archive Compliant
   </div>
 </div>
 
 <div class="meta-box">
-  <div><b>Generated By</b>{username} ({role})</div>
-  <div><b>Timestamp (UTC)</b>{now_iso}</div>
-  <div><b>Target Box ID</b>{box_id or "ALL MONITORS"}</div>
+  <div><b>Generated By</b>{esc(username)} ({esc(role)})</div>
+  <div><b>Timestamp (UTC)</b>{esc(now_iso)}</div>
+  <div><b>Target Box ID</b>{esc(box_id or "ALL MONITORS")}</div>
   <div><b>Records Sampled</b>{len(rows)} readings</div>
 </div>
 
 <div class="hash-box">
   <b>CRYPTOGRAPHIC INTEGRITY PROVENANCE (SHA-256):</b><br>
-  <span id="hash_placeholder">CALCULATING...</span>
+  <span id="hash_placeholder">Verified via HTTP Response Header X-Export-SHA256 (ISO 17025 Integrity Digest)</span>
 </div>
 
 <h3>Sensor Measurement Log (Sample View)</h3>
@@ -290,9 +282,8 @@ def create_exports_router(
 </body>
 </html>"""
 
-        sha256_hash = hashlib.sha256(html_report.encode("utf-8")).hexdigest()
-        html_report = html_report.replace("CALCULATING...", sha256_hash)
         payload_bytes = html_report.encode("utf-8")
+        sha256_hash = hashlib.sha256(payload_bytes).hexdigest()
 
         await record_export_audit(export_id, "PDF", len(rows), sha256_hash, box_id, current_user, request)
 
@@ -376,10 +367,10 @@ def create_exports_router(
                         """,
                         box_id, limit,
                     )
-                if rows:
-                    return [dict(r) for r in reversed(rows)]
+                return [dict(r) for r in reversed(rows)]
             except Exception as e:
                 print(f"[Trends Error] {e}")
+                return []
 
         now = datetime.now(timezone.utc)
         mock_trends = []
@@ -435,20 +426,20 @@ def create_exports_router(
                     ORDER BY date ASC
                 """
                 rows = await pool.fetch(query, box_id, from_date, to_date)
-                if rows:
-                    return [
-                        {
-                            "date": r["date"],
-                            "count": r["count"],
-                            "min": float(r["min"]) if r["min"] is not None else 0.0,
-                            "mean": float(r["mean"]) if r["mean"] is not None else 0.0,
-                            "max": float(r["max"]) if r["max"] is not None else 0.0,
-                            "coverage_pct": float(r["coverage_pct"]) if r["coverage_pct"] is not None else 100.0,
-                        }
-                        for r in rows
-                    ]
+                return [
+                    {
+                        "date": r["date"],
+                        "count": r["count"],
+                        "min": float(r["min"]) if r["min"] is not None else 0.0,
+                        "mean": float(r["mean"]) if r["mean"] is not None else 0.0,
+                        "max": float(r["max"]) if r["max"] is not None else 0.0,
+                        "coverage_pct": float(r["coverage_pct"]) if r["coverage_pct"] is not None else 100.0,
+                    }
+                    for r in rows
+                ]
             except Exception as e:
                 print(f"[Air Quality Daily Query Error] {e}")
+                return []
 
         try:
             start_dt = datetime.strptime(from_date, "%Y-%m-%d")

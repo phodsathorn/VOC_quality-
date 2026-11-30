@@ -91,7 +91,7 @@ class ASGIClient:
             if not sent:
                 sent = True
                 return {"type": "http.request", "body": body_bytes, "more_body": False}
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.disconnect"}
 
         status_code = 500
         response_headers = {}

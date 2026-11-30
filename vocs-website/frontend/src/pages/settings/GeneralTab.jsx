@@ -13,10 +13,12 @@ export default function GeneralTab({
     <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-[#eaedff] flex flex-col gap-6">
       <div className="pb-4 border-b border-[#eaedff]">
         <h3 className="text-[18px] text-[#131b2e] font-semibold">
-          {t('generalConfigTitle', 'General System Configuration')}
+          {lang === 'TH' ? 'การตั้งค่าระบบทั่วไป' : t('generalConfigTitle', 'General System Configuration')}
         </h3>
         <p className="text-[13px] text-[#505f76] mt-0.5">
-          {t('generalConfigDesc', 'Regional settings, telemetry archive retention, and hardware alarm acoustics.')}
+          {lang === 'TH'
+            ? 'ตั้งค่าภูมิภาค ระยะเวลาเก็บข้อมูลโทรมาตร และเสียงแจ้งเตือนของระบบ'
+            : t('generalConfigDesc', 'Regional settings, telemetry archive retention, and hardware alarm acoustics.')}
         </p>
       </div>
 
@@ -24,7 +26,7 @@ export default function GeneralTab({
         {/* Language Selector (reactive to global LanguageContext) */}
         <div className="flex flex-col gap-1.5">
           <label className="text-[13px] text-[#505f76] font-medium">
-            {t('language', 'Language')}
+            {lang === 'TH' ? 'ภาษา (Language)' : t('language', 'Language')}
           </label>
           <select
             value={lang}
@@ -42,7 +44,7 @@ export default function GeneralTab({
         {/* Timezone */}
         <div className="flex flex-col gap-1.5">
           <label className="text-[13px] text-[#505f76] font-medium">
-            {t('timezone', 'Timezone')}
+            {lang === 'TH' ? 'เขตเวลา (Timezone)' : t('timezone', 'Timezone')}
           </label>
           <select
             value={generalConfig.timezone}
@@ -52,16 +54,16 @@ export default function GeneralTab({
             }}
             className="w-full h-10 px-3 rounded-2xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
           >
-            <option>Asia/Bangkok (UTC+07:00)</option>
-            <option>Asia/Singapore (UTC+08:00)</option>
-            <option>Europe/London (UTC+00:00)</option>
+            <option value="Asia/Bangkok (UTC+07:00)">{lang === 'TH' ? 'เอเชีย/กรุงเทพฯ (UTC+07:00)' : 'Asia/Bangkok (UTC+07:00)'}</option>
+            <option value="Asia/Singapore (UTC+08:00)">{lang === 'TH' ? 'เอเชีย/สิงคโปร์ (UTC+08:00)' : 'Asia/Singapore (UTC+08:00)'}</option>
+            <option value="Europe/London (UTC+00:00)">{lang === 'TH' ? 'ยุโรป/ลอนดอน (UTC+00:00)' : 'Europe/London (UTC+00:00)'}</option>
           </select>
         </div>
 
         {/* Data Retention */}
         <div className="flex flex-col gap-1.5">
           <label className="text-[13px] text-[#505f76] font-medium">
-            {t('dataRetention', 'Data retention')}
+            {lang === 'TH' ? 'ระยะเวลาจัดเก็บข้อมูล' : t('dataRetention', 'Data retention')}
           </label>
           <select
             value={generalConfig.retention}
@@ -71,18 +73,18 @@ export default function GeneralTab({
             }}
             className="w-full h-10 px-3 rounded-2xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
           >
-            <option>30 days</option>
-            <option>90 days</option>
-            <option>180 days</option>
-            <option>365 days (1 Year)</option>
-            <option>5 years (1,825 days)</option>
+            <option value="30 days">{lang === 'TH' ? '30 วัน' : '30 days'}</option>
+            <option value="90 days">{lang === 'TH' ? '90 วัน' : '90 days'}</option>
+            <option value="180 days">{lang === 'TH' ? '180 วัน' : '180 days'}</option>
+            <option value="365 days (1 Year)">{lang === 'TH' ? '365 วัน (1 ปี)' : '365 days (1 Year)'}</option>
+            <option value="5 years (1,825 days)">{lang === 'TH' ? '5 ปี (1,825 วัน)' : '5 years (1,825 days)'}</option>
           </select>
         </div>
 
         {/* Alarm Tone */}
         <div className="flex flex-col gap-1.5">
           <label className="text-[13px] text-[#505f76] font-medium">
-            {t('alarmTone', 'Alarm tone')}
+            {lang === 'TH' ? 'รูปแบบเสียงแจ้งเตือน' : t('alarmTone', 'Alarm tone')}
           </label>
           <select
             value={generalConfig.alarmTone}
@@ -92,9 +94,9 @@ export default function GeneralTab({
             }}
             className="w-full h-10 px-3 rounded-2xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
           >
-            <option>Industrial Siren Pulse</option>
-            <option>Beep Standard</option>
-            <option>Chime</option>
+            <option value="Industrial Siren Pulse">{lang === 'TH' ? 'ไซเรนอุตสาหกรรมเป็นจังหวะ' : 'Industrial Siren Pulse'}</option>
+            <option value="Beep Standard">{lang === 'TH' ? 'เสียงบี๊ปมาตรฐาน' : 'Beep Standard'}</option>
+            <option value="Chime">{lang === 'TH' ? 'เสียงระฆังแจ้งเตือน' : 'Chime'}</option>
           </select>
         </div>
 
@@ -102,7 +104,7 @@ export default function GeneralTab({
         <div className="flex flex-col gap-1.5 md:col-span-2">
           <div className="flex items-center justify-between">
             <label className="text-[13px] text-[#505f76] font-medium">
-              {t('volume', 'Volume')}
+              {lang === 'TH' ? 'ระดับเสียงแจ้งเตือน' : t('volume', 'Volume')}
             </label>
             <span className="text-[12px] font-semibold text-[#004ac6]">
               {generalConfig.volume}%

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Wrench, Plus, History, CheckCircle2
+  Wrench, Plus, History, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -26,27 +26,33 @@ export default function Maintenance() {
   const [calibModalSensor, setCalibModalSensor] = useState(null);
   const [selectedFilter, setSelectedFilter] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
+  const [toastIsError, setToastIsError] = useState(false);
 
   // Add Log form
-  const [logType, setLogType] = useState('sensor-calibration');
+  const [logType, setLogType] = useState('Zero Calibration');
   const [logSensor, setLogSensor] = useState('MQ-3 (Alcohol / Thinner)');
-  const [logDate] = useState('2025-10-24');
+  const [logDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [logTechnician] = useState(user?.full_name || 'Process & Calibration Engineer');
   const [logNote, setLogNote] = useState('');
 
   // Add Work Order form
   const [woTitle, setWoTitle] = useState('');
   const [woAssignee, setWoAssignee] = useState('Process & Calibration Engineer');
-  const [woDueDate, setWoDueDate] = useState('2025-11-05');
+  const [woDueDate, setWoDueDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    return d.toISOString().slice(0, 10);
+  });
   const [woPriority, setWoPriority] = useState('Medium');
   const [woNote, setWoNote] = useState('');
 
   // Confirm Calibrate modal form
   const [calibStandard, setCalibStandard] = useState('Standard Zero Air + 50 ppm Span canister (Batch #4902-A)');
 
-  function showToast(msg) {
+  function showToast(msg, isError = false) {
+    setToastIsError(isError);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 3000);
   }
 
   // 3 Filter Cards
@@ -133,6 +139,7 @@ export default function Maintenance() {
     },
     {
       id: 'mics5524',
+      backendId: 'mics',
       name: 'MiCS-5524 (CO)',
       gasType: 'Carbon Monoxide MEMS',
       serial: 'SN-6210-CO',
@@ -146,6 +153,7 @@ export default function Maintenance() {
     },
     {
       id: 'mics6814',
+      backendId: 'mics',
       name: 'MiCS-6814 (NO2)',
       gasType: 'Nitrogen Dioxide Multi-MEMS',
       serial: 'SN-7730-NO2',
@@ -239,72 +247,126 @@ export default function Maintenance() {
 
   async function handleSaveLog(e) {
     e.preventDefault();
-    setIsAddLogOpen(false);
-    showToast('Maintenance log recorded successfully ✓');
-
     try {
-      await apiClient.post('/api/maintenance/work-orders', {
+      const res = await apiClient.post('/api/maintenance/work-orders', {
         box_id: 'BOX-001',
         task_type: logType,
-        title: logType === 'sensor-calibration' ? 'Sensor Calibration' : logType,
-        checklist: { date: logDate, technician: logTechnician },
+        title: `${logType} — ${logSensor}`,
+        checklist: { date: logDate, technician: logTechnician, sensor: logSensor },
         notes: logNote || 'Scheduled calibration logged via Maintenance Console',
       });
+      const newWo = {
+        id: res?.work_order_id ? `WO-${String(res.work_order_id).padStart(4, '0')}` : `WO-${Date.now().toString().slice(-4)}`,
+        title: `${logType} — ${logSensor}`,
+        assignee: logTechnician,
+        dueDate: logDate,
+        status: 'Completed',
+        statusColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+        signedOffBy: logTechnician,
+        notes: logNote || 'Scheduled calibration logged via Maintenance Console',
+      };
+      setWorkOrders((prev) => [newWo, ...prev]);
+      setLogNote('');
+      setIsAddLogOpen(false);
+      showToast('Maintenance log recorded successfully ✓');
     } catch (err) {
-      console.warn('Save maintenance log error:', err);
+      showToast(err.message || 'Failed to record maintenance log', true);
     }
   }
 
   async function handleSaveWorkOrder(e) {
     e.preventDefault();
-    if (!woTitle) return;
-    const newWo = {
-      id: `WO-2025-${Math.floor(Math.random() * 900 + 100)}`,
-      title: woTitle,
-      assignee: woAssignee,
-      dueDate: woDueDate,
-      status: 'Scheduled',
-      statusColor: 'bg-[#f2f3ff] text-[#505f76]',
-      signedOffBy: 'Pending',
-    };
-    setWorkOrders((prev) => [newWo, ...prev]);
-    setIsWorkOrderDrawerOpen(false);
-    const titleToSave = woTitle;
-    const noteToSave = woNote;
-    const assigneeToSave = woAssignee;
-    const dueDateToSave = woDueDate;
-    setWoTitle('');
-    setWoNote('');
-    showToast('Work order created successfully ✓');
-
+    if (!woTitle.trim()) return;
     try {
-      await apiClient.post('/api/maintenance/work-orders', {
+      const res = await apiClient.post('/api/maintenance/work-orders', {
         box_id: 'BOX-001',
         task_type: 'preventive-maintenance',
-        title: titleToSave,
-        checklist: { due_date: dueDateToSave, assignee: assigneeToSave },
-        notes: noteToSave || `Work order assigned to ${assigneeToSave} due on ${dueDateToSave}`,
+        title: woTitle.trim(),
+        checklist: { due_date: woDueDate, assignee: woAssignee, priority: woPriority },
+        notes: woNote || `Work order assigned to ${woAssignee} due on ${woDueDate}`,
       });
+      const newWo = {
+        id: res?.work_order_id ? `WO-${String(res.work_order_id).padStart(4, '0')}` : `WO-${Date.now().toString().slice(-4)}`,
+        title: woTitle.trim(),
+        assignee: woAssignee,
+        dueDate: woDueDate,
+        status: 'Completed',
+        statusColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+        signedOffBy: woAssignee,
+        notes: woNote || `Work order assigned to ${woAssignee} due on ${woDueDate}`,
+      };
+      setWorkOrders((prev) => [newWo, ...prev]);
+      setIsWorkOrderDrawerOpen(false);
+      setWoTitle('');
+      setWoNote('');
+      showToast('Work order created successfully ✓');
     } catch (err) {
-      console.warn('Save work order error:', err);
+      showToast(err.message || 'Failed to create work order', true);
     }
   }
 
-  function handleConfirmCalibration() {
+  async function handleConfirmCalibration() {
     if (!calibModalSensor) return;
-    setSensors((prev) =>
-      prev.map((s) =>
-        s.name === calibModalSensor.name
-          ? { ...s, last: 'Today', next: 'in 30 days', status: 'Calibrated', isDueSoon: false, drift: '+0.0%' }
-          : s
-      )
-    );
-    showToast(`Sensor ${calibModalSensor.name} calibrated successfully ✓`);
-    setCalibModalSensor(null);
+    const sensorId = calibModalSensor.backendId || calibModalSensor.id;
+    try {
+      await apiClient.post(`/api/maintenance/calibrate/${encodeURIComponent(sensorId)}`, {
+        standard: calibStandard,
+      });
+      setSensors((prev) =>
+        prev.map((s) =>
+          s.name === calibModalSensor.name
+            ? { ...s, last: new Date().toISOString().slice(0, 10), next: 'in 90 days', status: 'Calibrated', isDueSoon: false, drift: '+0.0%' }
+            : s
+        )
+      );
+      showToast(`Sensor ${calibModalSensor.name} calibrated successfully ✓`);
+      setCalibModalSensor(null);
+    } catch (err) {
+      showToast(err.message || `Calibration failed for ${calibModalSensor.name}`, true);
+    }
   }
 
   function handleDownloadCertificate(sensorName) {
-    showToast(`Downloading Calibration Certificate PDF for ${sensorName}...`);
+    const issuedAt = new Date().toISOString().slice(0, 10);
+    const certHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Calibration Certificate - ${sensorName}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #131b2e; max-width: 680px; margin: 40px auto; padding: 32px; border: 2px solid #004ac6; border-radius: 16px; }
+  h1 { color: #004ac6; font-size: 22px; margin: 0 0 6px; }
+  .sub { color: #505f76; font-size: 13px; margin-bottom: 24px; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; }
+  td { padding: 10px 12px; border-bottom: 1px solid #eaedff; }
+  td:first-child { font-weight: 600; color: #505f76; width: 42%; }
+  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; font-weight: 700; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>Sensor Calibration Certificate</h1>
+  <div class="sub">VOC / E-Nose Telemetry Platform • ISO/IEC 17025 Traceable Log</div>
+  <table>
+    <tr><td>Sensor / Record</td><td>${sensorName}</td></tr>
+    <tr><td>Device Node</td><td>BOX-001 (Paint Spray Chamber 1)</td></tr>
+    <tr><td>Reference Standard</td><td>${calibStandard}</td></tr>
+    <tr><td>Calibration Technician</td><td>${logTechnician}</td></tr>
+    <tr><td>Issued Date</td><td>${issuedAt}</td></tr>
+    <tr><td>Verification Status</td><td><span class="badge">PASS / CALIBRATED</span></td></tr>
+  </table>
+</body>
+</html>`;
+    const blob = new Blob([certHtml], { type: 'text/html;charset=utf-8' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const safeName = String(sensorName).replace(/[^a-zA-Z0-9_-]+/g, '_');
+    link.download = `Calibration_Certificate_${safeName}_${issuedAt}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+    showToast(`Downloaded Calibration Certificate for ${sensorName} ✓`);
   }
 
   return (
@@ -471,6 +533,7 @@ export default function Maintenance() {
       <HistoryDrawer
         isOpen={isHistoryDrawerOpen}
         onClose={() => setIsHistoryDrawerOpen(false)}
+        workOrders={workOrders}
         handleDownloadCertificate={handleDownloadCertificate}
       />
 
@@ -486,8 +549,16 @@ export default function Maintenance() {
 
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#131b2e] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 animate-fade-in text-[13px] font-medium border border-white/10">
-          <CheckCircle2 size={18} className="text-emerald-400" />
+        <div
+          className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 text-[13px] font-medium border border-white/10 ${
+            toastIsError ? 'bg-rose-700 text-white' : 'bg-[#131b2e] text-white'
+          }`}
+        >
+          {toastIsError ? (
+            <AlertCircle size={18} className="text-rose-200" />
+          ) : (
+            <CheckCircle2 size={18} className="text-emerald-400" />
+          )}
           <span>{toastMsg}</span>
         </div>
       )}

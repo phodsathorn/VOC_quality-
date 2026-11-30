@@ -4,6 +4,34 @@ import {
   HardHat, Activity
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { calculatePm25Aqi } from '../utils/aqiHelper';
+
+function interpolatePiecewise(value, breakpoints) {
+  const v = Math.max(0, Number(value) || 0);
+  if (v === 0) return 0;
+  for (const [cLow, cHigh, iLow, iHigh] of breakpoints) {
+    if (v <= cHigh) {
+      return Math.round(((iHigh - iLow) / (cHigh - cLow)) * (v - cLow) + iLow);
+    }
+  }
+  return 300;
+}
+
+const TVOC_BREAKPOINTS = [
+  [0, 200, 0, 50],
+  [200, 500, 50, 100],
+  [500, 1000, 100, 150],
+  [1000, 3000, 150, 200],
+  [3000, 5000, 200, 300],
+];
+
+const NH3_BREAKPOINTS = [
+  [0, 5000, 0, 50],
+  [5000, 15000, 50, 100],
+  [15000, 25000, 100, 150],
+  [25000, 50000, 150, 200],
+  [50000, 100000, 200, 300],
+];
 
 export default function AirQualityGuide() {
   const { t, lang } = useLanguage();
@@ -96,22 +124,31 @@ export default function AirQualityGuide() {
     },
   ];
 
-  // Quick Calculator logic
+  // Quick Calculator logic using piecewise linear AQI interpolation
   const calcResult = (() => {
-    const val = Number(calcVal) || 0;
-    if (val <= 25) {
-      return { score: val, title: lang === 'TH' ? 'ดีมาก' : 'Very Good', color: '#00C0FF', desc: lang === 'TH' ? 'ปลอดภัย ทำงานได้ปกติ' : 'Safe, ideal for all operations', bg: 'bg-[#00C0FF]/10 text-[#0088cc]' };
+    const raw = Math.max(0, Number(calcVal) || 0);
+    let score = 0;
+    if (calcPollutant === 'PM2.5') {
+      score = calculatePm25Aqi(raw);
+    } else if (calcPollutant === 'TVOC') {
+      score = interpolatePiecewise(raw, TVOC_BREAKPOINTS);
+    } else {
+      score = interpolatePiecewise(raw, NH3_BREAKPOINTS);
     }
-    if (val <= 50) {
-      return { score: val, title: lang === 'TH' ? 'ดี' : 'Good', color: '#00CC66', desc: lang === 'TH' ? 'ทำงานได้ปกติ' : 'Normal work activities acceptable', bg: 'bg-[#00CC66]/10 text-[#00994d]' };
+
+    if (score <= 25) {
+      return { score, title: lang === 'TH' ? 'ดีมาก' : 'Very Good', color: '#00C0FF', desc: lang === 'TH' ? 'ปลอดภัย ทำงานได้ปกติ' : 'Safe, ideal for all operations', bg: 'bg-[#00C0FF]/10 text-[#0088cc]' };
     }
-    if (val <= 100) {
-      return { score: val, title: lang === 'TH' ? 'ปานกลาง' : 'Moderate', color: '#FFD100', desc: lang === 'TH' ? 'เฝ้าระวังผู้ที่ไวต่อสาร' : 'Monitor sensitive individuals', bg: 'bg-[#FFD100]/20 text-[#b38600]' };
+    if (score <= 50) {
+      return { score, title: lang === 'TH' ? 'ดี' : 'Good', color: '#00CC66', desc: lang === 'TH' ? 'ทำงานได้ปกติ' : 'Normal work activities acceptable', bg: 'bg-[#00CC66]/10 text-[#00994d]' };
     }
-    if (val <= 200) {
-      return { score: val, title: lang === 'TH' ? 'เริ่มมีผลกระทบ' : 'Unhealthy for Sensitive', color: '#FF7E00', desc: lang === 'TH' ? 'เพิ่มการระบายอากาศและสวมใส่ PPE' : 'Increase ventilation and wear PPE', bg: 'bg-[#FF7E00]/15 text-[#cc6600]' };
+    if (score <= 100) {
+      return { score, title: lang === 'TH' ? 'ปานกลาง' : 'Moderate', color: '#FFD100', desc: lang === 'TH' ? 'เฝ้าระวังผู้ที่ไวต่อสาร' : 'Monitor sensitive individuals', bg: 'bg-[#FFD100]/20 text-[#b38600]' };
     }
-    return { score: val, title: lang === 'TH' ? 'มีผลกระทบ' : 'Very Unhealthy', color: '#FF0000', desc: lang === 'TH' ? 'ใช้ขั้นตอนฉุกเฉินและอพยพ' : 'Execute emergency protocol & evacuate', bg: 'bg-[#FF0000]/15 text-[#cc0000]' };
+    if (score <= 200) {
+      return { score, title: lang === 'TH' ? 'เริ่มมีผลกระทบ' : 'Unhealthy for Sensitive', color: '#FF7E00', desc: lang === 'TH' ? 'เพิ่มการระบายอากาศและสวมใส่ PPE' : 'Increase ventilation and wear PPE', bg: 'bg-[#FF7E00]/15 text-[#cc6600]' };
+    }
+    return { score, title: lang === 'TH' ? 'มีผลกระทบ' : 'Very Unhealthy', color: '#FF0000', desc: lang === 'TH' ? 'ใช้ขั้นตอนฉุกเฉินและอพยพ' : 'Execute emergency protocol & evacuate', bg: 'bg-[#FF0000]/15 text-[#cc0000]' };
   })();
 
   return (

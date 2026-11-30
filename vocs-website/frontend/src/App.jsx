@@ -53,8 +53,16 @@ function AppContent() {
           <Route path="/aqi-info"           element={<Navigate to="/air-quality-guide" replace />} />
           <Route path="/airflow"            element={<AirflowDiagram />} />
           <Route path="/guide"              element={<Guide />} />
-          <Route path="/roles"              element={<Roles />} />
-          <Route path="/system-states"      element={<SystemStates />} />
+          <Route path="/roles" element={
+            <RoleProtectedRoute allowedRoles={['admin', 'engineer']}>
+              <Roles />
+            </RoleProtectedRoute>
+          } />
+          <Route path="/system-states" element={
+            <RoleProtectedRoute allowedRoles={['admin', 'engineer']}>
+              <SystemStates />
+            </RoleProtectedRoute>
+          } />
 
           {/* หน้าสำหรับ Operator, Engineer, Admin */}
           <Route path="/kiosk" element={

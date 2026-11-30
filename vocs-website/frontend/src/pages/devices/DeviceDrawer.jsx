@@ -88,14 +88,16 @@ export default function DeviceDrawer({
               </div>
               <div className="flex items-center justify-between py-2.5 px-3 rounded-2xl bg-[#f2f3ff]">
                 <span className="text-[13px] text-[#505f76]">{t('ipAddress', 'IP address')}</span>
-                <span className="text-[13px] font-semibold text-[#131b2e] font-mono">{selectedDevice.ip}</span>
+                <span className="text-[13px] font-semibold text-[#131b2e] font-mono">
+                  {lang === 'TH' ? (selectedDevice.ipTh || selectedDevice.ip) : selectedDevice.ip}
+                </span>
               </div>
               <div className="flex items-center justify-between py-2.5 px-3 rounded-2xl bg-[#f2f3ff]">
                 <span className="text-[13px] text-[#505f76]">{t('wifiRssi', 'WiFi RSSI')}</span>
                 <div className="flex items-center gap-1.5">
                   <Wifi size={15} className="text-[#004ac6]" />
                   <span className="text-[13px] font-semibold text-[#131b2e]">
-                    {selectedDevice.rssi}{' '}
+                    {lang === 'TH' ? (selectedDevice.rssiTh || selectedDevice.rssi) : selectedDevice.rssi}{' '}
                     <span className="text-[12px] font-normal text-[#505f76]">
                       ({lang === 'TH' ? selectedDevice.signalQualityTh : selectedDevice.signalQuality})
                     </span>
@@ -140,7 +142,9 @@ export default function DeviceDrawer({
           {activeTab === 'sensors' && (
             <div className="p-6 flex flex-col gap-2">
               <div className="text-[11px] uppercase tracking-wider font-semibold text-[#505f76] px-1 mb-1">
-                {t('attachedSensorArray', 'Attached Sensor Array (6)')}
+                {lang === 'TH'
+                  ? `ชุดเซ็นเซอร์ที่เชื่อมต่อ (${selectedDevice.sensors?.length || 0})`
+                  : `Attached Sensor Array (${selectedDevice.sensors?.length || 0})`}
               </div>
               {selectedDevice.sensors.map((sensor, idx) => (
                 <div

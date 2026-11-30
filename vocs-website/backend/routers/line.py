@@ -6,6 +6,7 @@ LINE Official Account (LINE OA) Webhook & Subscriber Management endpoints:
 - GET /api/line/subscribers (admin/engineer)
 - DELETE /api/line/subscribers/{sub_id} (admin)
 """
+import asyncio
 from datetime import datetime, timezone
 import json
 import os
@@ -14,6 +15,15 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from line_adapter import reply_line_message, verify_line_signature
+
+
+def _fetch_line_profile_name(line_user_id: str, token: str) -> str:
+    profile_url = f"https://api.line.me/v2/bot/profile/{line_user_id}"
+    headers = {"Authorization": f"Bearer {token}"}
+    req = urllib.request.Request(profile_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        profile = json.loads(resp.read())
+        return profile.get("displayName", "LINE User")
 
 
 def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: list) -> APIRouter:
@@ -58,19 +68,14 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
             try:
                 token = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
                 if token:
-                    profile_url = f"https://api.line.me/v2/bot/profile/{line_user_id}"
-                    headers = {"Authorization": f"Bearer {token}"}
-                    req = urllib.request.Request(profile_url, headers=headers)
-                    with urllib.request.urlopen(req, timeout=5) as resp:
-                        profile = json.loads(resp.read())
-                        display_name = profile.get("displayName", "LINE User")
+                    display_name = await asyncio.to_thread(_fetch_line_profile_name, line_user_id, token)
             except Exception:
                 pass
 
             if text.startswith("BIND "):
                 box_id = text[5:].strip()
                 if not box_id:
-                    reply_line_message(reply_token, "❌ กรุณาระบุหมายเลขกล่อง เช่น: BIND BOX-001")
+                    await asyncio.to_thread(reply_line_message, reply_token, "❌ กรุณาระบุหมายเลขกล่อง เช่น: BIND BOX-001")
                     continue
 
                 valid_box = False
@@ -81,7 +86,8 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
                     valid_box = box_id in ["BOX-001", "BOX-002"]
 
                 if not valid_box:
-                    reply_line_message(
+                    await asyncio.to_thread(
+                        reply_line_message,
                         reply_token,
                         f"❌ ไม่พบกล่อง {box_id} ในระบบ\n"
                         f"กรุณาตรวจสอบหมายเลขอีกครั้ง หรือพิมพ์ STATUS เพื่อดูกล่องที่ผูกไว้",
@@ -116,7 +122,8 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
                             "created_at": datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M"),
                         })
 
-                reply_line_message(
+                await asyncio.to_thread(
+                    reply_line_message,
                     reply_token,
                     f"✅ ผูกบัญชีสำเร็จ!\n"
                     f"📦 กล่อง: {box_id}\n"
@@ -137,7 +144,8 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
                     for sub in in_memory_line_subscribers:
                         if sub["line_user_id"] == line_user_id and sub["box_id"] == box_id:
                             sub["is_active"] = False
-                reply_line_message(
+                await asyncio.to_thread(
+                    reply_line_message,
                     reply_token,
                     f"✅ ยกเลิกการแจ้งเตือนจากกล่อง {box_id} เรียบร้อยแล้ว\n"
                     f"พิมพ์ STATUS เพื่อดูกล่องที่ยังผูกอยู่",
@@ -157,7 +165,8 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
                     ]
 
                 if subs:
-                    reply_line_message(
+                    await asyncio.to_thread(
+                        reply_line_message,
                         reply_token,
                         "📊 สถานะการแจ้งเตือนของคุณ:\n"
                         + "\n".join(f"  ✅ {b}" for b in subs)
@@ -165,14 +174,16 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
                         + "พิมพ์ UNBIND <BOX_ID> เพื่อยกเลิก",
                     )
                 else:
-                    reply_line_message(
+                    await asyncio.to_thread(
+                        reply_line_message,
                         reply_token,
                         "📭 คุณยังไม่ได้ผูกกล่องใดๆ\n"
                         "💡 พิมพ์ BIND BOX-001 เพื่อเริ่มรับแจ้งเตือน",
                     )
 
             else:
-                reply_line_message(
+                await asyncio.to_thread(
+                    reply_line_message,
                     reply_token,
                     "🤖 VOC Safety Bot — คำสั่งที่ใช้ได้:\n"
                     "─────────────────────\n"

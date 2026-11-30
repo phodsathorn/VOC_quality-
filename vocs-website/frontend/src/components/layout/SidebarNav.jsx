@@ -16,6 +16,20 @@ export default function SidebarNav({
   const { t, isThai } = useLanguage();
   const [showUserMenu, setShowUserMenu] = useState(false);
 
+  const displayName = (() => {
+    if (isThai && user?.full_name === 'System Administrator') return 'ผู้ดูแลระบบ';
+    return user?.full_name || user?.username || (isThai ? 'ผู้ใช้งาน' : 'User');
+  })();
+
+  const roleLabel = (() => {
+    const r = (user?.role || '').toLowerCase();
+    if (r === 'admin') return isThai ? 'ผู้ดูแลระบบ (Admin)' : 'Admin';
+    if (r === 'engineer') return isThai ? 'วิศวกร (Engineer)' : 'Engineer';
+    if (r === 'operator') return isThai ? 'ผู้ปฏิบัติงาน (Operator)' : 'Operator';
+    if (r === 'viewer') return isThai ? 'ผู้ดูข้อมูล (Viewer)' : 'Viewer';
+    return user?.role || (isThai ? 'ผู้ใช้งาน' : 'User');
+  })();
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Brand Header */}
@@ -105,18 +119,10 @@ export default function SidebarNav({
           </div>
           <div className="flex flex-col min-w-0">
             <span className="text-[13px] font-medium text-[#131b2e] truncate leading-tight">
-              {isThai
-                ? user?.full_name === 'System Administrator'
-                  ? 'ผู้ดูแลระบบ'
-                  : user?.full_name || 'ผู้ดูแลระบบ'
-                : user?.full_name || 'System Administrator'}
+              {displayName}
             </span>
             <span className="text-[11px] text-[#505f76] truncate leading-none mt-0.5">
-              {isThai
-                ? user?.role === 'H&S Officer' || user?.role === 'admin'
-                  ? 'เจ้าหน้าที่ความปลอดภัย (จป.)'
-                  : user?.role || 'เจ้าหน้าที่ความปลอดภัย (จป.)'
-                : user?.role || 'H&S Officer'}
+              {roleLabel}
             </span>
           </div>
         </div>
@@ -125,7 +131,7 @@ export default function SidebarNav({
           type="button"
           onClick={() => setShowUserMenu((prev) => !prev)}
           className="text-[#505f76] hover:text-[#131b2e] p-1.5 rounded-lg hover:bg-[#eaedff]/50 transition-colors"
-          title="User settings"
+          title={isThai ? 'การตั้งค่าผู้ใช้' : 'User settings'}
         >
           <MoreVertical size={18} />
         </button>
@@ -134,15 +140,11 @@ export default function SidebarNav({
         {showUserMenu && (
           <div className="absolute bottom-14 left-2 right-2 bg-white rounded-2xl shadow-xl border border-[#e2e8f0] p-2 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150">
             <div className="px-3 py-2 border-b border-[#f1f5f9] mb-1">
-              <p className="text-[12px] font-semibold text-[#131b2e]">
-                {isThai
-                  ? user?.full_name === 'System Administrator'
-                    ? 'ผู้ดูแลระบบ'
-                    : user?.full_name || 'E. Mitchell'
-                  : user?.full_name || 'E. Mitchell'}
+              <p className="text-[12px] font-semibold text-[#131b2e] truncate">
+                {displayName}
               </p>
-              <p className="text-[10px] text-[#64748b]">
-                {isThai ? 'โรงงานหลัก' : 'Main Plant'} • {isThai ? 'เจ้าหน้าที่ความปลอดภัย (จป.)' : 'H&S Officer'}
+              <p className="text-[10px] text-[#64748b] truncate">
+                {user?.username ? `@${user.username} • ` : ''}{roleLabel}
               </p>
             </div>
             <button

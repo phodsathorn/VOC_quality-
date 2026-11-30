@@ -8,7 +8,7 @@ Statutory Emissions Compliance & Stack Reporting endpoints:
 - GET /api/reports/yearly-emissions
 """
 from typing import Optional
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 
@@ -45,10 +45,10 @@ def create_emissions_router(
                     ORDER BY stack_id ASC
                     """
                 )
-                if rows:
-                    return [dict(r) for r in rows]
-            except Exception:
-                pass
+                return [dict(r) for r in rows]
+            except Exception as e:
+                print(f"[List Exhaust Stacks DB Error] {e}")
+                return []
 
         return [
             {
@@ -86,10 +86,10 @@ def create_emissions_router(
                     "to_char(valid_until, 'YYYY-MM-DD') AS valid_until, authority "
                     "FROM emission_permits ORDER BY permit_no ASC"
                 )
-                if rows:
-                    return [dict(r) for r in rows]
-            except Exception:
-                pass
+                return [dict(r) for r in rows]
+            except Exception as e:
+                print(f"[List Emission Permits DB Error] {e}")
+                return []
 
         if is_production:
             return []
@@ -141,6 +141,7 @@ def create_emissions_router(
                 )
             except Exception as e:
                 print(f"[Stack Measurement DB Error] {e}")
+                raise HTTPException(status_code=500, detail=f"Failed to record stack measurement: {e}")
 
         await record_audit_event(
             action="RECORD_STACK_MEASUREMENT",
@@ -177,16 +178,21 @@ def create_emissions_router(
                 if permit_row:
                     permit_data = dict(permit_row)
                 meas_row = await pool.fetchrow(
-                    "SELECT * FROM stack_measurements WHERE stack_id = $1 AND pollutant = $2 ORDER BY id DESC LIMIT 1",
+                    """
+                    SELECT * FROM stack_measurements
+                    WHERE stack_id = $1 AND pollutant = $2 AND EXTRACT(YEAR FROM sampled_at) = $3
+                    ORDER BY id DESC LIMIT 1
+                    """,
                     stack_id,
                     pollutant,
+                    year,
                 )
                 if meas_row:
                     measurement = dict(meas_row)
             except Exception as e:
                 print(f"[Yearly Report Fetch Error] {e}")
-
-        if not stack_data:
+                raise HTTPException(status_code=500, detail=f"Failed to fetch yearly emissions report: {e}")
+        else:
             stack_data = {
                 "stack_id": stack_id or "STACK-01",
                 "name": f"Exhaust Stack ({stack_id or 'STACK-01'})",
@@ -197,16 +203,14 @@ def create_emissions_router(
                 "cems_calibrated_at": "01/10/2026",
                 "active": True,
             }
-        if not permit_data:
             permit_data = {
                 "permit_no": "PERMIT-IEAT-2026-VOC",
                 "pollutant": pollutant,
                 "max_annual_kg": 5000.0,
                 "concentration_limit_mg_m3": 150.0,
-                "valid_until": "2026-12-31",
+                "valid_until": f"{year}-12-31",
                 "authority": "Industrial Estate Authority of Thailand (IEAT)",
             }
-        if not measurement:
             measurement = {
                 "id": 1,
                 "stack_id": stack_id or "STACK-01",
@@ -216,23 +220,30 @@ def create_emissions_router(
                 "operating_hours_annual": 2400.0,
                 "lab_cert_id": "LAB-ISO17025-2026-0982",
                 "is_accredited_lab": True,
-                "sampled_at": "2026-10-15T09:00:00+07:00",
+                "sampled_at": f"{year}-10-15T09:00:00+07:00",
             }
 
-        has_verified_evidence = stack_data.get("is_verified_cems", False) or measurement.get("is_accredited_lab", False)
-        conc = float(measurement["concentration_mg_m3"])
-        flow = float(measurement["verified_flow_m3_h"])
-        hours = float(measurement["operating_hours_annual"])
+        has_verified_evidence = bool(
+            measurement
+            and (
+                (stack_data and stack_data.get("is_verified_cems", False))
+                or measurement.get("is_accredited_lab", False)
+            )
+        )
+        conc = float(measurement["concentration_mg_m3"]) if measurement else 0.0
+        flow = float(measurement["verified_flow_m3_h"]) if measurement else 0.0
+        hours = float(measurement["operating_hours_annual"]) if measurement else 0.0
 
         annual_mass_kg = round((conc * flow * hours) / 1_000_000.0, 2)
-        max_allowed_kg = float(permit_data["max_annual_kg"])
-        limit_conc = float(permit_data["concentration_limit_mg_m3"])
+        max_allowed_kg = float(permit_data["max_annual_kg"]) if permit_data and permit_data.get("max_annual_kg") is not None else 0.0
+        limit_conc = float(permit_data["concentration_limit_mg_m3"]) if permit_data and permit_data.get("concentration_limit_mg_m3") is not None else 0.0
+        quota_utilization_pct = round((annual_mass_kg / max_allowed_kg) * 100, 1) if max_allowed_kg > 0 else 0.0
 
-        if not has_verified_evidence:
+        if not measurement or not has_verified_evidence:
             compliance_status = "INSUFFICIENT EVIDENCE"
             status_color = "#d97706"
             reason = "ปล่องไอเสียขาดการรับรอง CEMS หรือขาดใบรายงานผลจากห้องปฏิบัติการ ISO/IEC 17025 ที่ขึ้นทะเบียนตามกฎหมายกรมโรงงานอุตสาหกรรม (ค่าเซนเซอร์ E-Nose ภายในอาคารไม่สามารถใช้เป็นหลักฐานทางกฎหมายแทนการวัดปล่องได้)"
-        elif annual_mass_kg > max_allowed_kg or conc > limit_conc:
+        elif (max_allowed_kg > 0 and annual_mass_kg > max_allowed_kg) or (limit_conc > 0 and conc > limit_conc):
             compliance_status = "EXCEEDANCE"
             status_color = "#dc2626"
             reason = f"การปล่อยมลพิษเกินเกณฑ์มาตรฐานที่ได้รับอนุญาต ({annual_mass_kg} kg/ปี เกินขีดจำกัด {max_allowed_kg} kg/ปี หรือความเข้มข้น {conc} mg/m³ เกิน {limit_conc} mg/m³)"
@@ -253,7 +264,7 @@ def create_emissions_router(
                 "operating_hours": hours,
                 "calculated_annual_mass_kg": annual_mass_kg,
                 "statutory_limit_kg": max_allowed_kg,
-                "quota_utilization_pct": round((annual_mass_kg / max_allowed_kg) * 100, 1),
+                "quota_utilization_pct": quota_utilization_pct,
             },
             "compliance_status": compliance_status,
             "status_color": status_color,

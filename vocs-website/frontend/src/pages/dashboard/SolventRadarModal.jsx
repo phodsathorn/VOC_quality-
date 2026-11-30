@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { X } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -7,8 +7,45 @@ export default function SolventRadarModal({
   onClose,
   solventMatch = 94,
   detectedLabel = 'ALCOHOL',
+  sensors = null,
+  isOnline = true,
 }) {
   const { t, isThai } = useLanguage();
+
+  const radarData = useMemo(() => {
+    const s = sensors || {};
+    const hasLive = [s.mq3, s.mq2, s.mq135, s.mq8, s.tvoc, s.mics_co, s.no2, s.nh3].some(
+      (v) => v != null && Number.isFinite(Number(v))
+    );
+    if (!hasLive) {
+      return { hasLive: false, points: [] };
+    }
+    const norm = (val, min, range) => {
+      if (val == null || !Number.isFinite(Number(val))) return 0.15;
+      return Math.min(0.95, Math.max(0.15, (Number(val) - min) / range));
+    };
+    const vals = [
+      norm(s.mq3, 300, 3700),
+      norm(s.mq2, 300, 3700),
+      norm(s.mq135, 300, 3700),
+      norm(s.mq8, 300, 3700),
+      norm(s.tvoc, 0, 500),
+      norm(s.mics_co, 150, 2400),
+      norm(s.no2, 150, 2400),
+      norm(s.nh3, 150, 2400),
+    ];
+    const cx = 120;
+    const cy = 120;
+    const maxR = 90;
+    const points = vals.map((v, i) => {
+      const angle = -Math.PI / 2 + (i * Math.PI) / 4;
+      return {
+        x: Number((cx + maxR * v * Math.cos(angle)).toFixed(1)),
+        y: Number((cy + maxR * v * Math.sin(angle)).toFixed(1)),
+      };
+    });
+    return { hasLive: true, points };
+  }, [sensors]);
 
   if (!isOpen) return null;
 
@@ -107,22 +144,29 @@ export default function SolventRadarModal({
               <line x1="120" y1="120" x2="30" y2="120" stroke="#E5E7EB" strokeWidth="1" />
               <line x1="120" y1="120" x2="56.4" y2="56.4" stroke="#E5E7EB" strokeWidth="1" />
 
-              {/* 8-Channel Solvent Fingerprint polygon */}
-              <polygon
-                fill="url(#modalRadarGlow)"
-                points="120,40 166,74 195,120 155,155 120,180 88,152 50,120 81,81"
-                stroke="#2563EB"
-                strokeWidth="2"
-              />
-              {/* Data vertices */}
-              <circle cx="120" cy="40" fill="#2563EB" r="3" />
-              <circle cx="166" cy="74" fill="#2563EB" r="3" />
-              <circle cx="195" cy="120" fill="#2563EB" r="3" />
-              <circle cx="155" cy="155" fill="#2563EB" r="3" />
-              <circle cx="120" cy="180" fill="#2563EB" r="3" />
-              <circle cx="88" cy="152" fill="#2563EB" r="3" />
-              <circle cx="50" cy="120" fill="#2563EB" r="3" />
-              <circle cx="81" cy="81" fill="#2563EB" r="3" />
+              {/* 8-Channel Solvent Fingerprint polygon (computed from live sensors) */}
+              {radarData.hasLive ? (
+                <>
+                  <polygon
+                    fill="url(#modalRadarGlow)"
+                    points={radarData.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                    stroke="#2563EB"
+                    strokeWidth="2"
+                  />
+                  {radarData.points.map((p, idx) => (
+                    <circle key={idx} cx={p.x} cy={p.y} fill="#2563EB" r="3" />
+                  ))}
+                </>
+              ) : (
+                <text
+                  x="120"
+                  y="124"
+                  textAnchor="middle"
+                  className="fill-[#64748b] text-[11px] font-medium"
+                >
+                  {isThai ? 'ไม่มีข้อมูลสด (ออฟไลน์)' : 'No live data (Offline)'}
+                </text>
+              )}
               {/* Real Hardware Sensor Channel Labels matching Stitch */}
               <text className="fill-[#505f76] text-[10px] font-semibold" textAnchor="middle" x="120" y="20">MQ-3 (Alcohol)</text>
               <text className="fill-[#505f76] text-[10px] font-semibold" textAnchor="start" x="195" y="50">MQ-2 (Combustibles)</text>
@@ -136,8 +180,12 @@ export default function SolventRadarModal({
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-[12px] text-[#505f76]">
-          <span>{isThai ? 'สารมาตรฐาน: การจำแนกตามชุดข้อมูลโมเดล (Alcohol / Ambient)' : 'Standard: Model Dataset Classification (Alcohol / Ambient)'}</span>
+        <div className="mt-4 flex items-center justify-between text-[12px] text-[#505f76] gap-2">
+          <span>
+            {!isOnline
+              ? (isThai ? 'สถานะออฟไลน์ — แสดงข้อมูลล่าสุดที่มี' : 'Offline — showing last known readings')
+              : (isThai ? 'สารมาตรฐาน: การจำแนกตามชุดข้อมูลโมเดล (Alcohol / Ambient)' : 'Standard: Model Dataset Classification (Alcohol / Ambient)')}
+          </span>
           <button
             type="button"
             onClick={onClose}

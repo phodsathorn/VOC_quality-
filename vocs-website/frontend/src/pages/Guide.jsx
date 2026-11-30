@@ -426,7 +426,6 @@ export default function Guide() {
 
             <div className="mt-4 pt-4 border-t border-[#eaedff]">
               <p className="text-[12px] text-[#505f76] leading-relaxed">
-                <strong className="font-semibold text-[#131b2e]">{isThai ? 'ตู้มาตรฐาน NEMA 4X / IP65 พร้อมพอร์ตดึงตัวอย่างอากาศแบบมีตัวกรอง' : 'NEMA 4X / IP65 enclosure with filtered sample intake port.'} </strong>
                 {t('enclosureDesc')}
               </p>
             </div>

@@ -21,7 +21,6 @@ export default function Layout({ children }) {
   const { user, logout } = useAuth();
   const { lang } = useLanguage();
   const [soundActive, setSoundActive] = useState(() => isSoundEnabled());
-  const [activeAlertsCount, setActiveAlertsCount] = useState(0);
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
   const [criticalBannerAlert, setCriticalBannerAlert] = useState(null);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
@@ -57,11 +56,18 @@ export default function Layout({ children }) {
     const handleAlertsUpdated = () => {
       checkAlertsRef.current?.();
     };
+    const handleDeviceStatus = (e) => {
+      if (typeof e.detail?.isOnline === 'boolean') {
+        setIsDeviceOnline(e.detail.isOnline);
+      }
+    };
     window.addEventListener('voc_sound_toggle', handleSoundToggle);
     window.addEventListener('voc_alerts_updated', handleAlertsUpdated);
+    window.addEventListener('voc:device-status', handleDeviceStatus);
     return () => {
       window.removeEventListener('voc_sound_toggle', handleSoundToggle);
       window.removeEventListener('voc_alerts_updated', handleAlertsUpdated);
+      window.removeEventListener('voc:device-status', handleDeviceStatus);
     };
   }, []);
 
@@ -72,19 +78,26 @@ export default function Layout({ children }) {
     let timerId;
     async function checkAlerts() {
       try {
-        const [alertsData, devs] = await Promise.all([
+        const [alertsData, latestData, devs] = await Promise.all([
           apiClient.get('/api/alerts?limit=15').catch(() => null),
+          apiClient.get('/api/dashboard/latest?box_id=BOX-001').catch(() => null),
           apiClient.get('/api/devices').catch(() => null),
         ]);
 
-        if (Array.isArray(devs)) {
-          const hasOnline = devs.some((d) => (d.status || '').toUpperCase() === 'ONLINE');
+        if (latestData && typeof latestData === 'object') {
+          const online = latestData.is_online ?? ((latestData.status || '').toUpperCase() === 'ONLINE');
+          const stale = latestData.is_stale ?? !online;
+          setIsDeviceOnline(Boolean(online && !stale));
+        } else if (Array.isArray(devs)) {
+          const hasOnline = devs.some((d) => {
+            const online = d.is_online ?? ((d.status || '').toUpperCase() === 'ONLINE');
+            return Boolean(online && !d.is_stale);
+          });
           setIsDeviceOnline(hasOnline);
         }
 
         if (Array.isArray(alertsData)) {
           const activeList = alertsData.filter((a) => a.status === 'Active');
-          setActiveAlertsCount(activeList.length);
 
           const maxActiveId = activeList.reduce((mx, a) => Math.max(mx, Number(a.id) || 0), 0);
           try {

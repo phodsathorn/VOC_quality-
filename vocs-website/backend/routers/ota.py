@@ -11,11 +11,14 @@ import base64
 import hashlib
 import hmac
 from pathlib import Path
+import re
 import time
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+
+_OTA_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class RollbackRequest(BaseModel):
@@ -64,13 +67,28 @@ def create_ota_router(
 ) -> APIRouter:
     router = APIRouter(tags=["OTA & Model Governance"])
 
+    def _resolve_firmware_path(version: str, *, strip_v: bool = False) -> tuple[str, Path]:
+        ver_clean = (version or "").strip()
+        if strip_v and ver_clean.lower().startswith("v") and len(ver_clean) > 1:
+            ver_clean = ver_clean[1:].strip()
+        if not ver_clean or not _OTA_VERSION_RE.match(ver_clean) or ".." in ver_clean or ver_clean.startswith("."):
+            raise HTTPException(status_code=400, detail="Invalid firmware version format")
+        base_dir = ota_dir.resolve()
+        candidate = (base_dir / f"firmware_{ver_clean}.bin").resolve()
+        if candidate.parent != base_dir:
+            raise HTTPException(status_code=400, detail="Invalid firmware path")
+        return ver_clean, candidate
+
     async def _verify_ota_client_auth(
         request: Request,
         authorization: Optional[str] = Header(None, alias="Authorization"),
         x_device_token: Optional[str] = Header(None, alias="X-Device-Token"),
+        x_box_id: Optional[str] = Header(None, alias="X-Box-Id"),
+        box_id: Optional[str] = Query(None),
         token: Optional[str] = Query(None),
     ):
         pool = await get_pool()
+        target_box_id = (x_box_id or box_id or "BOX-001").strip() or "BOX-001"
         dev_token = x_device_token or token
         if not dev_token and authorization:
             auth_clean = authorization.strip()
@@ -89,8 +107,8 @@ def create_ota_router(
                 dev_token = auth_clean
 
         if dev_token:
-            if await verify_device_auth("BOX-001", dev_token, pool):
-                return {"type": "device", "token": dev_token}
+            if await verify_device_auth(target_box_id, dev_token, pool):
+                return {"type": "device", "box_id": target_box_id, "token": dev_token}
 
         user = await get_current_user_optional(request, authorization)
         if user and user.get("role") in ("admin", "engineer"):
@@ -109,20 +127,14 @@ def create_ota_router(
         _auth: bool = Depends(verify_admin_key),
     ):
         """รับไฟล์ .bin, คำนวณ SHA256 Checksum, เซ็น Digital Signature และตั้งเป็น latest.bin"""
-        if not file.filename.endswith(".bin"):
+        if not file.filename or not file.filename.endswith(".bin"):
             raise HTTPException(status_code=400, detail="Only .bin firmware files are supported")
 
         content = await file.read()
         if len(content) == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
-        ver_clean = version.strip()
-        if not ver_clean:
-            raise HTTPException(status_code=400, detail="Firmware version cannot be empty")
-        if ver_clean.lower().startswith("v") and len(ver_clean) > 1:
-            ver_clean = ver_clean[1:].strip()
-
-        versioned_file = ota_dir / f"firmware_{ver_clean}.bin"
+        ver_clean, versioned_file = _resolve_firmware_path(version, strip_v=True)
         with open(versioned_file, "wb") as f:
             f.write(content)
         with open(ota_bin_path, "wb") as f:
@@ -185,8 +197,7 @@ def create_ota_router(
         _auth: bool = Depends(verify_admin_key),
     ):
         """ถอยกลับ (Rollback) สู่เวอร์ชันก่อนหน้าทันทีใน 1-click"""
-        target_ver = body.version.strip()
-        target_file = ota_dir / f"firmware_{target_ver}.bin"
+        target_ver, target_file = _resolve_firmware_path(body.version, strip_v=False)
         if not target_file.exists():
             raise HTTPException(status_code=404, detail=f"ไม่พบไฟล์ไบนารีของเวอร์ชัน {target_ver} บนเซิร์ฟเวอร์")
 
@@ -258,7 +269,10 @@ def create_ota_router(
         dev_token = x_device_token
         if not dev_token and authorization and authorization.startswith("Bearer "):
             dev_token = authorization[7:].strip()
-        if is_production and dev_token:
+        if is_production:
+            if not dev_token or not await verify_device_auth(payload.box_id, dev_token, pool):
+                raise HTTPException(status_code=401, detail="Unauthorized: Invalid or missing device token for OTA report")
+        elif dev_token:
             if not await verify_device_auth(payload.box_id, dev_token, pool):
                 raise HTTPException(status_code=401, detail="Unauthorized: Invalid device token for OTA report")
 
@@ -331,8 +345,7 @@ def create_ota_router(
         _client_auth: dict = Depends(_verify_ota_client_auth),
     ):
         """ตรวจสอบ SHA256 Checksum และ HMAC Signature ก่อนดำเนินการ Flash"""
-        target_ver = body.version.strip()
-        target_file = ota_dir / f"firmware_{target_ver}.bin"
+        target_ver, target_file = _resolve_firmware_path(body.version, strip_v=False)
         if not target_file.exists():
             raise HTTPException(status_code=404, detail=f"Firmware version {target_ver} not found")
 
@@ -432,6 +445,12 @@ def create_ota_router(
             ota_bin_path.unlink(missing_ok=True)
         if ota_meta_path.exists():
             ota_meta_path.unlink(missing_ok=True)
+        pool = await get_pool()
+        if pool:
+            try:
+                await pool.execute("UPDATE ota_firmwares SET status = 'DELETED' WHERE status = 'ACTIVE'")
+            except Exception as e:
+                print(f"[OTA Clear DB Error] {e}")
         return {"status": "ok", "message": "OTA firmware cleared"}
 
     return router

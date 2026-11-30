@@ -55,7 +55,25 @@ export async function apiFetch(endpoint, options = {}) {
     const data = isJson ? await res.json() : await res.text();
 
     if (!res.ok) {
-      const errorMsg = (isJson && data?.detail) ? data.detail : res.statusText || 'API Error';
+      if (
+        res.status === 401 &&
+        !endpoint.includes('/api/auth/login') &&
+        headers['Authorization'] &&
+        typeof window !== 'undefined'
+      ) {
+        window.dispatchEvent(new CustomEvent('voc:auth-expired'));
+      }
+      const rawDetail = isJson ? data?.detail : null;
+      let errorMsg = res.statusText || 'API Error';
+      if (Array.isArray(rawDetail)) {
+        errorMsg = rawDetail
+          .map((e) => (typeof e === 'string' ? e : e?.msg || JSON.stringify(e)))
+          .join('; ');
+      } else if (typeof rawDetail === 'string' && rawDetail) {
+        errorMsg = rawDetail;
+      } else if (rawDetail && typeof rawDetail === 'object') {
+        errorMsg = rawDetail.msg || rawDetail.message || JSON.stringify(rawDetail);
+      }
       const error = new Error(errorMsg);
       error.status = res.status;
       error.data = data;
@@ -70,29 +88,29 @@ export async function apiFetch(endpoint, options = {}) {
 }
 
 export const apiClient = {
-  get: (endpoint, options = {}) => apiFetch(endpoint, { method: 'GET', ...options }),
+  get: (endpoint, options = {}) => apiFetch(endpoint, { ...options, method: 'GET' }),
   post: (endpoint, body, options = {}) =>
     apiFetch(endpoint, {
+      ...options,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       body: typeof body === 'string' ? body : JSON.stringify(body),
-      ...options,
     }),
   put: (endpoint, body, options = {}) =>
     apiFetch(endpoint, {
+      ...options,
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       body: typeof body === 'string' ? body : JSON.stringify(body),
-      ...options,
     }),
   patch: (endpoint, body, options = {}) =>
     apiFetch(endpoint, {
+      ...options,
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       body: typeof body === 'string' ? body : JSON.stringify(body),
-      ...options,
     }),
-  delete: (endpoint, options = {}) => apiFetch(endpoint, { method: 'DELETE', ...options }),
+  delete: (endpoint, options = {}) => apiFetch(endpoint, { ...options, method: 'DELETE' }),
 };
 
 export default apiClient;

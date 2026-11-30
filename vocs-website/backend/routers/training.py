@@ -8,9 +8,20 @@ E-Nose Training Sessions Data Collection CRUD endpoints:
 - PATCH /api/training/sessions/{session_id}
 - DELETE /api/training/sessions/{session_id}
 """
+import sys
 from typing import Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+
+def _resolve_require_roles(explicit_fn):
+    if explicit_fn is not None:
+        return explicit_fn
+    for mod_name in ("main", "__main__"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "require_roles"):
+            return getattr(mod, "require_roles")
+    raise RuntimeError("require_roles dependency not available")
 
 
 class SessionCreate(BaseModel):
@@ -32,12 +43,18 @@ class SessionUpdate(BaseModel):
     chamber_volume_l: Optional[float] = None
 
 
-def create_training_router(*, get_pool) -> APIRouter:
+def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
     router = APIRouter(tags=["Training Sessions"])
+    _require_roles = _resolve_require_roles(require_roles)
 
     @router.post("/api/training/sessions")
-    async def create_session(body: SessionCreate):
+    async def create_session(
+        body: SessionCreate,
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator")),
+    ):
         pool = await get_pool()
+        if not pool:
+            raise HTTPException(status_code=503, detail="Database unavailable")
         row = await pool.fetchrow(
             """
             INSERT INTO training_sessions
@@ -64,8 +81,13 @@ def create_training_router(*, get_pool) -> APIRouter:
         }
 
     @router.patch("/api/training/sessions/{session_id}/end")
-    async def end_session(session_id: int):
+    async def end_session(
+        session_id: int,
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator")),
+    ):
         pool = await get_pool()
+        if not pool:
+            raise HTTPException(status_code=503, detail="Database unavailable")
         row = await pool.fetchrow(
             "UPDATE training_sessions SET ended_at = NOW() WHERE id = $1 RETURNING id, label, started_at, ended_at",
             session_id,
@@ -86,6 +108,8 @@ def create_training_router(*, get_pool) -> APIRouter:
     @router.get("/api/training/sessions")
     async def list_sessions():
         pool = await get_pool()
+        if not pool:
+            return []
         rows = await pool.fetch(
             """
             SELECT ts.id, ts.box_id, ts.label, ts.note, ts.started_at, ts.ended_at,
@@ -107,31 +131,55 @@ def create_training_router(*, get_pool) -> APIRouter:
         ]
 
     @router.patch("/api/training/sessions/{session_id}")
-    async def update_session(session_id: int, body: SessionUpdate):
-        """แก้ไข label หรือ note ของ training session"""
+    async def update_session(
+        session_id: int,
+        body: SessionUpdate,
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator")),
+    ):
+        """แก้ไขข้อมูลของ training session"""
         pool = await get_pool()
+        if not pool:
+            raise HTTPException(status_code=503, detail="Database unavailable")
         updates = {}
         if body.label is not None:
             updates["label"] = body.label.upper()
         if body.note is not None:
             updates["note"] = body.note
+        if body.target_ppm is not None:
+            updates["target_ppm"] = body.target_ppm
+        if body.liquid_volume is not None:
+            updates["liquid_volume"] = body.liquid_volume
+        if body.volume_unit is not None:
+            updates["volume_unit"] = body.volume_unit
+        if body.chamber_volume_l is not None:
+            updates["chamber_volume_l"] = body.chamber_volume_l
         if not updates:
             raise HTTPException(status_code=400, detail="No fields to update")
 
         set_clause = ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(updates.keys()))
         values = [session_id] + list(updates.values())
         row = await pool.fetchrow(
-            f"UPDATE training_sessions SET {set_clause} WHERE id = $1 RETURNING id, label, note",
+            f"UPDATE training_sessions SET {set_clause} WHERE id = $1 "
+            f"RETURNING id, label, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l",
             *values,
         )
         if not row:
             raise HTTPException(status_code=404, detail="Session not found")
-        return dict(row)
+        res = dict(row)
+        for num_key in ("target_ppm", "liquid_volume", "chamber_volume_l"):
+            if res.get(num_key) is not None:
+                res[num_key] = float(res[num_key])
+        return res
 
     @router.delete("/api/training/sessions/{session_id}")
-    async def delete_session(session_id: int):
+    async def delete_session(
+        session_id: int,
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator")),
+    ):
         """ลบ session และ readings ที่อยู่ใน session นั้น"""
         pool = await get_pool()
+        if not pool:
+            raise HTTPException(status_code=503, detail="Database unavailable")
         await pool.execute(
             "UPDATE sensor_readings SET session_id = NULL WHERE session_id = $1", session_id
         )

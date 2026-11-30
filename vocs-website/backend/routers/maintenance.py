@@ -139,7 +139,12 @@ def create_maintenance_router(
                     box_id,
                 )
                 if cal_ts:
-                    last_cal_days = max(1, (datetime.now(timezone.utc) - cal_ts.replace(tzinfo=timezone.utc)).days)
+                    cal_utc = (
+                        cal_ts.astimezone(timezone.utc)
+                        if cal_ts.tzinfo is not None
+                        else cal_ts.replace(tzinfo=timezone.utc)
+                    )
+                    last_cal_days = max(0, (datetime.now(timezone.utc) - cal_utc).days)
             except Exception as e:
                 print(f"[Real Health Error] {e}")
 
@@ -177,7 +182,11 @@ def create_maintenance_router(
         if pool:
             try:
                 await pool.execute(
-                    "UPDATE maintenance_state SET state = $1::jsonb, updated_at = NOW() WHERE key = 'sensors'",
+                    """
+                    INSERT INTO maintenance_state (key, state, updated_at)
+                    VALUES ('sensors', $1::jsonb, NOW())
+                    ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
+                    """,
                     json.dumps(maintenance_state["sensors"]),
                 )
             except Exception as e:
@@ -202,7 +211,11 @@ def create_maintenance_router(
         if pool:
             try:
                 await pool.execute(
-                    "UPDATE maintenance_state SET state = $1::jsonb, updated_at = NOW() WHERE key = 'filter'",
+                    """
+                    INSERT INTO maintenance_state (key, state, updated_at)
+                    VALUES ('filter', $1::jsonb, NOW())
+                    ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
+                    """,
                     json.dumps(maintenance_state["filter"]),
                 )
             except Exception as e:

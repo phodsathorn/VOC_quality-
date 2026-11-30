@@ -1,4 +1,5 @@
 import React from 'react';
+import { Filter } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 
 export default function CarbonScrubberDrawer({
@@ -21,7 +22,7 @@ export default function CarbonScrubberDrawer({
         <div className="p-8 border-b border-[#eaedff] flex items-start justify-between bg-[#faf8ff]/50">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-full bg-[#dbe1ff] flex items-center justify-center text-[#004ac6] mt-0.5">
-              <span className="material-symbols-outlined text-[22px]">filter_alt</span>
+              <Filter size={20} />
             </div>
             <div className="flex flex-col">
               <h2 className="text-[20px] font-bold text-[#131b2e] leading-tight">

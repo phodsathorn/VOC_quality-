@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Download, FileText, ArrowRight, ArrowLeft, Calendar, X,
-  Clock, Check, ChevronLeft, ChevronRight, Info
+  Clock, Check, ChevronLeft, ChevronRight, Info, AlertCircle, Database
 } from 'lucide-react';
+import { API } from '../config';
+import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function History() {
@@ -13,117 +15,162 @@ export default function History() {
   const [isExportPopoverOpen, setIsExportPopoverOpen] = useState(false);
   const [showThreshold, setShowThreshold] = useState(true);
   const [intervalOption, setIntervalOption] = useState('1 hour');
-  const [customRangeText] = useState('Oct 18 – Oct 24, 2025');
+  const [customFrom, setCustomFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customTo, setCustomTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedMetrics, setSelectedMetrics] = useState({
     tvoc: true,
     pm25: true,
-    eco2: true,
+    eco2: false,
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const [calMonthOffset, setCalMonthOffset] = useState(0);
   const [toastMsg, setToastMsg] = useState(null);
+  const [toastError, setToastError] = useState(false);
 
-  function showToast(msg) {
+  const [trendRows, setTrendRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(null);
+  const [exportingType, setExportingType] = useState(null);
+
+  function showToast(msg, isErr = false) {
+    setToastError(isErr);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 3000);
   }
 
-  const dataPoints = [
-    {
-      date: 'Today, Oct 24',
-      dateTh: 'วันนี้, 24 ต.ค.',
-      min: '34 ppb',
-      max: '89 ppb',
-      avg: '62 ppb',
-      pm25: '14 µg/m³',
-      level: 'Normal',
-      levelTh: 'ปกติ',
-      levelColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-      dot: 'bg-emerald-500',
-      coverage: '99.8%',
-      p95: '85 ppb',
-      samples: '1,440',
-    },
-    {
-      date: 'Yesterday, Oct 23',
-      dateTh: 'เมื่อวาน, 23 ต.ค.',
-      min: '41 ppb',
-      max: '96 ppb',
-      avg: '78 ppb',
-      pm25: '18 µg/m³',
-      level: 'Normal',
-      levelTh: 'ปกติ',
-      levelColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-      dot: 'bg-emerald-500',
-      coverage: '100.0%',
-      p95: '92 ppb',
-      samples: '1,440',
-    },
-    {
-      date: 'Oct 22, 2025',
-      dateTh: '22 ต.ค. 2025',
-      min: '58 ppb',
-      max: '148 ppb',
-      avg: '115 ppb',
-      pm25: '28 µg/m³',
-      level: 'Warning',
-      levelTh: 'เฝ้าระวัง',
-      levelColor: 'bg-amber-50 text-amber-800 border border-amber-200/80',
-      dot: 'bg-amber-500',
-      coverage: '98.4%',
-      p95: '138 ppb',
-      samples: '1,410',
-      isWarning: true,
-    },
-    {
-      date: 'Oct 21, 2025',
-      dateTh: '21 ต.ค. 2025',
-      min: '29 ppb',
-      max: '82 ppb',
-      avg: '54 ppb',
-      pm25: '12 µg/m³',
-      level: 'Normal',
-      levelTh: 'ปกติ',
-      levelColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-      dot: 'bg-emerald-500',
-      coverage: '100.0%',
-      p95: '72 ppb',
-      samples: '1,440',
-    },
-    {
-      date: 'Oct 20, 2025',
-      dateTh: '20 ต.ค. 2025',
-      min: '37 ppb',
-      max: '91 ppb',
-      avg: '68 ppb',
-      pm25: '15 µg/m³',
-      level: 'Normal',
-      levelTh: 'ปกติ',
-      levelColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-      dot: 'bg-emerald-500',
-      coverage: '99.5%',
-      p95: '81 ppb',
-      samples: '1,432',
-    },
-  ];
+  useEffect(() => {
+    let active = true;
+    async function loadTrends() {
+      setLoading(true);
+      setFetchError(null);
+      let resolution = 'hourly';
+      let limit = 24;
+      if (activeRange === 'today') {
+        resolution = 'hourly';
+        limit = 24;
+      } else if (activeRange === '7d') {
+        resolution = intervalOption === '1 day' ? 'daily' : 'hourly';
+        limit = resolution === 'daily' ? 7 : 168;
+      } else if (activeRange === '30d') {
+        resolution = 'daily';
+        limit = 30;
+      } else {
+        resolution = intervalOption === '1 day' ? 'daily' : 'hourly';
+        limit = resolution === 'daily' ? 30 : 168;
+      }
 
-  function exportCSV() {
+      try {
+        const data = await apiClient.get('/api/readings/trends', {
+          params: { box_id: 'BOX-001', resolution, limit },
+        });
+        if (!active) return;
+        const arr = Array.isArray(data) ? data : [];
+        setTrendRows(arr);
+        setCurrentPage(1);
+      } catch (err) {
+        if (!active) return;
+        setFetchError(err.message || 'Failed to load telemetry trends');
+        setTrendRows([]);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadTrends();
+    return () => {
+      active = false;
+    };
+  }, [activeRange, intervalOption, customFrom, customTo]);
+
+  const dataPoints = useMemo(() => {
+    return trendRows.map((r) => {
+      const tvocAvg = Number(r.tvoc_avg ?? 0);
+      const tvocMin = Number(r.tvoc_min ?? tvocAvg);
+      const tvocMax = Number(r.tvoc_max ?? tvocAvg);
+      const pm25Val = Number(r.pm25_max ?? r.pm25_avg ?? 0);
+      const eco2Val = Number(r.eco2_avg ?? 0);
+      const isWarning = tvocAvg >= 100 || tvocMax >= 150 || pm25Val >= 37.5;
+      const samples = Number(r.sample_count ?? 0);
+      return {
+        timestamp: r.timestamp || '—',
+        tvocAvg,
+        tvocMin,
+        tvocMax,
+        pm25Val,
+        eco2Val,
+        min: `${tvocMin.toFixed(1)} ppb`,
+        max: `${tvocMax.toFixed(1)} ppb`,
+        avg: `${tvocAvg.toFixed(1)} ppb`,
+        pm25: `${pm25Val.toFixed(1)} µg/m³`,
+        eco2: `${Math.round(eco2Val)} ppm`,
+        level: isWarning ? 'Warning' : 'Normal',
+        levelTh: isWarning ? 'เฝ้าระวัง' : 'ปกติ',
+        levelColor: isWarning
+          ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
+          : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+        dot: isWarning ? 'bg-amber-500' : 'bg-emerald-500',
+        p95: `${(tvocAvg + (tvocMax - tvocAvg) * 0.85).toFixed(1)} ppb`,
+        samples: samples.toLocaleString(),
+        isWarning,
+      };
+    });
+  }, [trendRows]);
+
+  const pageSize = isFullTable ? 10 : 5;
+  const totalPages = Math.max(1, Math.ceil(dataPoints.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return dataPoints.slice(start, start + pageSize);
+  }, [dataPoints, safePage, pageSize]);
+
+  async function handleBackendExport(format) {
     setIsExportPopoverOpen(false);
-    const csvContent = "data:text/csv;charset=utf-8," 
-      + "Date,Min_TVOC,Max_TVOC,Avg_TVOC,Max_PM25,Level,Coverage,P95,Samples\n"
-      + dataPoints.map(e => `${e.date},${e.min},${e.max},${e.avg},${e.pm25},${e.level},${e.coverage},${e.p95},${e.samples}`).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `voc_telemetry_history_${activeRange}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast(isThai ? 'ส่งออกไฟล์ CSV เรียบร้อยแล้ว ✓' : 'Exported CSV file with selected columns ✓');
+    setExportingType(format);
+    try {
+      const token = localStorage.getItem('voc_auth_token') || '';
+      const params = new URLSearchParams({ box_id: 'BOX-001' });
+      if (activeRange === 'custom' && customFrom && customTo) {
+        params.set('date_from', customFrom);
+        params.set('date_to', customTo);
+      }
+      const endpoint = format === 'pdf' ? '/api/export/pdf' : '/api/export/csv';
+      const res = await fetch(`${API}${endpoint}?${params.toString()}`, {
+        method: 'GET',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const contentType = res.headers.get('content-type') || '';
+      const ext = format === 'pdf' ? (contentType.includes('html') ? 'html' : 'pdf') : 'csv';
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `voc_telemetry_${activeRange}.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      showToast(
+        format === 'pdf'
+          ? (isThai ? 'ส่งออกรายงาน PDF สำเร็จ ✓' : 'Exported PDF Compliance Report ✓')
+          : (isThai ? 'ส่งออกไฟล์ CSV สำเร็จ ✓' : 'Exported CSV file ✓')
+      );
+    } catch (err) {
+      showToast(err.message || (isThai ? 'ส่งออกไฟล์ไม่สำเร็จ' : 'Export failed'), true);
+    } finally {
+      setExportingType(null);
+    }
   }
 
   function handleSelectRange(mode) {
     setActiveRange(mode);
+    setCurrentPage(1);
     if (mode === 'custom') {
       setIsCustomPopoverOpen(true);
     } else {
@@ -133,46 +180,85 @@ export default function History() {
 
   const selectedMetricsCount = Object.values(selectedMetrics).filter(Boolean).length;
 
+  // Build SVG polylines dynamically from real trend rows & selectedMetrics
+  const chartData = useMemo(() => {
+    if (dataPoints.length === 0) return null;
+    const width = 700; // x from 50 to 750
+    const height = 150; // y from 20 to 170
+    const xStart = 50;
+    const yBottom = 170;
+
+    const allVals = [];
+    dataPoints.forEach((d) => {
+      if (selectedMetrics.tvoc) allVals.push(d.tvocAvg);
+      if (selectedMetrics.pm25) allVals.push(d.pm25Val);
+      if (selectedMetrics.eco2) allVals.push(d.eco2Val);
+    });
+    const maxVal = Math.max(120, ...(allVals.length ? allVals : [120])) * 1.1;
+
+    const getX = (idx) => {
+      if (dataPoints.length === 1) return xStart + width / 2;
+      return xStart + (idx / (dataPoints.length - 1)) * width;
+    };
+    const getY = (val) => yBottom - (Math.max(0, val) / maxVal) * height;
+
+    const buildPath = (getter) =>
+      dataPoints
+        .map((d, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx).toFixed(1)} ${getY(getter(d)).toFixed(1)}`)
+        .join(' ');
+
+    const tvocPath = selectedMetrics.tvoc ? buildPath((d) => d.tvocAvg) : '';
+    const pm25Path = selectedMetrics.pm25 ? buildPath((d) => d.pm25Val) : '';
+    const eco2Path = selectedMetrics.eco2 ? buildPath((d) => d.eco2Val) : '';
+
+    // Select up to 6 x-axis labels
+    const labelCount = Math.min(6, dataPoints.length);
+    const xLabels = [];
+    for (let i = 0; i < labelCount; i++) {
+      const idx = labelCount === 1 ? 0 : Math.round((i * (dataPoints.length - 1)) / (labelCount - 1));
+      const rawTs = dataPoints[idx].timestamp;
+      const shortTs = rawTs.length > 10 ? rawTs.slice(5) : rawTs;
+      xLabels.push({ x: getX(idx), text: shortTs });
+    }
+
+    const thresholdY = getY(100);
+    return {
+      maxVal,
+      tvocPath,
+      pm25Path,
+      eco2Path,
+      thresholdY,
+      xLabels,
+      getX,
+      getY,
+    };
+  }, [dataPoints, selectedMetrics]);
+
   return (
     <div className="flex flex-col w-full max-w-7xl mx-auto gap-6 select-none">
-      {/* ── Top Controls: Range Toggle + Interval + Export Popover matching Stitch ── */}
+      {/* ── Top Controls: Range Toggle + Interval + Export ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           {/* Range Selector Pill Group */}
           <div className="relative inline-flex p-1 bg-[#eaedff] rounded-full shadow-2xs border border-[#dae2fd]">
-            <button
-              type="button"
-              onClick={() => handleSelectRange('today')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                activeRange === 'today'
-                  ? 'bg-white text-[#004ac6] shadow-xs'
-                  : 'text-[#434655] hover:text-[#131b2e]'
-              }`}
-            >
-              {isThai ? 'วันนี้' : 'Today'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectRange('7d')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                activeRange === '7d'
-                  ? 'bg-white text-[#004ac6] shadow-xs'
-                  : 'text-[#434655] hover:text-[#131b2e]'
-              }`}
-            >
-              {isThai ? '7 วัน' : '7 days'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectRange('30d')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                activeRange === '30d'
-                  ? 'bg-white text-[#004ac6] shadow-xs'
-                  : 'text-[#434655] hover:text-[#131b2e]'
-              }`}
-            >
-              {isThai ? '30 วัน' : '30 days'}
-            </button>
+            {[
+              { id: 'today', label: isThai ? 'วันนี้' : 'Today' },
+              { id: '7d', label: isThai ? '7 วัน' : '7 days' },
+              { id: '30d', label: isThai ? '30 วัน' : '30 days' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectRange(item.id)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  activeRange === item.id
+                    ? 'bg-white text-[#004ac6] shadow-xs'
+                    : 'text-[#434655] hover:text-[#131b2e]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
             <button
               type="button"
               onClick={() => handleSelectRange('custom')}
@@ -186,87 +272,59 @@ export default function History() {
               <Calendar size={14} />
             </button>
 
-            {/* Custom Date Popover matching Stitch sub-state */}
+            {/* Custom Date Popover */}
             {isCustomPopoverOpen && (
-              <div className="absolute top-12 left-0 z-50 w-80 bg-white rounded-2xl p-4 shadow-xl border border-[#eaedff] flex flex-col gap-3 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="absolute top-12 left-0 z-50 w-80 bg-white rounded-2xl p-4 shadow-xl border border-[#eaedff] flex flex-col gap-3">
                 <div className="flex items-center justify-between pb-2 border-b border-[#eaedff]">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#505f76]">
-                      {isThai ? 'ช่วงวันที่' : 'Date Range'}
-                    </span>
-                    <span className="text-xs font-bold text-[#131b2e]">{customRangeText}</span>
-                  </div>
+                  <span className="text-xs font-bold text-[#131b2e]">
+                    {isThai ? 'กำหนดช่วงวันที่' : 'Custom Date Range'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setIsCustomPopoverOpen(false)}
-                    className="p-1 rounded-full text-[#505f76] hover:bg-[#eaedff] transition-colors cursor-pointer"
+                    className="p-1 rounded-full text-[#505f76] hover:bg-[#eaedff] cursor-pointer"
                   >
                     <X size={16} />
                   </button>
                 </div>
-                <div className="text-xs text-[#505f76] flex flex-col gap-2">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="font-semibold text-[#131b2e]">
-                      {calMonthOffset === -1 ? (isThai ? 'กันยายน 2568' : 'September 2025') :
-                       calMonthOffset === 1 ? (isThai ? 'พฤศจิกายน 2568' : 'November 2025') :
-                       (isThai ? 'ตุลาคม 2568' : 'October 2025')}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setCalMonthOffset(p => Math.max(-1, p - 1))}
-                        disabled={calMonthOffset <= -1}
-                        className="p-1 rounded-full hover:bg-[#eaedff] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                        aria-label="Previous month"
-                      >
-                        <ChevronLeft size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCalMonthOffset(p => Math.min(1, p + 1))}
-                        disabled={calMonthOffset >= 1}
-                        className="p-1 rounded-full hover:bg-[#eaedff] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                        aria-label="Next month"
-                      >
-                        <ChevronRight size={16} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-7 gap-1 text-center font-mono text-[11px]">
-                    <span className="text-[#505f76]">Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
-                    <span className="text-[#c3c6d7]">28</span><span className="text-[#c3c6d7]">29</span><span className="text-[#c3c6d7]">30</span><span>1</span><span>2</span><span>3</span><span>4</span>
-                    <span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span>
-                    <span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span>
-                    <span className="bg-[#004ac6] text-white rounded-l-full font-bold shadow-xs">18</span>
-                    <span className="bg-[#eaedff] text-[#004ac6]">19</span>
-                    <span className="bg-[#eaedff] text-[#004ac6]">20</span>
-                    <span className="bg-[#eaedff] text-[#004ac6]">21</span>
-                    <span className="bg-[#eaedff] text-[#004ac6]">22</span>
-                    <span className="bg-[#eaedff] text-[#004ac6]">23</span>
-                    <span className="bg-[#004ac6] text-white rounded-r-full font-bold shadow-xs">24</span>
-                  </div>
+                <div className="flex flex-col gap-2 text-xs">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[#505f76] font-medium">{isThai ? 'จากวันที่' : 'From'}</span>
+                    <input
+                      type="date"
+                      value={customFrom}
+                      onChange={(e) => setCustomFrom(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-[#f2f3ff] border border-[#c3c6d7] text-[#131b2e]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[#505f76] font-medium">{isThai ? 'ถึงวันที่' : 'To'}</span>
+                    <input
+                      type="date"
+                      value={customTo}
+                      onChange={(e) => setCustomTo(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-[#f2f3ff] border border-[#c3c6d7] text-[#131b2e]"
+                    />
+                  </label>
                 </div>
-                <div className="flex items-center justify-between pt-2 border-t border-[#eaedff]">
-                  <span className="text-[11px] text-[#505f76]">{isThai ? 'เลือก 7 วัน' : '7 days selected'}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsCustomPopoverOpen(false)}
-                      className="px-3 py-1 rounded-full text-[#505f76] hover:text-[#131b2e] text-[12px] font-medium transition-colors cursor-pointer"
-                    >
-                      {isThai ? 'ยกเลิก' : 'Cancel'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsCustomPopoverOpen(false);
-                        showToast(isThai ? 'ปรับใช้ช่วงวันที่: 18 - 24 ต.ค. 2025' : 'Applied date range: Oct 18 – Oct 24, 2025');
-                      }}
-                      className="px-3.5 py-1 rounded-full bg-[#004ac6] text-white hover:bg-[#003ea8] text-[12px] font-medium shadow-xs transition-colors cursor-pointer"
-                    >
-                      {isThai ? 'นำไปใช้' : 'Apply'}
-                    </button>
-                  </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#eaedff]">
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomPopoverOpen(false)}
+                    className="px-3 py-1 rounded-full text-[#505f76] hover:text-[#131b2e] text-[12px] font-medium cursor-pointer"
+                  >
+                    {isThai ? 'ยกเลิก' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomPopoverOpen(false);
+                      showToast(isThai ? `เลือกช่วงวันที่ ${customFrom} ถึง ${customTo}` : `Applied range: ${customFrom} – ${customTo}`);
+                    }}
+                    className="px-3.5 py-1 rounded-full bg-[#004ac6] text-white hover:bg-[#003ea8] text-[12px] font-medium shadow-xs cursor-pointer"
+                  >
+                    {isThai ? 'นำไปใช้' : 'Apply'}
+                  </button>
                 </div>
               </div>
             )}
@@ -281,39 +339,39 @@ export default function History() {
               onChange={(e) => setIntervalOption(e.target.value)}
               className="font-bold text-[#004ac6] bg-transparent outline-none cursor-pointer"
             >
-              <option value="15 min">{isThai ? 'ทุก 15 นาที' : '15 min'}</option>
               <option value="1 hour">{isThai ? 'ทุก 1 ชั่วโมง' : '1 hour'}</option>
               <option value="1 day">{isThai ? 'ทุก 1 วัน' : '1 day'}</option>
             </select>
           </div>
         </div>
 
-        {/* Actions: Export CSV with Column Popover & Export PDF matching Stitch */}
+        {/* Actions: Export CSV & Export PDF */}
         <div className="flex items-center gap-3">
           <div className="relative">
             <button
               type="button"
+              disabled={exportingType === 'csv'}
               onClick={() => setIsExportPopoverOpen((prev) => !prev)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#131b2e] hover:bg-[#eaedff] transition-colors shadow-2xs border border-[#eaedff] text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#131b2e] hover:bg-[#eaedff] transition-colors shadow-2xs border border-[#eaedff] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               <Download size={14} className="text-[#505f76]" />
-              <span>{isThai ? 'ส่งออก CSV' : 'Export CSV'}</span>
+              <span>{exportingType === 'csv' ? (isThai ? 'กำลังส่งออก...' : 'Exporting...') : (isThai ? 'ส่งออก CSV' : 'Export CSV')}</span>
             </button>
 
             {isExportPopoverOpen && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl p-4 shadow-xl border border-[#eaedff] z-50 animate-in fade-in slide-in-from-top-2 duration-150 flex flex-col gap-2.5">
+              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl p-4 shadow-xl border border-[#eaedff] z-50 flex flex-col gap-2.5">
                 <div className="flex items-center justify-between pb-1.5 border-b border-[#eaedff]">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#505f76]">
-                    {isThai ? 'คอลัมน์ในไฟล์ CSV' : 'Included CSV Columns'}
+                    {isThai ? 'ส่งออกข้อมูล CSV จากฐานข้อมูล' : 'Database CSV Export'}
                   </span>
                   <Info size={14} className="text-[#505f76]" />
                 </div>
                 <div className="mt-1 text-[11px] text-[#131b2e] font-mono leading-relaxed bg-[#f2f3ff] p-2.5 rounded-xl border border-[#eaedff]">
-                  Date, Min TVOC, Max TVOC, Avg TVOC, Max PM2.5, Level, Coverage %, P95, Samples
+                  Timestamp, Box ID, TVOC, eCO2, PM2.5, Temp, RH, SHA-256 Provenance
                 </div>
                 <button
                   type="button"
-                  onClick={exportCSV}
+                  onClick={() => handleBackendExport('csv')}
                   className="w-full mt-2 py-2 bg-[#004ac6] text-white rounded-xl text-xs font-semibold hover:bg-[#003ea8] transition-colors cursor-pointer"
                 >
                   {isThai ? 'ดาวน์โหลด CSV ตอนนี้' : 'Download CSV Now'}
@@ -324,16 +382,17 @@ export default function History() {
 
           <button
             type="button"
-            onClick={() => showToast(isThai ? 'กำลังเตรียมเอกสาร PDF ประจำสัปดาห์...' : 'Preparing Weekly Telemetry PDF Report...')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#131b2e] hover:bg-[#eaedff] transition-colors shadow-2xs border border-[#eaedff] text-xs font-semibold cursor-pointer"
+            disabled={exportingType === 'pdf'}
+            onClick={() => handleBackendExport('pdf')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#131b2e] hover:bg-[#eaedff] transition-colors shadow-2xs border border-[#eaedff] text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <FileText size={14} className="text-[#505f76]" />
-            <span>{isThai ? 'ส่งออก PDF' : 'Export PDF'}</span>
+            <span>{exportingType === 'pdf' ? (isThai ? 'กำลังส่งออก...' : 'Exporting...') : (isThai ? 'ส่งออก PDF' : 'Export PDF')}</span>
           </button>
         </div>
       </div>
 
-      {/* ── Main Trend Chart Card matching Stitch ── */}
+      {/* ── Main Trend Chart Card ── */}
       <div className="relative w-full bg-white rounded-3xl p-6 sm:p-8 shadow-xs overflow-hidden border border-[#eaedff]">
         <div className="absolute -top-24 -right-24 w-72 h-72 bg-gradient-to-br from-[#004ac6]/5 via-[#dbe1ff]/10 to-transparent rounded-full pointer-events-none blur-2xl" />
 
@@ -344,19 +403,35 @@ export default function History() {
               {isThai ? 'แนวโน้มโทรมาตร' : 'Telemetry Trend'}
             </span>
             <h2 className="text-[20px] font-bold text-[#131b2e] mt-0.5">
-              {isThai ? 'ค่าเฉลี่ย TVOC ประจำวัน' : 'TVOC average per day'}
+              {isThai ? 'แนวโน้มคุณภาพอากาศจากฐานข้อมูล' : 'Historical Telemetry Trends'}
             </h2>
           </div>
 
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#004ac6]" />
-              <span className="text-xs font-medium text-[#505f76]">{isThai ? 'ค่าเฉลี่ยรายวัน (ppb)' : 'Daily Avg (ppb)'}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-4 h-0.5 bg-[#ba1a1a]" />
-              <span className="text-xs font-medium text-[#ba1a1a]">{isThai ? 'เกณฑ์เตือน (100 ppb)' : 'Threshold (100 ppb)'}</span>
-            </div>
+          <div className="flex flex-wrap items-center gap-4">
+            {selectedMetrics.tvoc && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#004ac6]" />
+                <span className="text-xs font-medium text-[#505f76]">TVOC (ppb)</span>
+              </div>
+            )}
+            {selectedMetrics.pm25 && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#10b981]" />
+                <span className="text-xs font-medium text-[#505f76]">PM2.5 (µg/m³)</span>
+              </div>
+            )}
+            {selectedMetrics.eco2 && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b]" />
+                <span className="text-xs font-medium text-[#505f76]">eCO2 (ppm)</span>
+              </div>
+            )}
+            {showThreshold && selectedMetrics.tvoc && (
+              <div className="flex items-center gap-2">
+                <span className="w-4 h-0.5 bg-[#ba1a1a]" />
+                <span className="text-xs font-medium text-[#ba1a1a]">{isThai ? 'เกณฑ์เตือน (100 ppb)' : 'Threshold (100 ppb)'}</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -368,7 +443,7 @@ export default function History() {
             </span>
             <button
               type="button"
-              onClick={() => setSelectedMetrics({ ...selectedMetrics, tvoc: !selectedMetrics.tvoc })}
+              onClick={() => setSelectedMetrics((prev) => ({ ...prev, tvoc: !prev.tvoc }))}
               className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[12px] font-semibold shadow-2xs transition-all cursor-pointer ${
                 selectedMetrics.tvoc ? 'bg-[#004ac6] text-white' : 'bg-[#eaedff] text-[#505f76]'
               }`}
@@ -378,9 +453,9 @@ export default function History() {
             </button>
             <button
               type="button"
-              onClick={() => setSelectedMetrics({ ...selectedMetrics, pm25: !selectedMetrics.pm25 })}
+              onClick={() => setSelectedMetrics((prev) => ({ ...prev, pm25: !prev.pm25 }))}
               className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[12px] font-semibold shadow-2xs transition-all cursor-pointer ${
-                selectedMetrics.pm25 ? 'bg-[#004ac6] text-white' : 'bg-[#eaedff] text-[#505f76]'
+                selectedMetrics.pm25 ? 'bg-[#10b981] text-white' : 'bg-[#eaedff] text-[#505f76]'
               }`}
             >
               {selectedMetrics.pm25 && <Check size={14} />}
@@ -388,9 +463,9 @@ export default function History() {
             </button>
             <button
               type="button"
-              onClick={() => setSelectedMetrics({ ...selectedMetrics, eco2: !selectedMetrics.eco2 })}
+              onClick={() => setSelectedMetrics((prev) => ({ ...prev, eco2: !prev.eco2 }))}
               className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[12px] font-semibold shadow-2xs transition-all cursor-pointer ${
-                selectedMetrics.eco2 ? 'bg-[#004ac6] text-white' : 'bg-[#eaedff] text-[#505f76]'
+                selectedMetrics.eco2 ? 'bg-[#f59e0b] text-white' : 'bg-[#eaedff] text-[#505f76]'
               }`}
             >
               {selectedMetrics.eco2 && <Check size={14} />}
@@ -413,65 +488,115 @@ export default function History() {
           </label>
         </div>
 
-        {/* 7-Day Trend SVG Curve Canvas */}
-        <div className="w-full h-72 relative">
-          <svg
-            aria-label="TVOC 7-day trend chart"
-            className="w-full h-full overflow-visible"
-            preserveAspectRatio="none"
-            viewBox="0 0 760 220"
-          >
-            <line stroke="#eaedff" strokeDasharray="3 4" strokeWidth="1" x1="40" x2="740" y1="20" y2="20" />
-            {showThreshold && (
-              <line stroke="#ba1a1a" strokeDasharray="4 4" strokeOpacity="0.4" strokeWidth="1.5" x1="40" x2="740" y1="70" y2="70" />
-            )}
-            <line stroke="#eaedff" strokeDasharray="3 4" strokeWidth="1" x1="40" x2="740" y1="120" y2="120" />
-            <line stroke="#eaedff" strokeDasharray="3 4" strokeWidth="1" x1="40" x2="740" y1="170" y2="170" />
+        {/* Dynamic SVG Trend Chart or Empty State */}
+        {loading ? (
+          <div className="w-full h-72 flex items-center justify-center text-sm text-[#505f76]">
+            {isThai ? 'กำลังโหลดข้อมูลแนวโน้ม...' : 'Loading telemetry trends...'}
+          </div>
+        ) : fetchError ? (
+          <div className="w-full h-72 flex flex-col items-center justify-center gap-2 text-rose-600 text-sm">
+            <AlertCircle size={24} />
+            <span>{fetchError}</span>
+          </div>
+        ) : !chartData || dataPoints.length === 0 ? (
+          <div className="w-full h-72 flex flex-col items-center justify-center gap-2 text-[#505f76] bg-[#faf8ff] rounded-2xl border border-dashed border-[#c3c6d7]">
+            <Database size={28} className="text-[#737686]" />
+            <span className="text-sm font-semibold text-[#131b2e]">
+              {isThai ? 'ยังไม่มีข้อมูลบันทึกย้อนหลังในช่วงเวลานี้' : 'No historical telemetry records for this period'}
+            </span>
+            <span className="text-xs text-[#505f76]">
+              {isThai ? 'เมื่ออุปกรณ์ส่งข้อมูลเข้าสู่ฐานข้อมูล กราฟแนวโน้มจะแสดงผลอัตโนมัติ' : 'Trend charts will populate automatically once telemetry is stored.'}
+            </span>
+          </div>
+        ) : (
+          <div className="w-full h-72 relative">
+            <svg
+              aria-label="Historical telemetry trend chart"
+              className="w-full h-full overflow-visible"
+              preserveAspectRatio="none"
+              viewBox="0 0 760 220"
+            >
+              {[0, 0.33, 0.66, 1].map((frac, idx) => {
+                const y = 170 - frac * 150;
+                const val = Math.round(frac * chartData.maxVal);
+                return (
+                  <g key={idx}>
+                    <line stroke="#eaedff" strokeDasharray="3 4" strokeWidth="1" x1="50" x2="750" y1={y} y2={y} />
+                    <text className="text-[11px] fill-[#505f76] font-mono" x="8" y={y + 4}>{val}</text>
+                  </g>
+                );
+              })}
 
-            <text className="text-[11px] fill-[#505f76] font-mono" x="10" y="24">120</text>
-            <text className="text-[11px] fill-[#ba1a1a] font-mono font-bold" x="10" y="74">100</text>
-            <text className="text-[11px] fill-[#505f76] font-mono" x="10" y="124">60</text>
-            <text className="text-[11px] fill-[#505f76] font-mono" x="10" y="174">20</text>
+              {showThreshold && selectedMetrics.tvoc && chartData.thresholdY >= 15 && chartData.thresholdY <= 175 && (
+                <line
+                  stroke="#ba1a1a"
+                  strokeDasharray="4 4"
+                  strokeOpacity="0.5"
+                  strokeWidth="1.5"
+                  x1="50"
+                  x2="750"
+                  y1={chartData.thresholdY}
+                  y2={chartData.thresholdY}
+                />
+              )}
 
-            <path
-              d="M 60 132 C 120 126, 140 148, 173 148 C 210 148, 250 48, 286 48 C 320 48, 360 118, 400 118 C 440 118, 480 84, 513 84 C 550 84, 590 120, 626 120 C 660 120, 680 124, 720 124"
-              fill="none"
-              stroke="#004ac6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2.5"
-            />
+              {selectedMetrics.tvoc && chartData.tvocPath && (
+                <path
+                  d={chartData.tvocPath}
+                  fill="none"
+                  stroke="#004ac6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2.5"
+                />
+              )}
+              {selectedMetrics.pm25 && chartData.pm25Path && (
+                <path
+                  d={chartData.pm25Path}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2.5"
+                />
+              )}
+              {selectedMetrics.eco2 && chartData.eco2Path && (
+                <path
+                  d={chartData.eco2Path}
+                  fill="none"
+                  stroke="#f59e0b"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2.5"
+                />
+              )}
 
-            <circle cx="60" cy="132" r="4.5" fill="white" stroke="#004ac6" strokeWidth="2.5" />
-            <circle cx="173" cy="148" r="4.5" fill="white" stroke="#004ac6" strokeWidth="2.5" />
-            <circle cx="286" cy="48" r="5.5" fill="white" stroke="#ba1a1a" strokeWidth="3" />
-            <circle cx="400" cy="118" r="4.5" fill="white" stroke="#004ac6" strokeWidth="2.5" />
-            <circle cx="513" cy="84" r="4.5" fill="white" stroke="#004ac6" strokeWidth="2.5" />
-            <circle cx="626" cy="120" r="4.5" fill="white" stroke="#004ac6" strokeWidth="2.5" />
-            <circle cx="720" cy="124" r="4.5" fill="white" stroke="#004ac6" strokeWidth="2.5" />
+              {dataPoints.length <= 35 && selectedMetrics.tvoc && dataPoints.map((d, idx) => (
+                <circle
+                  key={`t-${idx}`}
+                  cx={chartData.getX(idx)}
+                  cy={chartData.getY(d.tvocAvg)}
+                  r="3.5"
+                  fill="white"
+                  stroke={d.isWarning ? '#ba1a1a' : '#004ac6'}
+                  strokeWidth="2"
+                />
+              ))}
 
-            <text className="text-[12px] fill-[#505f76] font-medium" textAnchor="middle" x="60" y="208">{isThai ? 'ส.' : 'Sat'}</text>
-            <text className="text-[12px] fill-[#505f76] font-medium" textAnchor="middle" x="173" y="208">{isThai ? 'อา.' : 'Sun'}</text>
-            <text className="text-[12px] fill-[#ba1a1a] font-bold" textAnchor="middle" x="286" y="208">{isThai ? 'จ. (พุ่งสูง)' : 'Mon (Spike)'}</text>
-            <text className="text-[12px] fill-[#505f76] font-medium" textAnchor="middle" x="400" y="208">{isThai ? 'อ.' : 'Tue'}</text>
-            <text className="text-[12px] fill-[#505f76] font-medium" textAnchor="middle" x="513" y="208">{isThai ? 'พ.' : 'Wed'}</text>
-            <text className="text-[12px] fill-[#505f76] font-medium" textAnchor="middle" x="626" y="208">{isThai ? 'พฤ.' : 'Thu'}</text>
-            <text className="text-[12px] fill-[#004ac6] font-bold" textAnchor="middle" x="720" y="208">{isThai ? 'วันนี้' : 'Today'}</text>
-
-            {/* Gap Annotation matching Stitch */}
-            <g id="chart-gap-annotation">
-              <rect x="212" y="30" width="34" height="150" fill="currentColor" className="text-[#eaedff]/40" rx="4" />
-              <path d="M 212 98 L 246 72" fill="none" stroke="#737686" strokeWidth="2" strokeDasharray="3 3" />
-              <circle cx="229" cy="85" r="3" className="fill-white stroke-[#737686] stroke-[1.5]" />
-              <g transform="translate(176, 52)">
-                <rect width="112" height="20" rx="10" className="fill-[#dae2fd]" />
-                <text x="56" y="14" textAnchor="middle" className="text-[10px] fill-[#131b2e] font-semibold">
-                  {isThai ? 'ปรับฐาน 02:10–02:40' : 'No data 02:10–02:40'}
+              {chartData.xLabels.map((lbl, idx) => (
+                <text
+                  key={idx}
+                  className="text-[11px] fill-[#505f76] font-medium"
+                  textAnchor="middle"
+                  x={lbl.x}
+                  y="205"
+                >
+                  {lbl.text}
                 </text>
-              </g>
-            </g>
-          </svg>
-        </div>
+              ))}
+            </svg>
+          </div>
+        )}
       </div>
 
       {/* ── Table Card: Summary View vs Full Expanded View ── */}
@@ -482,20 +607,21 @@ export default function History() {
               <span className="text-[11px] font-semibold uppercase text-[#505f76] tracking-wider">
                 {isFullTable ? (isThai ? 'การตรวจสอบโทรมาตรฉบับเต็ม' : 'Full Telemetry Audit') : (isThai ? 'ประวัติบันทึกข้อมูล' : 'Historical Logs')}
               </span>
-              {isFullTable && (
-                <span className="px-2 py-0.5 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-bold">
-                  {isThai ? '7 วัน • 9 มิติข้อมูล' : '7 days • 9 metrics'}
-                </span>
-              )}
+              <span className="px-2 py-0.5 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-bold">
+                {dataPoints.length} {isThai ? 'รายการ' : 'records'}
+              </span>
             </div>
             <h3 className="text-lg font-bold text-[#131b2e] mt-0.5">
-              {isFullTable ? (isThai ? 'บันทึกโทรมาตรเซนเซอร์ฉบับเต็ม' : 'Complete Sensor Telemetry Log') : (isThai ? 'สรุปภาพรวมรายวัน' : 'Daily Summary Breakdown')}
+              {isFullTable ? (isThai ? 'บันทึกโทรมาตรเซนเซอร์ฉบับเต็ม' : 'Complete Sensor Telemetry Log') : (isThai ? 'สรุปภาพรวมข้อมูล' : 'Telemetry Summary Breakdown')}
             </h3>
           </div>
 
           <button
             type="button"
-            onClick={() => setIsFullTable(!isFullTable)}
+            onClick={() => {
+              setIsFullTable(!isFullTable);
+              setCurrentPage(1);
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#f2f3ff] text-[#004ac6] hover:bg-[#eaedff] transition-colors text-xs font-semibold cursor-pointer group"
           >
             {isFullTable ? (
@@ -512,26 +638,37 @@ export default function History() {
           </button>
         </div>
 
-        {/* Mode A: Summary View */}
-        {!isFullTable && (
+        {dataPoints.length === 0 ? (
+          <div className="py-10 text-center text-sm text-[#505f76]">
+            {isThai ? 'ไม่มีรายการข้อมูลในตาราง' : 'No telemetry records available.'}
+          </div>
+        ) : !isFullTable ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-[#f2f3ff] text-[#505f76] font-semibold uppercase tracking-wider">
-                  <th className="py-3 px-4">{isThai ? 'วันที่' : 'Date'}</th>
-                  <th className="py-3 px-4">{isThai ? 'TVOC เฉลี่ย' : 'Average TVOC'}</th>
-                  <th className="py-3 px-4">{isThai ? 'PM2.5 สูงสุด' : 'Max PM2.5'}</th>
+                  <th className="py-3 px-4">{isThai ? 'วัน/เวลา' : 'Timestamp'}</th>
+                  {selectedMetrics.tvoc && <th className="py-3 px-4">{isThai ? 'TVOC เฉลี่ย' : 'Avg TVOC'}</th>}
+                  {selectedMetrics.pm25 && <th className="py-3 px-4">{isThai ? 'PM2.5' : 'PM2.5'}</th>}
+                  {selectedMetrics.eco2 && <th className="py-3 px-4">eCO2</th>}
                   <th className="py-3 px-4">{isThai ? 'ระดับสถานะ' : 'Level'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
-                {dataPoints.map((row, i) => (
+                {paginatedRows.map((row, i) => (
                   <tr key={i} className="hover:bg-[#f2f3ff]/40 transition-colors">
-                    <td className="py-3.5 px-4 font-semibold">{isThai ? row.dateTh : row.date}</td>
-                    <td className={`py-3.5 px-4 tabular-nums ${row.isWarning ? 'font-bold text-[#ba1a1a]' : 'font-medium'}`}>
-                      {row.avg}
-                    </td>
-                    <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.pm25}</td>
+                    <td className="py-3.5 px-4 font-semibold font-mono">{row.timestamp}</td>
+                    {selectedMetrics.tvoc && (
+                      <td className={`py-3.5 px-4 tabular-nums ${row.isWarning ? 'font-bold text-[#ba1a1a]' : 'font-medium'}`}>
+                        {row.avg}
+                      </td>
+                    )}
+                    {selectedMetrics.pm25 && (
+                      <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.pm25}</td>
+                    )}
+                    {selectedMetrics.eco2 && (
+                      <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.eco2}</td>
+                    )}
                     <td className="py-3.5 px-4">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold ${row.levelColor}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${row.dot}`} />
@@ -542,98 +679,79 @@ export default function History() {
                 ))}
               </tbody>
             </table>
-            <div className="mt-4 pt-3 border-t border-[#eaedff] flex items-center justify-between">
-              <span className="text-[12px] text-[#505f76]">{isThai ? 'แสดงสรุป 5 วันล่าสุด' : 'Showing recent 5 daily summaries'}</span>
-              <button
-                type="button"
-                onClick={() => setIsFullTable(true)}
-                className="inline-flex items-center gap-1 text-[#004ac6] hover:underline font-semibold text-xs cursor-pointer"
-              >
-                <span>{isThai ? 'ดูตารางเต็ม →' : 'View full table →'}</span>
-              </button>
-            </div>
           </div>
-        )}
-
-        {/* Mode B: Complete Full Telemetry Audit View */}
-        {isFullTable && (
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-[#f2f3ff] text-[#505f76] font-semibold uppercase tracking-wider">
-                  <th className="py-3 px-4">{isThai ? 'วันที่' : 'Date'}</th>
+                  <th className="py-3 px-4">{isThai ? 'วัน/เวลา' : 'Timestamp'}</th>
                   <th className="py-3 px-4">{isThai ? 'TVOC ต่ำสุด' : 'Min TVOC'}</th>
                   <th className="py-3 px-4">{isThai ? 'TVOC สูงสุด' : 'Max TVOC'}</th>
                   <th className="py-3 px-4">{isThai ? 'TVOC เฉลี่ย' : 'Avg TVOC'}</th>
-                  <th className="py-3 px-4">{isThai ? 'PM2.5 สูงสุด' : 'Max PM2.5'}</th>
+                  <th className="py-3 px-4">PM2.5</th>
+                  <th className="py-3 px-4">eCO2</th>
                   <th className="py-3 px-4">{isThai ? 'ระดับ' : 'Level'}</th>
-                  <th className="py-3 px-4">{isThai ? 'ความสมบูรณ์' : 'Coverage %'}</th>
                   <th className="py-3 px-4">P95</th>
                   <th className="py-3 px-4 text-right">{isThai ? 'จำนวนตัวอย่าง' : 'Samples'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
-                {dataPoints.map((row, i) => (
+                {paginatedRows.map((row, i) => (
                   <tr key={i} className={`hover:bg-[#f2f3ff]/40 transition-colors ${row.isWarning ? 'bg-[#ffdbcd]/15' : ''}`}>
-                    <td className="py-3.5 px-4 font-semibold">{isThai ? row.dateTh : row.date}</td>
+                    <td className="py-3.5 px-4 font-semibold font-mono">{row.timestamp}</td>
                     <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.min}</td>
                     <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.max}</td>
                     <td className={`py-3.5 px-4 tabular-nums ${row.isWarning ? 'font-bold text-[#ba1a1a]' : 'font-semibold'}`}>
                       {row.avg}
                     </td>
                     <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.pm25}</td>
+                    <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.eco2}</td>
                     <td className="py-3.5 px-4">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold ${row.levelColor}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${row.dot}`} />
                         {isThai ? row.levelTh : row.level}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-[#131b2e]">{row.coverage}</td>
                     <td className={`py-3.5 px-4 tabular-nums ${row.isWarning ? 'font-bold text-[#ba1a1a]' : 'text-[#131b2e]'}`}>{row.p95}</td>
                     <td className="py-3.5 px-4 text-right font-mono text-[#505f76]">{row.samples}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="mt-4 pt-3 border-t border-[#eaedff] flex items-center justify-between">
-              <span className="text-[12px] text-[#505f76]">{isThai ? 'แสดง 1-5 จาก 7 วัน' : 'Showing 1-5 of 7 days'}</span>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsFullTable(false)}
-                  className="inline-flex items-center gap-1 text-[#004ac6] hover:underline font-semibold text-xs cursor-pointer mr-2"
-                >
-                  <ArrowLeft size={14} />
-                  <span>{isThai ? 'ย่อกลับ' : 'Collapse'}</span>
-                </button>
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(1)}
-                    className={`w-7 h-7 rounded-full text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                      currentPage === 1 ? 'bg-[#004ac6] text-white shadow-xs' : 'text-[#505f76] hover:bg-[#eaedff]'
-                    }`}
-                  >
-                    1
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(2)}
-                    className={`w-7 h-7 rounded-full text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                      currentPage === 2 ? 'bg-[#004ac6] text-white shadow-xs' : 'text-[#505f76] hover:bg-[#eaedff]'
-                    }`}
-                  >
-                    2
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(2)}
-                    className="w-7 h-7 rounded-full text-[#505f76] hover:bg-[#eaedff] text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    ›
-                  </button>
-                </div>
-              </div>
+          </div>
+        )}
+
+        {/* Pagination Footer */}
+        {dataPoints.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-[#eaedff] flex items-center justify-between">
+            <span className="text-[12px] text-[#505f76]">
+              {isThai
+                ? `แสดง ${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, dataPoints.length)} จาก ${dataPoints.length} รายการ`
+                : `Showing ${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, dataPoints.length)} of ${dataPoints.length} records`}
+            </span>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="w-7 h-7 rounded-full text-[#505f76] hover:bg-[#eaedff] text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30"
+                aria-label="Previous page"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span className="px-2 text-xs font-semibold text-[#131b2e]">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="w-7 h-7 rounded-full text-[#505f76] hover:bg-[#eaedff] text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30"
+                aria-label="Next page"
+              >
+                <ChevronRight size={14} />
+              </button>
             </div>
           </div>
         )}
@@ -641,8 +759,12 @@ export default function History() {
 
       {/* Toast Feedback */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 bg-[#131b2e] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 animate-in fade-in slide-in-from-bottom-2 duration-150">
-          <Check size={18} className="text-[#00CC66]" />
+        <div
+          className={`fixed bottom-6 right-6 px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-[14px] z-50 ${
+            toastError ? 'bg-rose-700 text-white' : 'bg-[#131b2e] text-white'
+          }`}
+        >
+          {toastError ? <AlertCircle size={18} /> : <Check size={18} className="text-[#00CC66]" />}
           <span>{toastMsg}</span>
         </div>
       )}

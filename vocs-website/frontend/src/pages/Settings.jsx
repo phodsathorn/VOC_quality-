@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Sliders, Bell, Users, Clock, Settings as SettingsIcon, Check
+  Sliders, Bell, Users, Clock, Settings as SettingsIcon, Check, AlertCircle
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { Tabs } from '../components/ui';
@@ -25,14 +25,14 @@ const DEFAULT_THRESHOLDS = {
 };
 
 const DEFAULT_LINE_CONFIG = {
-  token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.token1234567890',
-  secret: '9df8e12a45b780cd3e45f912',
-  groupId: 'c839f10928b746a51ec94820d912f4',
+  token: '',
+  secret: '',
+  groupId: '',
 };
 
 const DEFAULT_TELEGRAM_CONFIG = {
-  botToken: '619283749:AAFn82k_w123498',
-  chatId: '-1001827461928',
+  botToken: '',
+  chatId: '',
 };
 
 const DEFAULT_EMAIL_CONFIG = {
@@ -104,6 +104,7 @@ export default function Settings() {
   const [userActionError, setUserActionError] = useState('');
   const [userActionLoading, setUserActionLoading] = useState(false);
   const [userActionSuccess, setUserActionSuccess] = useState('');
+  const [toastError, setToastError] = useState('');
 
   // Tab 5: General System Config
   const [generalConfig, setGeneralConfig] = useState(() => cached?.generalConfig || DEFAULT_GENERAL_CONFIG);
@@ -174,27 +175,33 @@ export default function Settings() {
       generalConfig,
       updated_at: new Date().toISOString(),
     };
-    try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
-    } catch { /* ignore */ }
-
+    setToastError('');
     try {
       await apiClient.put('/api/settings/config', payload);
-    } catch {
-      // Saved in localStorage even if backend is waking up
-    }
+      try {
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
+      } catch { /* ignore */ }
 
-    setSaved(true);
-    setHasChanges(false);
-    setUserActionSuccess(
-      lang === 'TH'
-        ? 'บันทึกและจำค่าตั้งค่าระบบลงฐานข้อมูลเรียบร้อยแล้ว ✓'
-        : 'System settings saved & persisted to database ✓'
-    );
-    setTimeout(() => {
-      setSaved(false);
-      setUserActionSuccess('');
-    }, 3000);
+      setSaved(true);
+      setHasChanges(false);
+      setUserActionSuccess(
+        lang === 'TH'
+          ? 'บันทึกและจำค่าตั้งค่าระบบลงฐานข้อมูลเรียบร้อยแล้ว ✓'
+          : 'System settings saved & persisted to database ✓'
+      );
+      setTimeout(() => {
+        setSaved(false);
+        setUserActionSuccess('');
+      }, 3000);
+    } catch (err) {
+      setToastError(
+        err.message ||
+          (lang === 'TH'
+            ? 'บันทึกการตั้งค่าลงฐานข้อมูลไม่สำเร็จ กรุณาลองใหม่'
+            : 'Failed to save settings to database. Please try again.')
+      );
+      setTimeout(() => setToastError(''), 4000);
+    }
   };
 
   const handleDiscard = () => {
@@ -272,22 +279,24 @@ export default function Settings() {
 
   const handleDeactivateUser = async (u) => {
     if (!window.confirm(lang === 'TH' ? `ยืนยันระงับบัญชี ${u.name}?` : `Suspend user ${u.name}?`)) return;
+    setToastError('');
     try {
       await apiClient.delete(`/api/users/${u.id}`);
       setUserActionSuccess(lang === 'TH' ? 'ระงับบัญชีผู้ใช้แล้ว' : 'User suspended');
       setTimeout(() => setUserActionSuccess(''), 3500);
       fetchUsers();
-    } catch {
-      // ignore
+    } catch (err) {
+      setToastError(err.message || (lang === 'TH' ? 'ระงับบัญชีผู้ใช้ไม่สำเร็จ' : 'Failed to suspend user'));
+      setTimeout(() => setToastError(''), 4000);
     }
   };
 
   const tabOptions = [
-    { id: 'thresholds', label: t('thresholds', 'Thresholds'), icon: Sliders },
-    { id: 'notifications', label: t('notifications', 'Notifications'), icon: Bell },
-    { id: 'sla', label: t('responseSla', 'Response SLA'), icon: Clock },
-    { id: 'users', label: t('users', 'Users'), icon: Users },
-    { id: 'general', label: t('general', 'General'), icon: SettingsIcon },
+    { id: 'thresholds', label: lang === 'TH' ? 'เกณฑ์แจ้งเตือน' : t('thresholds', 'Thresholds'), icon: Sliders },
+    { id: 'notifications', label: lang === 'TH' ? 'การแจ้งเตือน' : t('notifications', 'Notifications'), icon: Bell },
+    { id: 'sla', label: lang === 'TH' ? 'เวลาตอบสนอง (SLA)' : t('responseSla', 'Response SLA'), icon: Clock },
+    { id: 'users', label: lang === 'TH' ? 'ผู้ใช้งาน' : t('users', 'Users'), icon: Users },
+    { id: 'general', label: lang === 'TH' ? 'ทั่วไป' : t('general', 'General'), icon: SettingsIcon },
   ];
 
   return (
@@ -296,10 +305,12 @@ export default function Settings() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-[28px] font-bold text-[#131b2e] tracking-tight">
-            {t('settingsTitle', 'System Configuration')}
+            {lang === 'TH' ? 'การตั้งค่าระบบ' : t('settingsTitle', 'System Configuration')}
           </h1>
           <p className="text-[14px] text-[#505f76] mt-1">
-            {t('settingsSubtitle', 'Manage sensors, threshold parameters, escalation rules, and hardware alerting.')}
+            {lang === 'TH'
+              ? 'จัดการเกณฑ์เตือนเซนเซอร์ การแจ้งเตือน กฎการยกระดับเหตุการณ์ และบัญชีผู้ใช้งาน'
+              : t('settingsSubtitle', 'Manage sensors, threshold parameters, escalation rules, and hardware alerting.')}
           </p>
         </div>
       </div>
@@ -397,6 +408,13 @@ export default function Settings() {
         <div className="fixed top-20 right-8 z-50 bg-[#004ac6] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">
           <Check size={18} />
           <span className="text-[13px] font-medium">{userActionSuccess}</span>
+        </div>
+      )}
+
+      {toastError && (
+        <div className="fixed top-20 right-8 z-50 bg-rose-700 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">
+          <AlertCircle size={18} />
+          <span className="text-[13px] font-medium">{toastError}</span>
         </div>
       )}
 

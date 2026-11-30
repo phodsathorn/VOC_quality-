@@ -630,4 +630,18 @@ export default {
     ambientText: 'Ambient',
     iso16000RefText: 'Reference ISO-16000 • Electrostatic Array',
     modelVerText: 'Model v1.3',
+
+    // Common & Settings / Maintenance / Alerts parity keys
+    responseSla: 'Response SLA',
+    settingsTitle: 'System Settings',
+    settingsSubtitle: 'Configure thresholds, notifications, user accounts, and system parameters',
+    targetSensor: 'Target Sensor',
+    priority: 'Priority',
+    instructions: 'Instructions',
+    noData: 'No data available',
+    defaultTargetGroupId: 'Default Target Group ID',
+    sent: 'Sent',
+    sendTest: 'Send Test',
+    loading: 'Loading...',
+    inactive: 'Inactive',
 };
