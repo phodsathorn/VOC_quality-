@@ -7,6 +7,7 @@ export default function HeaderBar({
   setMobileMenuOpen,
   isDeviceOnline,
   activeAlertsCount,
+  lastUpdated,
 }) {
   const { t, isThai, lang, setLang } = useLanguage();
 
@@ -53,7 +54,7 @@ export default function HeaderBar({
       {/* Right: Updated time + Language toggle + Notifications Bell */}
       <div className="flex items-center gap-2 sm:gap-4 shrink-0">
         <span className="hidden md:inline-block text-[12px] font-medium text-[#505f76] select-none">
-          {t('updated', 'Updated')} {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}
+          {t('updated', 'Updated')} {(lastUpdated || new Date()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}
         </span>
 
         {/* TH/EN toggle */}

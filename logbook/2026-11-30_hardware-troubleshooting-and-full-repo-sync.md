@@ -55,3 +55,27 @@
 - [x] อัปโหลดโค้ด Firmware, Backend, Frontend, ผังวงจร และ Logbook ทั้งหมดขึ้น GitLab และ GitHub เรียบร้อย
 - [x] สร้างไฟล์ Checklist ส่งต่อให้ทีมตรวจสอบความพร้อมก่อนเริ่มทดลองที่ [`docs/testing/PRE_EXPERIMENT_HANDOVER_CHECKLIST.md`](file:///Users/urworld/paper_sensor_VOC/docs/testing/PRE_EXPERIMENT_HANDOVER_CHECKLIST.md)
 - [ ] ทำการทดลองเก็บข้อมูลสารเดี่ยว 4 ชนิดและสารผสม 2 ชนิดตามใบงาน 12 หน้า และ Export Excel/CSV สำหรับ Paper วิจัยและเทรนโมเดล AI
+
+---
+
+## อัปเดตเวลา 19:13 ICT — ตรวจสอบความสอดคล้องของเว็บไซต์ตาม Checklist และ README พร้อมแก้ไขจุดตกหล่น
+
+### สิ่งที่เปลี่ยน
+1. **`vocs-website/frontend/src/pages/DataCollection.jsx`:**
+   - แก้ไขบั๊กใน `fetchLiveTelemetry()` ที่เดิมไม่ได้คงค่า `active_low` ไว้ตอนซิงก์สถานะพัดลมจากเซิร์ฟเวอร์ (หลังผ่านไป 15 วินาที ทำให้ปุ่มทริกรีเลย์หลุดจาก `Active LOW` เป็น `Active HIGH`) โดยให้คงค่า `d.fans.active_low` หรือค่าเดิม (`prev.active_low ?? true`) เสมอ
+   - ตั้งค่า default parameter `nextActiveLow = fans.active_low ?? true` ใน `handleSetThreeFans()`
+2. **`vocs-website/backend/main.py`:**
+   - ปรับค่าเริ่มต้น fallback ของพัดลม 3 ตัวใน `ThreeFanControlBody`, `get_device_three_fans()`, และ `/api/ingest` ให้สอดคล้องกับ `BOX-001` และ Checklist (ปิดพัดลมทั้ง 3 ตัวเป็นค่าเริ่มต้น `False` และ `active_low: True`, preset `STAGE1_BASELINE_OFF`)
+   - แก้ไขค่าเริ่มต้นของ `fan_control_resp["active_low"]` ใน `/api/ingest` จาก `False` เป็น `True`
+3. **`vocs-website/frontend/src/components/Layout.jsx` & `HeaderBar.jsx`:**
+   - ปรับรอบการซิงก์สถานะอุปกรณ์/แจ้งเตือนเป็นทุก `3000ms` (3 วินาที) พร้อมส่ง `lastUpdated` ไปยัง `HeaderBar` เพื่อให้อัปเดตเวลาที่มุมขวาบนตรงตาม Checklist ส่วนที่ 3.1
+
+### เหตุผลและผลกระทบ
+- ป้องกันไม่ให้โหมด `Active LOW (0V=ติด)` บนหน้า `/data-collection` สลับกลับเป็น `Active HIGH` เองระหว่างการทดลอง
+- ให้ค่าเริ่มต้นพัดลมทั้ง 3 ตัวใน Backend ทุกเส้นทางปิดสนิท (`OFF`) และใช้ `Active LOW` ตรงตามพฤติกรรมบอร์ด ESP32 และบอร์ดรีเลย์ 5V
+
+### การตรวจสอบ
+- `npm.cmd --prefix vocs-website/frontend test`: ผ่านครบ 16/16 tests
+- `npm.cmd --prefix vocs-website/frontend run lint`: ผ่าน 0 errors (18 warnings)
+- `npm.cmd --prefix vocs-website/frontend run build`: คอมไพล์ผ่าน (`built in 1.88s`)
+- `python -m py_compile vocs-website/backend/main.py`: ผ่าน (Exit code 0)

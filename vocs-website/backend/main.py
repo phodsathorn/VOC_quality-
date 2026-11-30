@@ -1664,8 +1664,8 @@ _box_experiment_extras: dict = {
 
 
 class ThreeFanControlBody(BaseModel):
-    fan1: bool = True
-    fan2: bool = True
+    fan1: bool = False
+    fan2: bool = False
     fan3: bool = False
     auto_mode: bool = False
     preset: Optional[str] = "CUSTOM"
@@ -1686,14 +1686,15 @@ async def get_device_three_fans(box_id: str):
             pass
 
     state = _box_fan_states.get(box_id) or {
-        "fan1": True,
-        "fan2": True,
+        "fan1": False,
+        "fan2": False,
         "fan3": False,
         "fan1_pin": 25,
         "fan2_pin": 26,
         "fan3_pin": 4,
         "auto_mode": False,
-        "preset": "NORMAL",
+        "active_low": True,
+        "preset": "STAGE1_BASELINE_OFF",
         "apply_pending": False,
         "command_id": None,
         "updated_at": None,
@@ -2797,14 +2798,15 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     fan_state_entry = _box_fan_states.get(payload.box_id)
     if not fan_state_entry:
         fan_state_entry = {
-            "fan1": True,
-            "fan2": True,
+            "fan1": False,
+            "fan2": False,
             "fan3": False,
             "fan1_pin": 25,
             "fan2_pin": 26,
             "fan3_pin": 4,
             "auto_mode": False,
-            "preset": "NORMAL",
+            "active_low": True,
+            "preset": "STAGE1_BASELINE_OFF",
             "apply_pending": False,
             "command_id": None,
             "updated_at": None,
@@ -2817,7 +2819,7 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         "fan2": fan_state_entry["fan2"],
         "fan3": fan_state_entry["fan3"],
         "auto_mode": fan_state_entry["auto_mode"],
-        "active_low": fan_state_entry.get("active_low", False),
+        "active_low": fan_state_entry.get("active_low", True),
         "command_id": fan_state_entry.get("command_id"),
     }
     if fan_state_entry.get("apply_pending"):

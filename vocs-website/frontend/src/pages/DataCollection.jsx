@@ -167,16 +167,19 @@ export default function DataCollection() {
       // and only if the server has a real updated_at timestamp from a fan command
       const msSinceManualToggle = Date.now() - lastManualFanChangeRef.current;
       if (d.fans && msSinceManualToggle > 15000 && d.fans.updated_at) {
-        const nextFanState = {
-          fan1: Boolean(d.fans.fan1),
-          fan2: Boolean(d.fans.fan2),
-          fan3: Boolean(d.fans.fan3),
-          preset: d.fans.preset || 'CUSTOM',
-        };
-        setFans(nextFanState);
-        try {
-          localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFanState));
-        } catch { /* ignore */ }
+        setFans((prev) => {
+          const nextFanState = {
+            fan1: Boolean(d.fans.fan1),
+            fan2: Boolean(d.fans.fan2),
+            fan3: Boolean(d.fans.fan3),
+            active_low: d.fans.active_low !== undefined ? Boolean(d.fans.active_low) : (prev.active_low ?? true),
+            preset: d.fans.preset || 'CUSTOM',
+          };
+          try {
+            localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFanState));
+          } catch { /* ignore */ }
+          return nextFanState;
+        });
       }
 
       const env = d.environment || {};
@@ -212,7 +215,7 @@ export default function DataCollection() {
   }, [fetchLiveTelemetry]);
 
   // ─── Control 3 Fans (GPIO 25, GPIO 26, GPIO 4) ───
-  async function handleSetThreeFans(nextF1, nextF2, nextF3, presetName = 'CUSTOM', nextActiveLow = fans.active_low) {
+  async function handleSetThreeFans(nextF1, nextF2, nextF3, presetName = 'CUSTOM', nextActiveLow = fans.active_low ?? true) {
     const payload = {
       fan1: Boolean(nextF1),
       fan2: Boolean(nextF2),

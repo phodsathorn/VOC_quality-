@@ -28,6 +28,7 @@ export default function Layout({ children }) {
   const [toastAlert, setToastAlert] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isDeviceOnline, setIsDeviceOnline] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(() => new Date());
 
   const seenAlertIds = useRef(new Set());
   const isFirstRun = useRef(true);
@@ -131,12 +132,14 @@ export default function Layout({ children }) {
         }
       } catch (err) {
         console.warn('Alert poller notice:', err);
+      } finally {
+        setLastUpdated(new Date());
       }
     }
 
     checkAlertsRef.current = checkAlerts;
     checkAlerts();
-    timerId = setInterval(checkAlerts, 5000);
+    timerId = setInterval(checkAlerts, 3000);
     return () => clearInterval(timerId);
   }, []);
 
@@ -218,6 +221,7 @@ export default function Layout({ children }) {
           setMobileMenuOpen={setMobileMenuOpen}
           isDeviceOnline={isDeviceOnline}
           activeAlertsCount={unreadAlertsCount}
+          lastUpdated={lastUpdated}
         />
 
         {/* Floating Toast Notification */}
