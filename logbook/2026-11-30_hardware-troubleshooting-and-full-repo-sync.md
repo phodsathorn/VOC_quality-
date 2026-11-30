@@ -53,4 +53,5 @@
 
 ## สถานะและงานค้าง
 - [x] อัปโหลดโค้ด Firmware, Backend, Frontend, ผังวงจร และ Logbook ทั้งหมดขึ้น GitLab และ GitHub เรียบร้อย
+- [x] สร้างไฟล์ Checklist ส่งต่อให้ทีมตรวจสอบความพร้อมก่อนเริ่มทดลองที่ [`docs/testing/PRE_EXPERIMENT_HANDOVER_CHECKLIST.md`](file:///Users/urworld/paper_sensor_VOC/docs/testing/PRE_EXPERIMENT_HANDOVER_CHECKLIST.md)
 - [ ] ทำการทดลองเก็บข้อมูลสารเดี่ยว 4 ชนิดและสารผสม 2 ชนิดตามใบงาน 12 หน้า และ Export Excel/CSV สำหรับ Paper วิจัยและเทรนโมเดล AI
