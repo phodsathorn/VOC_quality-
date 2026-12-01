@@ -673,6 +673,53 @@ void performNuWebLogin() {
 }
 #endif
 
+// ─── Direct Pin Init + Background Auto-Retry (ไม่ต้องสแกนทุกขาแล้ว) ──
+#define CCS_SDA_PIN   21
+#define CCS_SCL_PIN   22
+#define ADS_SDA_PIN   32
+#define ADS_SCL_PIN   13
+
+bool isPmsReady = false;
+unsigned long lastSensorRetryMs = 0;
+const unsigned long SENSOR_RETRY_INTERVAL_MS = 15000;
+
+bool initCcs811Direct() {
+  Wire.begin(CCS_SDA_PIN, CCS_SCL_PIN);
+  Wire.setClock(100000);
+  if (ccs.begin(0x5B, &Wire)) {
+    isCcsReady = true; ccsFoundSda = CCS_SDA_PIN; ccsFoundScl = CCS_SCL_PIN; ccsActiveAddr = 0x5B;
+    return true;
+  }
+  if (ccs.begin(0x5A, &Wire)) {
+    isCcsReady = true; ccsFoundSda = CCS_SDA_PIN; ccsFoundScl = CCS_SCL_PIN; ccsActiveAddr = 0x5A;
+    return true;
+  }
+  return false;
+}
+
+bool initAds1115Direct() {
+  I2C2.begin(ADS_SDA_PIN, ADS_SCL_PIN);
+  I2C2.setClock(100000);
+  if (ads.begin(0x48, &I2C2)) {
+    isAdsReady = true; adsFoundSda = ADS_SDA_PIN; adsFoundScl = ADS_SCL_PIN;
+    return true;
+  }
+  return false;
+}
+
+void retryOfflineSensors() {
+  if (!isCcsReady && initCcs811Direct()) {
+    Serial.printf("[OK] CCS811 กลับมาทำงานแล้ว (SDA:%d, SCL:%d, 0x%02X)\n", ccsFoundSda, ccsFoundScl, ccsActiveAddr);
+  }
+  if (!isAdsReady && initAds1115Direct()) {
+    Serial.printf("[OK] ADS1115 กลับมาทำงานแล้ว (SDA:%d, SCL:%d, 0x48)\n", adsFoundSda, adsFoundScl);
+  }
+  if (!isPmsReady && aqi.begin_UART(&Serial2)) {
+    isPmsReady = true;
+    Serial.println("[OK] PMS5003 กลับมาทำงานแล้ว (UART2: RX=16, TX=17)");
+  }
+}
+
 // ─── Setup ───────────────────────────────────────────────────
 void setup() {
   // ปิดพัดลมทั้ง 3 ตัวทันทีตั้งแต่บรรทัดแรกของ setup() (High-Z INPUT) กันรีเลย์กระตุกติดตอนบูต
@@ -688,116 +735,24 @@ void setup() {
   digitalWrite(PMS_SET_PIN, HIGH);
 
   // 0. ADC Configuration for MQ Analog Sensors (ADC1: GPIO 33, 34, 36, 39)
-  // กำหนด Resolution 12-bit (0-4095) และ 11dB Attenuation (0 - 3.3V Full Scale)
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
 
   Serial.printf("\n[VOC] Booting %s (v%s) | Reset: %s\n", BOX_ID, FIRMWARE_VER, getResetReasonStr());
 
-  // ─────────────────────────────────────────────────────────────
-  // 1. ตรวจจับ I2C Bus #1 (Wire Controller 0) — เงียบ log ย่อย พิมพ์เฉพาะผลสรุป
-  // ─────────────────────────────────────────────────────────────
-  const I2cPinPair BUS1_PAIRS[] = {
-    { 21, 22, "Standard Bus (SDA:21, SCL:22)" },
-    { 22, 21, "Swapped Bus (SDA:22, SCL:21)" },
-    { 32, 13, "Circuit v2 Bus (SDA:32, SCL:13)" },
-    { 32, 12, "GPIO 32 (SDA), GPIO 12 (SCL)" },
-    { 12, 32, "GPIO 12 (SDA), GPIO 32 (SCL)" },
-    { 18, 19, "Legacy Alt Bus (SDA:18, SCL:19)" }
-  };
+  // 1. เปิดใช้งานเซนเซอร์ตามขาจริงโดยตรงทันที (ตัวไหนไม่พร้อมจะข้ามไปก่อนแล้วค่อยกลับมา retry ทีหลัง)
+  if (initCcs811Direct()) Serial.printf("[OK] CCS811  (SDA:%d, SCL:%d, 0x%02X)\n", ccsFoundSda, ccsFoundScl, ccsActiveAddr);
+  else                    Serial.println("[ERR] CCS811 ยังไม่พร้อม (ข้ามไปก่อน จะลองต่อใหม่ทุก 15 วิ)");
 
-  for (const auto& pair : BUS1_PAIRS) {
-    if (isCcsReady && isAdsReady) break;
-    Wire.begin(pair.sda, pair.scl);
-    Wire.setClock(100000);
-    delay(40);
-
-    for (uint8_t addr = 0x08; addr < 0x78; addr++) {
-      Wire.beginTransmission(addr);
-      if (Wire.endTransmission() == 0) {
-        if (addr == 0x48 && !isAdsReady) {
-          if (ads.begin(0x48, &Wire)) {
-            isAdsReady = true;
-            adsFoundSda = pair.sda; adsFoundScl = pair.scl;
-          }
-        } else if ((addr == 0x5A || addr == 0x5B) && !isCcsReady) {
-          if (ccs.begin(addr, &Wire)) {
-            isCcsReady = true;
-            ccsFoundSda = pair.sda; ccsFoundScl = pair.scl; ccsActiveAddr = addr;
-          }
-        }
-      }
-    }
-    if (isCcsReady || isAdsReady) {
-      int lockedSda = isCcsReady ? ccsFoundSda : adsFoundSda;
-      int lockedScl = isCcsReady ? ccsFoundScl : adsFoundScl;
-      Wire.begin(lockedSda, lockedScl);
-      break;
-    }
-  }
-
-  // ─────────────────────────────────────────────────────────────
-  // 2. ถ้าเซนเซอร์ตัวใดตัวหนึ่งยังไม่พบ ให้สแกน Bus #2 (I2C2 Controller 1)
-  // ─────────────────────────────────────────────────────────────
-  if (!isAdsReady || !isCcsReady) {
-    const I2cPinPair BUS2_PAIRS[] = {
-      { 32, 13, "Circuit v2 (SDA:32, SCL:13)" },
-      { 32, 12, "GPIO 32 (SDA), GPIO 12 (SCL)" },
-      { 12, 32, "GPIO 12 (SDA), GPIO 32 (SCL)" },
-      { 21, 22, "Standard Bus (SDA:21, SCL:22)" }
-    };
-
-    for (const auto& pair : BUS2_PAIRS) {
-      if (isAdsReady && isCcsReady) break;
-      if (pair.sda == adsFoundSda || pair.scl == adsFoundScl ||
-          pair.sda == ccsFoundSda || pair.scl == ccsFoundScl) {
-        continue;
-      }
-
-      I2C2.begin(pair.sda, pair.scl);
-      I2C2.setClock(100000);
-      delay(40);
-
-      for (uint8_t addr = 0x08; addr < 0x78; addr++) {
-        I2C2.beginTransmission(addr);
-        if (I2C2.endTransmission() == 0) {
-          if (addr == 0x48 && !isAdsReady) {
-            if (ads.begin(0x48, &I2C2)) {
-              isAdsReady = true;
-              adsFoundSda = pair.sda; adsFoundScl = pair.scl;
-            }
-          } else if ((addr == 0x5A || addr == 0x5B) && !isCcsReady) {
-            if (ccs.begin(addr, &I2C2)) {
-              isCcsReady = true;
-              ccsFoundSda = pair.sda; ccsFoundScl = pair.scl; ccsActiveAddr = addr;
-            }
-          }
-        }
-      }
-      if (isAdsReady && isCcsReady) {
-        break;
-      }
-    }
-  }
-
-  // สรุปสถานะฮาร์ดแวร์ครั้งเดียว (พิมพ์เฉพาะสิ่งสำคัญ / สิ่งที่มีปัญหา)
-  if (isAdsReady) Serial.printf("[OK] ADS1115 (SDA:%d, SCL:%d, 0x48)\n", adsFoundSda, adsFoundScl);
-  else            Serial.println("[ERR] ADS1115 ไม่พบ (ตรวจสาย SDA=32, SCL=13 และไฟเลี้ยง 3.3V)");
-
-  if (isCcsReady) Serial.printf("[OK] CCS811  (SDA:%d, SCL:%d, 0x%02X)\n", ccsFoundSda, ccsFoundScl, ccsActiveAddr);
-  else            Serial.println("[ERR] CCS811  ไม่พบ (ตรวจสาย SDA=21, SCL=22 และขา WAK->GND)");
-
-  // Fan control (ยืนยันปิดพัดลมทั้ง 3 ตัวไว้หลังสแกน I2C: GPIO 25, GPIO 26, และ GPIO 4)
-  fanExhaustPinSafe = true;
-  fanAuxPinSafe = true;
-  applyThreeFans(fan1State, fan2State, fan3State, false);
+  if (initAds1115Direct()) Serial.printf("[OK] ADS1115 (SDA:%d, SCL:%d, 0x48)\n", adsFoundSda, adsFoundScl);
+  else                     Serial.println("[ERR] ADS1115 ยังไม่พร้อม (ข้ามไปก่อน จะลองต่อใหม่ทุก 15 วิ)");
 
   // 2. Init DHT22 & PMS5003
-  int activeDhtPin = DHT_PIN;
-  dht = DHT(activeDhtPin, DHT_TYPE);
+  dht = DHT(DHT_PIN, DHT_TYPE);
   dht.begin();
-  if (!aqi.begin_UART(&Serial2)) {
-    Serial.println("[ERR] PMS5003 ไม่พบ (ตรวจสาย RX2=16, TX2=17, SET=23 และไฟ 5V)");
+  isPmsReady = aqi.begin_UART(&Serial2);
+  if (!isPmsReady) {
+    Serial.println("[ERR] PMS5003 ยังไม่พร้อม (ข้ามไปก่อน จะลองต่อใหม่ทุก 15 วิ)");
   }
 
   // 3. Wi-Fi Connection (ลดกำลังส่งเล็กน้อยเพื่อลดกระแสกระชากป้องกัน Brownout)
@@ -1260,7 +1215,11 @@ void loop() {
 
   unsigned long now = millis();
 
-  // 1. Session Polling
+  // 1. Session Polling & Background Retry สำหรับเซนเซอร์ที่ยังไม่พร้อม
+  if ((!isCcsReady || !isAdsReady || !isPmsReady) && (now - lastSensorRetryMs >= SENSOR_RETRY_INTERVAL_MS)) {
+    lastSensorRetryMs = now;
+    retryOfflineSensors();
+  }
   if (now - lastSessionPoll >= SESSION_POLL_MS) {
     lastSessionPoll = now;
     fetchActiveSession();
