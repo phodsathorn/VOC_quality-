@@ -704,6 +704,13 @@ bool initAds1115Direct() {
     isAdsReady = true; adsFoundSda = ADS_SDA_PIN; adsFoundScl = ADS_SCL_PIN;
     return true;
   }
+  // รองรับกรณีต่อ ADS1115 (0x48) ร่วมบัส I2C1 (SDA:21, SCL:22) กับ CCS811 ด้วย
+  Wire.begin(CCS_SDA_PIN, CCS_SCL_PIN);
+  Wire.setClock(100000);
+  if (ads.begin(0x48, &Wire)) {
+    isAdsReady = true; adsFoundSda = CCS_SDA_PIN; adsFoundScl = CCS_SCL_PIN;
+    return true;
+  }
   return false;
 }
 
