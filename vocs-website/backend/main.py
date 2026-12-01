@@ -2970,9 +2970,11 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         "active_low": fan_state_entry.get("active_low", True),
         "command_id": fan_state_entry.get("command_id"),
     }
+    now_ts = time.time()
     if fan_state_entry.get("apply_pending"):
         fan_control_resp["apply"] = True
         fan_state_entry["apply_pending"] = False
+        fan_state_entry["delivered_ts"] = now_ts
         if pool:
             try:
                 await pool.execute(
@@ -2985,14 +2987,39 @@ async def ingest_reading(payload: IngestPayload, request: Request):
                 )
             except Exception:
                 pass
-    elif not fan_state_entry.get("updated_at"):
-        # อัปเดตสถานะพัดลมตามค่าจริงที่บอร์ด ESP32 ส่งรายงานมา เฉพาะตอนที่ยังไม่มีการสั่งงานจากหน้าเว็บ
-        if payload.fan1 is not None:
-            fan_state_entry["fan1"] = bool(payload.fan1)
-        if payload.fan2 is not None:
-            fan_state_entry["fan2"] = bool(payload.fan2)
-        if payload.fan3 is not None:
-            fan_state_entry["fan3"] = bool(payload.fan3)
+    else:
+        # ซิ้งสถานะพัดลมบนเว็บให้ตรงกับฮาร์ดแวร์จริงจาก ESP32 เสมอ (เว้นช่วง 6 วิหลังส่งคำสั่งจากเว็บเพื่อรอ ESP32 ทำงาน)
+        delivered_ts = float(fan_state_entry.get("delivered_ts") or 0)
+        if (now_ts - delivered_ts) > 6.0 and (
+            payload.fan1 is not None or payload.fan2 is not None or payload.fan3 is not None
+        ):
+            new_f1 = bool(payload.fan1) if payload.fan1 is not None else bool(fan_state_entry.get("fan1", False))
+            new_f2 = bool(payload.fan2) if payload.fan2 is not None else bool(fan_state_entry.get("fan2", False))
+            new_f3 = bool(payload.fan3) if payload.fan3 is not None else bool(fan_state_entry.get("fan3", False))
+            changed = (
+                new_f1 != bool(fan_state_entry.get("fan1", False))
+                or new_f2 != bool(fan_state_entry.get("fan2", False))
+                or new_f3 != bool(fan_state_entry.get("fan3", False))
+            )
+            if changed:
+                fan_state_entry["fan1"] = new_f1
+                fan_state_entry["fan2"] = new_f2
+                fan_state_entry["fan3"] = new_f3
+                fan_state_entry["preset"] = "HARDWARE_SYNC" if (new_f1 or new_f2 or new_f3) else "STAGE1_BASELINE_OFF"
+                fan_state_entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+                _dashboard_cache.clear()
+                if pool:
+                    try:
+                        await pool.execute(
+                            """
+                            INSERT INTO maintenance_state (key, state, updated_at)
+                            VALUES ($1, $2::jsonb, NOW())
+                            ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
+                            """,
+                            f"fans:{payload.box_id}", json.dumps(fan_state_entry),
+                        )
+                    except Exception:
+                        pass
 
     return {
         "status": "ok",

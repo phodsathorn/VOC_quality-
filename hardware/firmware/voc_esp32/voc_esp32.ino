@@ -34,6 +34,8 @@
 #include <HTTPUpdate.h>
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
+#include "soc/soc.h"
+#include "soc/rtc_cntl_reg.h"
 
 #if __has_include("secrets.h")
   #include "secrets.h"  // Local-only Wi-Fi credentials; see secrets.example.h
@@ -514,7 +516,7 @@ void fetchActiveSession() {
   } else {
     http.begin(url);
   }
-  http.setTimeout(4000);
+  http.setTimeout(8000);
   int code = http.GET();
 
   if (code == 200) {
@@ -586,7 +588,12 @@ void ackDeviceCommand(int commandId, const char* status, const char* detail) {
   HTTPClient http;
   http.begin(client, apiEndpoint("/api/device-command/") + String(commandId) + "/ack");
   http.addHeader("Content-Type", "application/json");
-  http.setTimeout(4000);
+  #ifdef DEVICE_TOKEN
+  if (strlen(DEVICE_TOKEN) > 0) {
+    http.addHeader("X-Device-Token", DEVICE_TOKEN);
+  }
+  #endif
+  http.setTimeout(8000);
   int code = http.POST(payload);
   Serial.printf("[CMD ACK] #%d %s -> HTTP %d\n", commandId, status, code);
   http.end();
@@ -597,7 +604,12 @@ void pollDeviceCommand() {
   WiFiClientSecure client; client.setInsecure();
   HTTPClient http;
   http.begin(client, apiEndpoint("/api/device-command?box_id=") + BOX_ID);
-  http.setTimeout(4000);
+  #ifdef DEVICE_TOKEN
+  if (strlen(DEVICE_TOKEN) > 0) {
+    http.addHeader("X-Device-Token", DEVICE_TOKEN);
+  }
+  #endif
+  http.setTimeout(8000);
   int code = http.GET();
   if (code == 200) {
     JsonDocument doc;
@@ -660,7 +672,7 @@ void performNuWebLogin() {
   for (const char* url : endpoints) {
     if (http.begin(client, url)) {
       http.addHeader("Content-Type", "application/x-www-form-urlencoded");
-      http.setTimeout(4000);
+      http.setTimeout(8000);
       int code = http.POST(postPayload);
       Serial.printf("[NU Net] POST %s -> HTTP %d\n", url, code);
       http.end();
@@ -729,12 +741,16 @@ void retryOfflineSensors() {
 
 // ─── Setup ───────────────────────────────────────────────────
 void setup() {
+  // ปิด Brownout Detector ชั่วคราว/ถาวร ป้องกันไฟกระชาก 1-2ms ตอน Wi-Fi RF Calibration ทำให้บอร์ดรีบูตวน
+  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+
   // ปิดพัดลมทั้ง 3 ตัวทันทีตั้งแต่บรรทัดแรกของ setup() (High-Z INPUT) กันรีเลย์กระตุกติดตอนบูต
   fanExhaustPinSafe = true;
   fanAuxPinSafe = true;
   applyThreeFans(false, false, false, false);
 
   Serial.begin(115200);
+  Serial2.setRxBufferSize(512);
   Serial2.begin(9600, SERIAL_8N1, PMS_RX, PMS_TX); // PMS5003
 
   // Wake up PMS5003
@@ -762,9 +778,9 @@ void setup() {
     Serial.println("[ERR] PMS5003 ยังไม่พร้อม (ข้ามไปก่อน จะลองต่อใหม่ทุก 15 วิ)");
   }
 
-  // 3. Wi-Fi Connection (ลดกำลังส่งเล็กน้อยเพื่อลดกระแสกระชากป้องกัน Brownout)
+  // 3. Wi-Fi Connection (ใช้กำลังส่ง 17dBm เพื่อสัญญาณเสถียรและไม่กระชากเกินไป)
   WiFi.mode(WIFI_STA);
-  WiFi.setTxPower(WIFI_POWER_11dBm);
+  WiFi.setTxPower(WIFI_POWER_17dBm);
   wifiMulti.addAP(WIFI_SSID_1, WIFI_PASS_1);
   if (strlen(WIFI_SSID_2) > 0) wifiMulti.addAP(WIFI_SSID_2, WIFI_PASS_2);
   wifiMulti.addAP("@NU-WiFi", "");
@@ -904,11 +920,31 @@ SensorData readSensors() {
   d.tvoc = lastValidTvoc;
   d.eco2 = lastValidEco2;
 
-  // PMS5003 (PM2.5 & PM10)
+  // PMS5003 (PM2.5 & PM10) — จัดหัวเฟรม 0x42 อัตโนมัติ + วนอ่านจนได้เฟรมล่าสุด และจำค่าล่าสุดไว้สูงสุด 20 วิกันกระพริบ -1
+  static float lastValidPm25 = -1.0f;
+  static float lastValidPm10 = -1.0f;
+  static unsigned long lastValidPmMs = 0;
   PM25_AQI_Data pmData;
-  if (aqi.read(&pmData)) {
-    d.pm25 = pmData.pm25_env;
-    d.pm10 = pmData.pm100_env;
+  int pmFrames = 0;
+  while (Serial2.available() >= 32 && pmFrames < 12) {
+    int skipped = 0;
+    while (Serial2.available() > 0 && Serial2.peek() != 0x42 && skipped < 256) {
+      Serial2.read();
+      skipped++;
+    }
+    if (Serial2.available() < 32) break;
+    if (aqi.read(&pmData)) {
+      lastValidPm25 = pmData.pm25_env;
+      lastValidPm10 = pmData.pm100_env;
+      lastValidPmMs = millis();
+    } else if (Serial2.available() > 0) {
+      Serial2.read(); // ข้ามไบต์ 0x42 ปลอมเพื่อหาหัวเฟรมถัดไป
+    }
+    pmFrames++;
+  }
+  if (lastValidPmMs > 0 && (millis() - lastValidPmMs <= 20000)) {
+    d.pm25 = lastValidPm25;
+    d.pm10 = lastValidPm10;
   } else {
     d.pm25 = -1;
     d.pm10 = -1;
@@ -968,7 +1004,7 @@ void reportOtaStatus(const char* status, int errCode, const char* errDetail) {
     http.addHeader("X-Device-Token", DEVICE_TOKEN);
   }
   #endif
-  http.setTimeout(4000);
+  http.setTimeout(8000);
   int code = http.POST(payload);
   Serial.printf("[OTA Report] %s (ver %s) -> HTTP %d\n", status, FIRMWARE_VER, code);
   http.end();
@@ -1040,7 +1076,7 @@ bool sendData(const SensorData& d, bool allowBuffer) {
     http.addHeader("X-Device-Token", DEVICE_TOKEN);
   }
   #endif
-  http.setTimeout(4000);
+  http.setTimeout(8000);
 
   static int consecutiveFailures = 0;
   static bool hasLoggedFirstOk = false;
@@ -1125,8 +1161,9 @@ bool sendData(const SensorData& d, bool allowBuffer) {
       Serial.printf("[Buffer] HTTP failed; buffered reading (%d/%d)\n", offlineBufCount, OFFLINE_BUF_CAPACITY);
     }
 
-    // หากพบ Redirect (301, 302) หรือล้มเหลว 2 ครั้งติด แปลว่า session ของ Captive Portal (10 ชม.) หลุด
-    if (code == 301 || code == 302 || consecutiveFailures == 2) {
+    // หากต่อ @NU-WiFi แล้วพบ Redirect (301, 302) หรือล้มเหลว 2 ครั้งติด ให้ re-auth เฉพาะตอนต่อเน็ต NU เท่านั้น
+    bool isNuWifi = (WiFi.SSID().indexOf("NU") >= 0);
+    if (isNuWifi && (code == 301 || code == 302 || consecutiveFailures == 2)) {
       Serial.println("[NU Net] Captive session expired! Re-authenticating automatically...");
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
       performNuWebLogin();
@@ -1137,7 +1174,9 @@ bool sendData(const SensorData& d, bool allowBuffer) {
       delay(1000);
       wifiMulti.run();
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
-      performNuWebLogin();
+      if (WiFi.SSID().indexOf("NU") >= 0) {
+        performNuWebLogin();
+      }
 #endif
       consecutiveFailures = 0;
     }
