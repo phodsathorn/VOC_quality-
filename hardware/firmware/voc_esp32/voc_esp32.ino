@@ -692,12 +692,11 @@ void setup() {
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
 
-  Serial.println("\n[VOC] Starting E-Nose v2 (Dual-Bus Independent Hardware Scanner)...");
+  Serial.printf("\n[VOC] Booting %s (v%s) | Reset: %s\n", BOX_ID, FIRMWARE_VER, getResetReasonStr());
 
   // ─────────────────────────────────────────────────────────────
-  // 1. ตรวจจับ I2C Bus #1 (Wire Controller 0) — ห้ามแตะขา GPIO 25, 26, 4 ของพัดลมเด็ดขาด!
+  // 1. ตรวจจับ I2C Bus #1 (Wire Controller 0) — เงียบ log ย่อย พิมพ์เฉพาะผลสรุป
   // ─────────────────────────────────────────────────────────────
-  Serial.println("[I2C] --- Probing Bus #1 (Wire) ---");
   const I2cPinPair BUS1_PAIRS[] = {
     { 21, 22, "Standard Bus (SDA:21, SCL:22)" },
     { 22, 21, "Swapped Bus (SDA:22, SCL:21)" },
@@ -709,7 +708,6 @@ void setup() {
 
   for (const auto& pair : BUS1_PAIRS) {
     if (isCcsReady && isAdsReady) break;
-    Serial.printf("[I2C Bus 1] Testing %s ...\n", pair.name);
     Wire.begin(pair.sda, pair.scl);
     Wire.setClock(100000);
     delay(40);
@@ -717,30 +715,22 @@ void setup() {
     for (uint8_t addr = 0x08; addr < 0x78; addr++) {
       Wire.beginTransmission(addr);
       if (Wire.endTransmission() == 0) {
-        Serial.printf("   -> พบอุปกรณ์บน Bus 1 ที่แอดเดรส: 0x%02X (SDA:%d, SCL:%d)", addr, pair.sda, pair.scl);
         if (addr == 0x48 && !isAdsReady) {
-          Serial.print(" → ADS1115");
           if (ads.begin(0x48, &Wire)) {
             isAdsReady = true;
             adsFoundSda = pair.sda; adsFoundScl = pair.scl;
-            Serial.print(" [INIT OK on Wire]");
           }
         } else if ((addr == 0x5A || addr == 0x5B) && !isCcsReady) {
-          Serial.print(" → CCS811");
           if (ccs.begin(addr, &Wire)) {
             isCcsReady = true;
             ccsFoundSda = pair.sda; ccsFoundScl = pair.scl; ccsActiveAddr = addr;
-            Serial.print(" [INIT OK on Wire]");
           }
         }
-        Serial.println();
       }
     }
-    // ถ้าเจอเซนเซอร์ตัวใดตัวหนึ่งบน Bus 1 ให้ล็อกขานี้ไว้สำหรับ Wire ถาวร
     if (isCcsReady || isAdsReady) {
       int lockedSda = isCcsReady ? ccsFoundSda : adsFoundSda;
       int lockedScl = isCcsReady ? ccsFoundScl : adsFoundScl;
-      Serial.printf("[I2C Bus 1] >> Lock-in Wire to SDA:%d, SCL:%d <<\n", lockedSda, lockedScl);
       Wire.begin(lockedSda, lockedScl);
       break;
     }
@@ -748,10 +738,8 @@ void setup() {
 
   // ─────────────────────────────────────────────────────────────
   // 2. ถ้าเซนเซอร์ตัวใดตัวหนึ่งยังไม่พบ ให้สแกน Bus #2 (I2C2 Controller 1)
-  //    (ห้ามแตะ GPIO 25, 26, 4 ของพัดลมเด็ดขาด!)
   // ─────────────────────────────────────────────────────────────
   if (!isAdsReady || !isCcsReady) {
-    Serial.println("\n[I2C] --- Probing Bus #2 (I2C2 Controller 1) for remaining sensor ---");
     const I2cPinPair BUS2_PAIRS[] = {
       { 32, 13, "Circuit v2 (SDA:32, SCL:13)" },
       { 32, 12, "GPIO 32 (SDA), GPIO 12 (SCL)" },
@@ -761,13 +749,11 @@ void setup() {
 
     for (const auto& pair : BUS2_PAIRS) {
       if (isAdsReady && isCcsReady) break;
-      // ข้ามคู่ขาที่ Bus 1 ล็อกไว้แล้ว
       if (pair.sda == adsFoundSda || pair.scl == adsFoundScl ||
           pair.sda == ccsFoundSda || pair.scl == ccsFoundScl) {
         continue;
       }
 
-      Serial.printf("[I2C Bus 2] Testing %s ...\n", pair.name);
       I2C2.begin(pair.sda, pair.scl);
       I2C2.setClock(100000);
       delay(40);
@@ -775,123 +761,74 @@ void setup() {
       for (uint8_t addr = 0x08; addr < 0x78; addr++) {
         I2C2.beginTransmission(addr);
         if (I2C2.endTransmission() == 0) {
-          Serial.printf("   -> พบอุปกรณ์บน Bus 2 ที่แอดเดรส: 0x%02X (SDA:%d, SCL:%d)", addr, pair.sda, pair.scl);
           if (addr == 0x48 && !isAdsReady) {
-            Serial.print(" → ADS1115");
             if (ads.begin(0x48, &I2C2)) {
               isAdsReady = true;
               adsFoundSda = pair.sda; adsFoundScl = pair.scl;
-              Serial.print(" [INIT OK on I2C2]");
             }
           } else if ((addr == 0x5A || addr == 0x5B) && !isCcsReady) {
-            Serial.print(" → CCS811");
             if (ccs.begin(addr, &I2C2)) {
               isCcsReady = true;
               ccsFoundSda = pair.sda; ccsFoundScl = pair.scl; ccsActiveAddr = addr;
-              Serial.print(" [INIT OK on I2C2]");
             }
           }
-          Serial.println();
         }
       }
       if (isAdsReady && isCcsReady) {
-        int locked2Sda = isAdsReady ? adsFoundSda : ccsFoundSda;
-        int locked2Scl = isAdsReady ? adsFoundScl : ccsFoundScl;
-        Serial.printf("[I2C Bus 2] >> Lock-in I2C2 to SDA:%d, SCL:%d <<\n", locked2Sda, locked2Scl);
         break;
       }
     }
   }
 
-  // สรุปสถานะฮาร์ดแวร์ I2C
-  Serial.println("\n══════════════════════════════════════════════════════════");
-  if (isAdsReady) {
-    Serial.printf("  ✅ ADS1115: สำเร็จบน SDA=%d, SCL=%d (Addr: 0x48)\n", adsFoundSda, adsFoundScl);
-  } else {
-    Serial.println("  ❌ ADS1115: ไม่พบบนคู่ขาใดเลย (ตรวจเช็คไฟเลี้ยง 5V/3.3V และ GND)");
-  }
+  // สรุปสถานะฮาร์ดแวร์ครั้งเดียว (พิมพ์เฉพาะสิ่งสำคัญ / สิ่งที่มีปัญหา)
+  if (isAdsReady) Serial.printf("[OK] ADS1115 (SDA:%d, SCL:%d, 0x48)\n", adsFoundSda, adsFoundScl);
+  else            Serial.println("[ERR] ADS1115 ไม่พบ (ตรวจสาย SDA=32, SCL=13 และไฟเลี้ยง 3.3V)");
 
-  if (isCcsReady) {
-    Serial.printf("  ✅ CCS811:  สำเร็จบน SDA=%d, SCL=%d (Addr: 0x%02X)\n", ccsFoundSda, ccsFoundScl, ccsActiveAddr);
-  } else {
-    Serial.println("  ❌ CCS811:  ไม่พบบนบัส (อย่าลืมต่อขา WAKE ลง GND เสมอ)");
-  }
-  Serial.println("══════════════════════════════════════════════════════════\n");
+  if (isCcsReady) Serial.printf("[OK] CCS811  (SDA:%d, SCL:%d, 0x%02X)\n", ccsFoundSda, ccsFoundScl, ccsActiveAddr);
+  else            Serial.println("[ERR] CCS811  ไม่พบ (ตรวจสาย SDA=21, SCL=22 และขา WAK->GND)");
 
   // Fan control (ยืนยันปิดพัดลมทั้ง 3 ตัวไว้หลังสแกน I2C: GPIO 25, GPIO 26, และ GPIO 4)
   fanExhaustPinSafe = true;
   fanAuxPinSafe = true;
   applyThreeFans(fan1State, fan2State, fan3State, false);
-  Serial.println("[OK] 3-Fan Relays initialized (ALL OFF / High-Z) on GPIO 25 (IN1), GPIO 26 (IN2), and GPIO 4 (IN3)");
 
-  // 2. Init DHT22 & PMS5003 (GPIO 27 สำหรับ DHT22)
+  // 2. Init DHT22 & PMS5003
   int activeDhtPin = DHT_PIN;
   dht = DHT(activeDhtPin, DHT_TYPE);
   dht.begin();
-  Serial.printf("[OK] DHT22 initialized on GPIO %d\n", activeDhtPin);
   if (!aqi.begin_UART(&Serial2)) {
-    Serial.println("[ERR] PMS5003 not found on UART2.");
-  } else {
-    Serial.println("[OK] PMS5003 ready on UART2");
+    Serial.println("[ERR] PMS5003 ไม่พบ (ตรวจสาย RX2=16, TX2=17, SET=23 และไฟ 5V)");
   }
 
-  // 3. Wi-Fi Scanner & Connection (รองรับทั้ง Open Wi-Fi มหาวิทยาลัย และ Hotspot)
+  // 3. Wi-Fi Connection (ลดกำลังส่งเล็กน้อยเพื่อลดกระแสกระชากป้องกัน Brownout)
   WiFi.mode(WIFI_STA);
-  // ลงทะเบียน AP เข้า wifiMulti เสมอ เพื่อให้ wifiMulti.run() ใน loop ทำงานได้ไม่ตัดสาย!
+  WiFi.setTxPower(WIFI_POWER_11dBm);
   wifiMulti.addAP(WIFI_SSID_1, WIFI_PASS_1);
   if (strlen(WIFI_SSID_2) > 0) wifiMulti.addAP(WIFI_SSID_2, WIFI_PASS_2);
   wifiMulti.addAP("@NU-WiFi", "");
   wifiMulti.addAP("NU-WiFi", "");
 
-  Serial.println("\n[WiFi] Scanning nearby 2.4GHz networks...");
-  int n = WiFi.scanNetworks();
-  Serial.printf("[WiFi] Found %d networks nearby:\n", n);
-  String targetSSID = "";
-  String targetPass = "";
-  bool targetFound = false;
-
-  for (int i = 0; i < n && i < 12; ++i) {
-    String foundSsid = WiFi.SSID(i);
-    int32_t rssi = WiFi.RSSI(i);
-    bool isOpen = (WiFi.encryptionType(i) == WIFI_AUTH_OPEN);
-    Serial.printf("   %2d) %-20s (%d dBm)%s\n", i + 1, foundSsid.c_str(), rssi, isOpen ? " [OPEN]" : "");
-
-    // ตรวจจับชื่อ SSID ที่ตรงกับการตั้งค่า
-    if (!targetFound) {
-      if (foundSsid == WIFI_SSID_1 || foundSsid == "@NU-WiFi" || foundSsid == "NU-WiFi" || foundSsid == "@NU-Web") {
-        targetSSID = foundSsid;
-        targetPass = (foundSsid == WIFI_SSID_1) ? WIFI_PASS_1 : "";
-        targetFound = true;
-      } else if (strlen(WIFI_SSID_2) > 0 && foundSsid == WIFI_SSID_2) {
-        targetSSID = foundSsid;
-        targetPass = WIFI_PASS_2;
-        targetFound = true;
-      }
-    }
-  }
-
-  if (targetFound) {
-    Serial.printf("[WiFi] Connecting to detected network: %s ...\n", targetSSID.c_str());
-    if (targetPass.length() == 0) {
-      WiFi.begin(targetSSID.c_str()); // Open Wi-Fi ไม่มีรหัสผ่าน
-    } else {
-      WiFi.begin(targetSSID.c_str(), targetPass.c_str());
-    }
+  Serial.printf("[WiFi] Connecting to %s ...\n", WIFI_SSID_1);
+  if (strlen(WIFI_PASS_1) == 0) {
+    WiFi.begin(WIFI_SSID_1);
   } else {
-    Serial.println("[WiFi] Target SSID not found in scan; attempting WiFiMulti list...");
-    wifiMulti.run();
+    WiFi.begin(WIFI_SSID_1, WIFI_PASS_1);
   }
 
   int wifiRetry = 0;
-  while (WiFi.status() != WL_CONNECTED && wifiRetry < 30) {
+  while (WiFi.status() != WL_CONNECTED && wifiRetry < 20) {
     delay(500);
-    Serial.print(".");
     wifiRetry++;
   }
+  if (WiFi.status() != WL_CONNECTED) {
+    wifiMulti.run();
+  }
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("\n[WiFi] Connected to: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    Serial.printf("[WiFi] Connected: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
-    performNuWebLogin();
+    if (WiFi.SSID().indexOf("NU") >= 0) {
+      performNuWebLogin();
+    }
 #endif
 
     // CORE_SPEC 6.5: Verify Dual-Partition Boot & Cancel Hardware Rollback
@@ -899,13 +836,13 @@ void setup() {
     esp_ota_img_states_t ota_state;
     if (esp_ota_get_state_partition(runningPart, &ota_state) == ESP_OK) {
       if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
-        Serial.println("[OTA System] New firmware partition verified! Marking boot as VALID.");
+        Serial.println("[OTA] New firmware verified -> VALID");
         esp_ota_mark_app_valid_cancel_rollback();
         reportOtaStatus("SUCCESS", 0, "Dual-partition boot verified and confirmed");
       }
     }
   } else {
-    Serial.println("\n[WiFi] Waiting for network connection in background...");
+    Serial.println("[ERR] WiFi ยังเชื่อมต่อไม่ได้ (จะพยายามต่อใหม่ในเบื้องหลัง)");
   }
   
   // 4. Init Web OTA & ArduinoOTA
@@ -1144,18 +1081,29 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   http.setTimeout(4000);
 
   static int consecutiveFailures = 0;
+  static bool hasLoggedFirstOk = false;
+  static String lastAiPred = "";
   int code = http.POST(payload);
   if (code == 200) {
+    bool recoveredFromError = (consecutiveFailures > 0);
     consecutiveFailures = 0;
     String resp = http.getString();
-    Serial.printf("[OK] T:%.1f RH:%.0f | TVOC:%.0f PM25:%.0f | CO:%d\n", d.temp, d.rh, d.tvoc, d.pm25, d.mics_co);
+    // พิมพ์สถานะปกติแค่ครั้งแรก หรือตอนเพิ่งกู้คืนจาก Error เท่านั้น (ไม่ให้รก Serial Monitor)
+    if (!hasLoggedFirstOk || recoveredFromError) {
+      hasLoggedFirstOk = true;
+      Serial.printf("[ONLINE] Streaming OK -> T:%.1f RH:%.0f | TVOC:%.0f PM25:%.0f | MQ3:%d CO:%d\n",
+                    d.temp, d.rh, d.tvoc, d.pm25, d.mq3, d.mics_co);
+    }
     
-    // Parse AI prediction
+    // Parse AI prediction (พิมพ์เฉพาะเมื่อผลทำนายเปลี่ยนไปจากเดิม)
     JsonDocument resp_doc;
     if (deserializeJson(resp_doc, resp) == DeserializationError::Ok) {
       const char* pred = resp_doc["ai"]["prediction"] | "—";
       float conf       = resp_doc["ai"]["confidence"] | 0.0;
-      Serial.printf("[AI]  %s (%.1f%%)\n", pred, conf);
+      if (lastAiPred != String(pred)) {
+        lastAiPred = String(pred);
+        Serial.printf("[AI] Status changed -> %s (%.1f%%)\n", pred, conf);
+      }
 
       // ─── Instant 3-Fan Remote Actuation Piggyback ────────────
       if (resp_doc["fan_control"].is<JsonObject>()) {
