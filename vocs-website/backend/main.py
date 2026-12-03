@@ -541,73 +541,91 @@ async def sla_escalation_monitor_task():
         await asyncio.sleep(15)
 
 
+async def check_offline_devices_once(pool) -> None:
+    """Single watchdog sweep: trigger new offline alerts and keep existing open offline durations up to date."""
+    if not pool:
+        return
+    from routers.alerts import build_offline_alert_message
+
+    offline_rows = await pool.fetch(
+        f"""
+        SELECT box_id, last_seen,
+               GREATEST(0, EXTRACT(EPOCH FROM (NOW() - last_seen))::int) AS seconds_offline
+        FROM devices
+        WHERE is_active = TRUE
+          AND last_seen IS NOT NULL
+          AND last_seen < NOW() - INTERVAL '{int(DEVICE_OFFLINE_THRESHOLD_SEC)} seconds'
+        """
+    )
+    for dev in offline_rows:
+        b_id = dev["box_id"]
+        sec_off = max(0, int(dev["seconds_offline"] or 0))
+        msg = build_offline_alert_message(b_id, sec_off)
+        existing = await pool.fetchrow(
+            """
+            SELECT id, message FROM alerts
+            WHERE box_id = $1
+              AND message LIKE '%ขาดการเชื่อมต่อ (Offline%'
+              AND status IN ('Active', 'Acknowledged', 'In progress')
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            b_id
+        )
+        if existing:
+            if existing.get("message") != msg:
+                await pool.execute(
+                    "UPDATE alerts SET message = $1 WHERE id = $2",
+                    msg, existing["id"]
+                )
+        else:
+            now_utc = datetime.now(timezone.utc)
+            sla_deadline = now_utc + timedelta(minutes=10)
+            row = await pool.fetchrow(
+                """
+                INSERT INTO alerts (box_id, level, message, status, sla_deadline, is_sla_breached, source_screen)
+                VALUES ($1, 'High', $2, 'Active', $3, FALSE, 'System Watchdog')
+                RETURNING id
+                """,
+                b_id, msg, sla_deadline
+            )
+            alert_id = row["id"]
+            await record_audit_event(
+                action="DEVICE_OFFLINE_DETECTED",
+                resource_type="DEVICE",
+                resource_id=b_id,
+                details={"box_id": b_id, "alert_id": alert_id, "seconds_offline": sec_off},
+                status="TRIGGERED"
+            )
+            try:
+                sub_rows = await pool.fetch(
+                    "SELECT line_user_id FROM line_subscribers WHERE box_id = $1 AND is_active = TRUE",
+                    b_id
+                )
+                sub_ids = [r["line_user_id"] for r in sub_rows]
+                await send_escalation_alert_async({
+                    "id": alert_id,
+                    "box_id": b_id,
+                    "level": "High",
+                    "message": msg,
+                    "created_at": now_utc.isoformat()
+                }, sub_ids)
+            except Exception:
+                pass
+
+
 async def device_offline_watchdog_task():
     """
     Phase 5B: Automatic Device Offline Detection & Watchdog
     Checks all registered devices every 20 seconds. If a device has not sent
     telemetry for over DEVICE_OFFLINE_THRESHOLD_SEC (45s), an automatic High alert
-    is triggered and broadcasted to LINE.
+    is triggered and broadcasted to LINE, and its elapsed offline duration is kept updated.
     """
     while True:
         try:
             pool = await get_pool()
             if pool:
-                offline_rows = await pool.fetch(
-                    f"""
-                    SELECT box_id, last_seen,
-                           EXTRACT(EPOCH FROM (NOW() - last_seen))::int AS seconds_offline
-                    FROM devices
-                    WHERE is_active = TRUE
-                      AND last_seen IS NOT NULL
-                      AND last_seen < NOW() - INTERVAL '{int(DEVICE_OFFLINE_THRESHOLD_SEC)} seconds'
-                    """
-                )
-                for dev in offline_rows:
-                    b_id = dev["box_id"]
-                    sec_off = dev["seconds_offline"]
-                    existing = await pool.fetchrow(
-                        """
-                        SELECT id FROM alerts
-                        WHERE box_id = $1 AND message LIKE '%ขาดการเชื่อมต่อ (Offline%' AND status = 'Active'
-                        LIMIT 1
-                        """,
-                        b_id
-                    )
-                    if not existing:
-                        now_utc = datetime.now(timezone.utc)
-                        sla_deadline = now_utc + timedelta(minutes=10)
-                        msg = f"⚠️ กล่องตรวจจับ {b_id} ขาดการเชื่อมต่อ (Offline นาน {sec_off}s)"
-                        row = await pool.fetchrow(
-                            """
-                            INSERT INTO alerts (box_id, level, message, status, sla_deadline, is_sla_breached, source_screen)
-                            VALUES ($1, 'High', $2, 'Active', $3, FALSE, 'System Watchdog')
-                            RETURNING id
-                            """,
-                            b_id, msg, sla_deadline
-                        )
-                        alert_id = row["id"]
-                        await record_audit_event(
-                            action="DEVICE_OFFLINE_DETECTED",
-                            resource_type="DEVICE",
-                            resource_id=b_id,
-                            details={"box_id": b_id, "alert_id": alert_id, "seconds_offline": sec_off},
-                            status="TRIGGERED"
-                        )
-                        try:
-                            sub_rows = await pool.fetch(
-                                "SELECT line_user_id FROM line_subscribers WHERE box_id = $1 AND is_active = TRUE",
-                                b_id
-                            )
-                            sub_ids = [r["line_user_id"] for r in sub_rows]
-                            await send_escalation_alert_async({
-                                "id": alert_id,
-                                "box_id": b_id,
-                                "level": "High",
-                                "message": msg,
-                                "created_at": now_utc.isoformat()
-                            }, sub_ids)
-                        except Exception:
-                            pass
+                await check_offline_devices_once(pool)
         except Exception as e:
             print(f"[Watchdog Error] {e}")
 
@@ -2258,9 +2276,10 @@ async def get_dashboard_latest(
     alerts_list = None
     if include_alerts:
         try:
+            from routers.alerts import apply_live_offline_duration
             a_rows = await pool.fetch(
                 """
-                SELECT id, box_id, level, message, status,
+                SELECT id, box_id, level, message, status, created_at,
                        to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI:SS') AS time,
                        COALESCE(EXTRACT(EPOCH FROM (sla_deadline - NOW()))::int, 0) AS remaining_sla_seconds
                 FROM alerts
@@ -2269,7 +2288,15 @@ async def get_dashboard_latest(
                 """,
                 box_id
             )
-            alerts_list = [dict(r) for r in a_rows]
+            now_utc_alerts = datetime.now(timezone.utc)
+            dev_last_seen = device_row.get("last_seen")
+            alerts_list = []
+            for r in a_rows:
+                d = dict(r)
+                apply_live_offline_duration(d, device_last_seen=dev_last_seen, now_utc=now_utc_alerts)
+                if d.get("created_at") is not None:
+                    d["created_at"] = d["created_at"].isoformat() if hasattr(d["created_at"], "isoformat") else str(d["created_at"])
+                alerts_list.append(d)
         except Exception:
             alerts_list = []
 

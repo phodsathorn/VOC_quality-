@@ -7,6 +7,11 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import apiClient from '../services/apiClient';
 import { API } from '../config';
+import {
+  formatOfflineAlertMessage,
+  isOfflineAlert,
+  isOpenAlertStatus,
+} from '../utils/offlineAlertFormat';
 
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
 import SolventRadarModal from './dashboard/SolventRadarModal';
@@ -49,6 +54,20 @@ export default function Dashboard() {
   const [, setLoading] = useState(false);
   const [isColdStarting, setIsColdStarting] = useState(false);
   const coldStartTimerRef = useRef(null);
+  const [alertNowMs, setAlertNowMs] = useState(() => Date.now());
+
+  const hasLiveOfflineAlert = useMemo(
+    () =>
+      Array.isArray(alerts) &&
+      alerts.slice(0, 3).some((a) => isOfflineAlert(a) && isOpenAlertStatus(a.status)),
+    [alerts]
+  );
+
+  useEffect(() => {
+    if (!hasLiveOfflineAlert) return undefined;
+    const id = setInterval(() => setAlertNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasLiveOfflineAlert]);
 
   // Sub-states: Drawer & Modal (Closed by default)
   const [isTelemetryDrawerOpen, setIsTelemetryDrawerOpen] = useState(() => {
@@ -587,7 +606,7 @@ export default function Dashboard() {
     ? alerts.slice(0, 3).map((a, idx) => ({
         id: a.id || idx,
         color: a.level === 'Critical' ? '#ba1a1a' : a.level === 'High' ? '#F59E0B' : '#00CC66',
-        text: a.message || a.title || (isThai ? 'เหตุการณ์แจ้งเตือนระบบ' : 'System alert event'),
+        text: formatOfflineAlertMessage(a, { nowMs: alertNowMs, isThai }) || a.title || (isThai ? 'เหตุการณ์แจ้งเตือนระบบ' : 'System alert event'),
         time: formatAlertTime(a.created_at || a.time || a.timestamp),
       }))
     : [];

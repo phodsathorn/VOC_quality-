@@ -1,7 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import {
+  formatOfflineAlertMessage,
+  isOfflineAlert,
+  isOpenAlertStatus,
+} from '../../utils/offlineAlertFormat';
 
 export default function AlertBanner({
   criticalBannerAlert,
@@ -12,11 +17,25 @@ export default function AlertBanner({
   const { user } = useAuth();
   const canViewAlerts = (user?.role || 'operator') !== 'viewer';
   const isThai = lang === 'TH';
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const shouldTickOffline = Boolean(
+    criticalBannerAlert &&
+      !isBannerDismissed &&
+      isOfflineAlert(criticalBannerAlert) &&
+      isOpenAlertStatus(criticalBannerAlert.status)
+  );
+
+  useEffect(() => {
+    if (!shouldTickOffline) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [shouldTickOffline, criticalBannerAlert?.id]);
 
   if (!criticalBannerAlert || isBannerDismissed) return null;
 
   const alertText =
-    criticalBannerAlert.message ||
+    formatOfflineAlertMessage(criticalBannerAlert, { nowMs, isThai }) ||
     criticalBannerAlert.title ||
     (isThai ? 'ค่า TVOC เกินเกณฑ์วิกฤตในบูธ 1' : 'TVOC above critical limit in Booth 1');
 

@@ -1,9 +1,11 @@
 import React from 'react';
 import { X, ChevronDown } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { formatOfflineAlertMessage, isOfflineAlert } from '../../utils/offlineAlertFormat';
 
 export default function IncidentDrawer({
   selectedIncident,
+  nowMs,
   resetDrawer,
   actionSelection,
   setActionSelection,
@@ -73,7 +75,14 @@ export default function IncidentDrawer({
           <div className="flex flex-col">
             <h3 className="text-[18px] font-semibold text-[#131b2e] leading-snug">
               {selectedIncident
-                ? (isThai ? `เหตุการณ์ #${selectedIncident.id}: ${selectedIncident.condition}` : selectedIncident.title)
+                ? (() => {
+                    const liveCond = isOfflineAlert(selectedIncident)
+                      ? formatOfflineAlertMessage(selectedIncident, { nowMs, isThai })
+                      : selectedIncident.condition;
+                    return isThai
+                      ? `เหตุการณ์ #${selectedIncident.id}: ${liveCond}`
+                      : `Incident #${selectedIncident.id}: ${liveCond || selectedIncident.title}`;
+                  })()
                 : (isThai ? 'การแจ้งเตือนสายพ่นสีฝุ่น' : 'Powder Coating Line Alerts')}
             </h3>
             <span className="text-[14px] text-[#434655] mt-1 font-normal">

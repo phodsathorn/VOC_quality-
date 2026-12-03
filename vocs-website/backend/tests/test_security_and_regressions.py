@@ -340,6 +340,102 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.json["days_since_last_calibration"], 0)
             self.assertEqual(res.json["calibration_status"], "VALID")
 
+    async def test_13_offline_watchdog_updates_duration_and_alerts_api_live_age(self):
+        """Offline watchdog updates existing open offline alert instead of freezing at 52s, and GET /api/alerts returns live duration."""
+        from main import check_offline_devices_once
+
+        # 1) Watchdog updates existing open alert without inserting duplicate or re-notifying
+        mock_pool = _make_mock_pool()
+        last_seen = datetime.now(timezone.utc) - timedelta(seconds=185)
+        mock_pool.fetch = AsyncMock(return_value=[
+            {"box_id": "BOX-001", "last_seen": last_seen, "seconds_offline": 185}
+        ])
+        mock_pool.fetchrow = AsyncMock(return_value={
+            "id": 77,
+            "message": "⚠️ กล่องตรวจจับ BOX-001 ขาดการเชื่อมต่อ (Offline นาน 52s)",
+        })
+        mock_pool.execute = AsyncMock(return_value=None)
+
+        await check_offline_devices_once(mock_pool)
+        mock_pool.execute.assert_awaited_once()
+        upd_sql, upd_msg, upd_id = mock_pool.execute.call_args[0]
+        self.assertIn("UPDATE alerts SET message", upd_sql)
+        self.assertEqual(upd_id, 77)
+        self.assertIn("3 นาที 5 วินาที", upd_msg)
+
+        # 2) GET /api/alerts dynamically computes live duration for open offline alert, keeps Resolved frozen
+        alerts_pool = _make_mock_pool()
+        created_active = datetime.now(timezone.utc) - timedelta(seconds=133)
+        alerts_pool.fetch = AsyncMock(return_value=[
+            {
+                "id": 77,
+                "box_id": "BOX-001",
+                "level": "High",
+                "message": "⚠️ กล่องตรวจจับ BOX-001 ขาดการเชื่อมต่อ (Offline นาน 52s)",
+                "status": "Active",
+                "time": "20:00:00",
+                "created_at": created_active,
+                "sla_deadline": datetime.now(timezone.utc) + timedelta(minutes=5),
+                "remaining_sla_seconds": 300,
+                "is_sla_breached": False,
+                "escalated": False,
+                "source_screen": "System Watchdog",
+                "acknowledged_at": None,
+                "acknowledged_by": None,
+                "acknowledged_role": None,
+                "in_progress_at": None,
+                "in_progress_by": None,
+                "resolved_at": None,
+                "resolved_by": None,
+                "resolution_note": None,
+                "evidence_url": None,
+                "verified_at": None,
+                "verified_by": None,
+                "verification_note": None,
+                "device_last_seen": last_seen,
+            },
+            {
+                "id": 76,
+                "box_id": "BOX-001",
+                "level": "High",
+                "message": "⚠️ กล่องตรวจจับ BOX-001 ขาดการเชื่อมต่อ (Offline นาน 52s)",
+                "status": "Resolved",
+                "time": "19:00:00",
+                "created_at": created_active - timedelta(hours=1),
+                "sla_deadline": None,
+                "remaining_sla_seconds": 0,
+                "is_sla_breached": False,
+                "escalated": False,
+                "source_screen": "System Watchdog",
+                "acknowledged_at": None,
+                "acknowledged_by": None,
+                "acknowledged_role": None,
+                "in_progress_at": None,
+                "in_progress_by": None,
+                "resolved_at": created_active - timedelta(minutes=55),
+                "resolved_by": "Auto-Recovery (Device Online)",
+                "resolution_note": "Online",
+                "evidence_url": None,
+                "verified_at": None,
+                "verified_by": None,
+                "verification_note": None,
+                "device_last_seen": last_seen,
+            },
+        ])
+        with patch.object(db, "_pool", alerts_pool):
+            res = await self.client.get("/api/alerts")
+            self.assertEqual(res.status, 200)
+            items = res.json
+            self.assertEqual(len(items), 2)
+            active_item = items[0]
+            resolved_item = items[1]
+            self.assertNotIn("52s", active_item["message"])
+            self.assertGreaterEqual(active_item["offline_seconds"], 184)
+            self.assertIn("offline_since", active_item)
+            self.assertNotIn("device_last_seen", active_item)
+            self.assertIn("52s", resolved_item["message"])
+            self.assertNotIn("offline_since", resolved_item)
+
 
 if __name__ == "__main__":
     unittest.main()

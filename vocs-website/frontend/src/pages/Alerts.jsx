@@ -7,6 +7,11 @@ import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  formatOfflineAlertMessage,
+  isOfflineAlert,
+  isOpenAlertStatus,
+} from '../utils/offlineAlertFormat';
 
 const PAGE_SIZE = 5;
 
@@ -136,6 +141,18 @@ export default function Alerts() {
   const [mitigationNote, setMitigationNote] = useState('');
   const [toastAck, setToastAck] = useState(null);
   const [summaryCounts, setSummaryCounts] = useState({ critical: 0, warning: 0, resolved: 0 });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const hasLiveOfflineIncident = useMemo(
+    () => incidents.some((inc) => isOfflineAlert(inc) && isOpenAlertStatus(inc.status)),
+    [incidents]
+  );
+
+  useEffect(() => {
+    if (!hasLiveOfflineIncident) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasLiveOfflineIncident]);
 
   function showToast(text, type = 'success') {
     setToastAck({ text, type });
@@ -201,7 +218,7 @@ export default function Alerts() {
               let inferredRule = a.rule;
               if (!inferredRule) {
                 if (msgText.includes('ขาดการเชื่อมต่อ') || msgText.includes('Offline')) {
-                  inferredRule = 'Heartbeat Timeout > 5 min';
+                  inferredRule = 'Heartbeat Timeout > 45s';
                 } else if (msgText.includes('Kiosk') || a.source_screen === 'Kiosk') {
                   inferredRule = 'Manual Kiosk Emergency PIN';
                 } else if (msgText.includes('AI ตรวจพบ')) {
@@ -215,6 +232,10 @@ export default function Alerts() {
 
               return {
                 id: a.id,
+                box_id: a.box_id || 'BOX-001',
+                offline_since: a.offline_since || null,
+                offline_seconds: a.offline_seconds ?? null,
+                message: msgText,
                 title: `Incident #${a.id}: ${msgText ? msgText.slice(0, 32) : 'VOC Anomaly'}`,
                 meta: `${formattedTime} • Level: ${level}`,
                 time: formattedTime,
@@ -675,20 +696,9 @@ export default function Alerts() {
                   const displayTime = isThai
                     ? String(inc.time || '').replace('Today', 'วันนี้').replace('Yesterday', 'เมื่อวาน')
                     : String(inc.time || '').replace('วันนี้', 'Today').replace('เมื่อวาน', 'Yesterday');
-                  let displayCondition = inc.condition || '';
-                  // แปลงจำนวนวินาทีขนาดใหญ่ (เช่น Offline นาน 1222594s) ให้อ่านง่ายเป็น วัน/ชั่วโมง
-                  displayCondition = displayCondition.replace(/Offline นาน (\d+)s/, (_, secStr) => {
-                    const sec = parseInt(secStr, 10);
-                    if (sec >= 86400) {
-                      const days = Math.floor(sec / 86400);
-                      const hrs = Math.floor((sec % 86400) / 3600);
-                      return isThai ? `Offline นาน ${days} วัน ${hrs} ชม.` : `Offline for ${days}d ${hrs}h`;
-                    }
-                    if (sec >= 3600) {
-                      return isThai ? `Offline นาน ${Math.floor(sec / 3600)} ชม.` : `Offline for ${Math.floor(sec / 3600)}h`;
-                    }
-                    return isThai ? `Offline นาน ${Math.floor(sec / 60)} นาที` : `Offline for ${Math.floor(sec / 60)}m`;
-                  });
+                  let displayCondition = isOfflineAlert(inc)
+                    ? formatOfflineAlertMessage(inc, { nowMs, isThai })
+                    : (inc.condition || '');
                   if (!isThai) {
                     if (displayCondition?.includes('สูงเกินวิกฤต')) {
                       displayCondition = displayCondition.replace('สูงเกินวิกฤต:', 'Critical:').replace('(เกณฑ์', '(Threshold').replace(')', ' ppb)');
@@ -819,6 +829,7 @@ export default function Alerts() {
         {/* Side Panel: Action Taken / Incident Details */}
         <IncidentDrawer
           selectedIncident={selectedIncident}
+          nowMs={nowMs}
           resetDrawer={resetDrawer}
           actionSelection={actionSelection}
           setActionSelection={setActionSelection}

@@ -14,6 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import hmac
 import os
+import re
 import sys
 import time
 from typing import Optional
@@ -21,6 +22,86 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from line_adapter import send_escalation_alert
+
+
+_OPEN_ALERT_STATUSES = ("Active", "Acknowledged", "In progress")
+_OFFLINE_SEC_RE = re.compile(r"Offline\s+นาน\s+(\d+)\s*s\b", re.IGNORECASE)
+
+
+def format_offline_duration(seconds: int) -> str:
+    """Format offline duration cleanly in Thai without ever freezing or showing 0 นาที."""
+    sec = max(0, int(seconds))
+    if sec < 60:
+        return f"{sec}s"
+    if sec < 3600:
+        mins, rem = divmod(sec, 60)
+        return f"{mins} นาที {rem} วินาที" if rem else f"{mins} นาที"
+    if sec < 86400:
+        hrs, rem = divmod(sec, 3600)
+        mins = rem // 60
+        return f"{hrs} ชม. {mins} นาที" if mins else f"{hrs} ชม."
+    days, rem = divmod(sec, 86400)
+    hrs = rem // 3600
+    return f"{days} วัน {hrs} ชม." if hrs else f"{days} วัน"
+
+
+def build_offline_alert_message(box_id: str, seconds_offline: int) -> str:
+    return f"⚠️ กล่องตรวจจับ {box_id} ขาดการเชื่อมต่อ (Offline นาน {format_offline_duration(seconds_offline)})"
+
+
+def is_offline_alert_message(message: Optional[str]) -> bool:
+    if not message:
+        return False
+    return "ขาดการเชื่อมต่อ (Offline" in message
+
+
+def _to_utc_datetime(val) -> Optional[datetime]:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=timezone.utc) if val.tzinfo is None else val.astimezone(timezone.utc)
+    if isinstance(val, str):
+        try:
+            dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+            return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def apply_live_offline_duration(
+    alert_dict: dict,
+    *,
+    device_last_seen=None,
+    now_utc: Optional[datetime] = None,
+) -> dict:
+    """Dynamically compute up-to-the-second offline duration for unresolved offline alerts."""
+    raw_last_seen = alert_dict.pop("device_last_seen", None)
+    if device_last_seen is None:
+        device_last_seen = raw_last_seen
+
+    msg = alert_dict.get("message") or ""
+    status = alert_dict.get("status")
+    if status not in _OPEN_ALERT_STATUSES or not is_offline_alert_message(msg):
+        return alert_dict
+
+    now = now_utc or datetime.now(timezone.utc)
+    ref_dt = _to_utc_datetime(device_last_seen)
+    if ref_dt is None:
+        created_dt = _to_utc_datetime(alert_dict.get("created_at"))
+        if created_dt is not None:
+            m = _OFFLINE_SEC_RE.search(msg)
+            initial_sec = int(m.group(1)) if m else 0
+            ref_dt = created_dt - timedelta(seconds=initial_sec)
+
+    if ref_dt is not None:
+        sec_off = max(0, int((now - ref_dt).total_seconds()))
+        box_id = alert_dict.get("box_id") or "BOX-001"
+        alert_dict["offline_since"] = ref_dt.isoformat()
+        alert_dict["offline_seconds"] = sec_off
+        alert_dict["message"] = build_offline_alert_message(box_id, sec_off)
+
+    return alert_dict
 
 
 _STATUS_ORDER = {
@@ -118,41 +199,45 @@ def create_alerts_router(
                 vals = []
                 if box_id:
                     vals.append(box_id)
-                    where_clauses.append(f"box_id = ${len(vals)}")
+                    where_clauses.append(f"a.box_id = ${len(vals)}")
                 if status:
                     vals.append(status)
-                    where_clauses.append(f"status = ${len(vals)}")
+                    where_clauses.append(f"a.status = ${len(vals)}")
 
                 where_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
                 vals.append(limit)
 
                 query = f"""
-                    SELECT id, box_id, level, message, status,
-                           to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI:SS') AS time,
-                           created_at, sla_deadline,
-                           COALESCE(EXTRACT(EPOCH FROM (sla_deadline - NOW()))::int, 0) AS remaining_sla_seconds,
-                           is_sla_breached, escalated, source_screen,
-                           acknowledged_at, acknowledged_by, acknowledged_role,
-                           in_progress_at, in_progress_by,
-                           resolved_at, resolved_by, resolution_note, evidence_url,
-                           verified_at, verified_by, verification_note
-                    FROM alerts
+                    SELECT a.id, a.box_id, a.level, a.message, a.status,
+                           to_char(a.created_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI:SS') AS time,
+                           a.created_at, a.sla_deadline,
+                           COALESCE(EXTRACT(EPOCH FROM (a.sla_deadline - NOW()))::int, 0) AS remaining_sla_seconds,
+                           a.is_sla_breached, a.escalated, a.source_screen,
+                           a.acknowledged_at, a.acknowledged_by, a.acknowledged_role,
+                           a.in_progress_at, a.in_progress_by,
+                           a.resolved_at, a.resolved_by, a.resolution_note, a.evidence_url,
+                           a.verified_at, a.verified_by, a.verification_note,
+                           d.last_seen AS device_last_seen
+                    FROM alerts a
+                    LEFT JOIN devices d ON d.box_id = a.box_id
                     {where_str}
                     ORDER BY
                         CASE
-                            WHEN status = 'Active' THEN 1
-                            WHEN status = 'Acknowledged' THEN 2
-                            WHEN status = 'In progress' THEN 3
-                            WHEN status = 'Resolved' THEN 4
+                            WHEN a.status = 'Active' THEN 1
+                            WHEN a.status = 'Acknowledged' THEN 2
+                            WHEN a.status = 'In progress' THEN 3
+                            WHEN a.status = 'Resolved' THEN 4
                             ELSE 5
                         END,
-                        created_at DESC
+                        a.created_at DESC
                     LIMIT ${len(vals)}
                 """
                 rows = await pool.fetch(query, *vals)
+                now_utc = datetime.now(timezone.utc)
                 items = []
                 for r in rows:
                     d = dict(r)
+                    apply_live_offline_duration(d, now_utc=now_utc)
                     d["created_at"] = d["created_at"].isoformat() if hasattr(d["created_at"], "isoformat") else str(d["created_at"])
                     if d.get("sla_deadline"):
                         d["sla_deadline"] = (
@@ -171,6 +256,7 @@ def create_alerts_router(
             if status and a.get("status") != status:
                 continue
             item = a.copy()
+            apply_live_offline_duration(item, now_utc=now_utc)
             if item.get("sla_deadline"):
                 try:
                     dl = datetime.fromisoformat(item["sla_deadline"])

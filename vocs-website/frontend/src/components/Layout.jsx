@@ -10,6 +10,7 @@ import { useLanguage } from '../context/LanguageContext';
 import {
   isSoundEnabled, triggerAlertSound
 } from '../utils/soundAlert';
+import { formatOfflineAlertMessage } from '../utils/offlineAlertFormat';
 import apiClient from '../services/apiClient';
 
 import SidebarNav from './layout/SidebarNav';
@@ -286,7 +287,7 @@ export default function Layout({ children }) {
                 </span>
               </div>
               <p className="text-[13px] font-semibold text-[#131b2e] mt-0.5 leading-snug">
-                {toastAlert.message || toastAlert.title}
+                {formatOfflineAlertMessage(toastAlert, { isThai: lang === 'TH' }) || toastAlert.title}
               </p>
             </div>
 
