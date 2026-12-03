@@ -1052,13 +1052,17 @@ void setup() {
 SensorData readSensors() {
   SensorData d = {0};
 
-  // DHT22 (ป้องกันค่าหลุด NaN หรือ -1 ซึ่งทำให้ AI เสียหาย)
+  // DHT22 (ป้องกันค่าหลุด NaN หรือ -1 และเช็คขาไม่ให้ค้าง LOW ป้องกัน Interrupt WDT Panic บน Core 1 ตอนไม่มีไฟเลี้ยง)
   static float lastValidTemp = 25.0;
   static float lastValidRh   = 55.0;
-  float t = dht.readTemperature();
-  float h = dht.readHumidity();
-  if (!isnan(t) && t >= -10.0 && t <= 80.0) lastValidTemp = t;
-  if (!isnan(h) && h >= 0.0 && h <= 100.0)  lastValidRh   = h;
+  pinMode(DHT_PIN, INPUT_PULLUP);
+  delayMicroseconds(30);
+  if (digitalRead(DHT_PIN) == HIGH) {
+    float t = dht.readTemperature();
+    float h = dht.readHumidity();
+    if (!isnan(t) && t >= -10.0 && t <= 80.0) lastValidTemp = t;
+    if (!isnan(h) && h >= 0.0 && h <= 100.0)  lastValidRh   = h;
+  }
   d.temp = lastValidTemp;
   d.rh   = lastValidRh;
 

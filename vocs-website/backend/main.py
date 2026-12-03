@@ -2774,12 +2774,12 @@ async def _record_sensor_runtime(pool, box_id: str, payload: IngestPayload):
         increment = elapsed if online else 0
         await pool.execute("""
             INSERT INTO sensor_runtime (box_id, sensor_id, online_seconds, last_seen, last_device_uptime)
-            VALUES ($1,$2,$3,CASE WHEN $3 > 0 THEN NOW() ELSE NULL END,$4)
+            VALUES ($1,$2,$3::bigint,CASE WHEN $3::bigint > 0 THEN NOW() ELSE NULL END,$4::bigint)
             ON CONFLICT (box_id, sensor_id) DO UPDATE SET
               online_seconds=sensor_runtime.online_seconds + EXCLUDED.online_seconds,
               last_seen=CASE WHEN EXCLUDED.online_seconds > 0 THEN NOW() ELSE sensor_runtime.last_seen END,
               last_device_uptime=EXCLUDED.last_device_uptime
-        """, box_id, sensor_id, increment, uptime)
+        """, box_id, sensor_id, int(increment), int(uptime))
         statuses[sensor_id] = {"online": online, "fields": list(fields), "uptime_seconds": uptime}
     # One status snapshot per minute is enough for diagnostics without filling
     # the database with one row per 3-second telemetry frame.
@@ -2932,8 +2932,11 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         ai_result["prediction"], ai_result["confidence"],
     )
 
-    # Status history and per-sensor operating hours are independent of AI.
-    await _record_sensor_runtime(pool, payload.box_id, payload)
+    # Status history and per-sensor operating hours are independent of AI (must never break /api/ingest).
+    try:
+        await _record_sensor_runtime(pool, payload.box_id, payload)
+    except Exception as e:
+        print(f"[Sensor Runtime Notice] {e}")
 
     # 5. Auto Alert
     await _auto_alert(pool, payload.box_id, reading_id, reading_dict, ai_result)

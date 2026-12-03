@@ -64,3 +64,12 @@
 - รอ `reviewer` ตรวจโค้ดก่อน commit
 - ผู้ใช้ทดสอบ smoke test บนฮาร์ดแวร์จริง: ตรวจ High-Z boot state, ทดสอบ `SET_FANS`/`FAN_BOOST`/`FAN_NORMAL`, ทดสอบ Web OTA auth + upload, ตัด Wi-Fi 2 นาทีเช็ก WDT + offline buffer flush, เฝ้าดู `reset_reason=BROWNOUT` 24 ชม. หลัง F6, และพิจารณาหมุนเวียนรหัส Wi-Fi เก่าหาก legacy sketch เคยถูก push ขึ้น remote
 - ผู้ใช้ตัดสินใจเรื่อง `Minimal SPIFFS` one-time USB reflash, การใช้ TLS verify กับ ingest endpoint, และรุ่นบอร์ดรีเลย์จริง (2-CH+1-CH vs 4-CH)
+
+## อัปเดตเวลา 14:26 ICT — แก้ `/api/ingest` คืน HTTP 500 และ DHT22 Interrupt WDT Panic
+- **สาเหตุที่ `BOX-001` ขึ้น Offline บนเว็บ**:
+  1. **Backend `/api/ingest` คืน `HTTP 500 Internal Server Error`** เมื่อ ESP32 ส่งฟิลด์ `device_uptime_sec` เนื่องจาก `_record_sensor_runtime` ใน `vocs-website/backend/main.py` ใช้ `$3` ซ้ำใน `VALUES ($1,$2,$3,CASE WHEN $3 > 0 ...)` ทำให้ PostgreSQL/asyncpg เกิด type mismatch (`int4` vs `bigint`) และไม่มี `try/except` ครอบ
+  2. **ESP32 เกิด `Guru Meditation Error: Core 1 panic'ed (Interrupt wdt timeout on CPU1)`** ที่ขา `GPIO 27` (`DHT22`) เมื่อสายสัญญาณค้าง LOW ตอนไม่มีไฟเลี้ยงเซนเซอร์
+- **สิ่งที่เปลี่ยน**:
+  - `vocs-website/backend/main.py`: cast `$3::bigint` และ `$4::bigint` ใน `_record_sensor_runtime` และครอบ `await _record_sensor_runtime(...)` ด้วย `try/except` เพื่อไม่ให้ runtime counter ทำ `/api/ingest` ล่ม
+  - `hardware/firmware/voc_esp32/voc_esp32.ino`: เช็ค `pinMode(DHT_PIN, INPUT_PULLUP)` + `digitalRead(DHT_PIN) == HIGH` ก่อนเรียก `dht.readTemperature()` / `dht.readHumidity()` เพื่อป้องกัน Interrupt WDT panic
+- **การตรวจสอบ**: รัน `python3 -m py_compile main.py` และ `arduino-cli compile` ผ่าน 0 errors ก่อน commit + push ขึ้น Render
