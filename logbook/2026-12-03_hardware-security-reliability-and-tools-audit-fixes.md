@@ -73,3 +73,8 @@
   - `vocs-website/backend/main.py`: cast `$3::bigint` และ `$4::bigint` ใน `_record_sensor_runtime` และครอบ `await _record_sensor_runtime(...)` ด้วย `try/except` เพื่อไม่ให้ runtime counter ทำ `/api/ingest` ล่ม
   - `hardware/firmware/voc_esp32/voc_esp32.ino`: เช็ค `pinMode(DHT_PIN, INPUT_PULLUP)` + `digitalRead(DHT_PIN) == HIGH` ก่อนเรียก `dht.readTemperature()` / `dht.readHumidity()` เพื่อป้องกัน Interrupt WDT panic
 - **การตรวจสอบ**: รัน `python3 -m py_compile main.py` และ `arduino-cli compile` ผ่าน 0 errors ก่อน commit + push ขึ้น Render
+
+## อัปเดตเวลา 14:35 ICT — แก้ `Core 1 panic'ed (LoadProhibited)` จากการเรียก `I2C2.begin()` ซ้ำบน ESP32 Core 3.3.12
+- **สาเหตุที่พัดลมเปิดแล้วดับหลัง ~10–15 วินาที**: ถอดรหัส backtrace ด้วย `xtensa-esp32-elf-addr2line` พบ `i2c_ll_write_txfifo` (`esp_driver_i2c/i2c_master.c:203`) เกิด `LoadProhibited` ทันทีหลัง `retryOfflineSensors()` (ทำงานทุก 15 วินาที) เรียก `Wire.begin()` และ `I2C2.begin()` ซ้ำโดยไม่ `end()` ทำให้ handle ของ `esp_driver_i2c` (ESP32 Core 3.3.12) เสียหาย → ESP32 รีบูต (`Reset: CRASH_PANIC`) → `setup()` ปิดพัดลมทั้ง 3 ตัว
+- **สิ่งที่เปลี่ยน**: เพิ่ม `ensureI2cBusesStarted()` (เรียก `Wire.begin()` และ `I2C2.begin()` เพียงครั้งเดียว) และ `i2cProbeAddr()` ก่อนเรียก `ccs.begin()` / `ads.begin()` ใน `hardware/firmware/voc_esp32/voc_esp32.ino`
+- **การตรวจสอบ**: คอมไพล์ + แฟลชลงบอร์ด ESP32 จริงผ่าน `/dev/cu.usbserial-0001` และทดสอบรันผ่านรอบ 15 วิ + เปิดพัดลมค้างโดยไม่รีบูต

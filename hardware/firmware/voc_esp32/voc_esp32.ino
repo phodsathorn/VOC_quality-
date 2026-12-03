@@ -836,14 +836,30 @@ bool isPmsUartBound = false;
 unsigned long lastSensorRetryMs = 0;
 const unsigned long SENSOR_RETRY_INTERVAL_MS = 15000;
 
-bool initCcs811Direct() {
+void ensureI2cBusesStarted() {
+  // บน ESP32 Arduino Core 3.x (esp_driver_i2c / i2c-ng) ห้ามเรียก Wire.begin()/I2C2.begin() ซ้ำ
+  // ใน retry loop โดยไม่ end() เพราะจะทำให้ i2c_master_bus_handle_t เสียหายจน LoadProhibited Panic
+  static bool busesStarted = false;
+  if (busesStarted) return;
+  busesStarted = true;
   Wire.begin(CCS_SDA_PIN, CCS_SCL_PIN);
   Wire.setClock(100000);
-  if (ccs.begin(0x5B, &Wire)) {
+  I2C2.begin(ADS_SDA_PIN, ADS_SCL_PIN);
+  I2C2.setClock(100000);
+}
+
+bool i2cProbeAddr(TwoWire& bus, uint8_t addr) {
+  bus.beginTransmission(addr);
+  return (bus.endTransmission() == 0);
+}
+
+bool initCcs811Direct() {
+  ensureI2cBusesStarted();
+  if (i2cProbeAddr(Wire, 0x5B) && ccs.begin(0x5B, &Wire)) {
     isCcsReady = true; ccsFoundSda = CCS_SDA_PIN; ccsFoundScl = CCS_SCL_PIN; ccsActiveAddr = 0x5B;
     return true;
   }
-  if (ccs.begin(0x5A, &Wire)) {
+  if (i2cProbeAddr(Wire, 0x5A) && ccs.begin(0x5A, &Wire)) {
     isCcsReady = true; ccsFoundSda = CCS_SDA_PIN; ccsFoundScl = CCS_SCL_PIN; ccsActiveAddr = 0x5A;
     return true;
   }
@@ -851,16 +867,13 @@ bool initCcs811Direct() {
 }
 
 bool initAds1115Direct() {
-  I2C2.begin(ADS_SDA_PIN, ADS_SCL_PIN);
-  I2C2.setClock(100000);
-  if (ads.begin(0x48, &I2C2)) {
+  ensureI2cBusesStarted();
+  if (i2cProbeAddr(I2C2, 0x48) && ads.begin(0x48, &I2C2)) {
     isAdsReady = true; adsFoundSda = ADS_SDA_PIN; adsFoundScl = ADS_SCL_PIN;
     return true;
   }
   // รองรับกรณีต่อ ADS1115 (0x48) ร่วมบัส I2C1 (SDA:21, SCL:22) กับ CCS811 ด้วย
-  Wire.begin(CCS_SDA_PIN, CCS_SCL_PIN);
-  Wire.setClock(100000);
-  if (ads.begin(0x48, &Wire)) {
+  if (i2cProbeAddr(Wire, 0x48) && ads.begin(0x48, &Wire)) {
     isAdsReady = true; adsFoundSda = CCS_SDA_PIN; adsFoundScl = CCS_SCL_PIN;
     return true;
   }
