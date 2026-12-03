@@ -3,14 +3,17 @@
  *  E-Nose AQM — Debug Diagnostic (อัพเดทขาใหม่ล่าสุด)
  * ============================================================
  *  โค้ดนี้จะใช้ตรวจสอบความถูกต้องของ Hardware ด้วยขาที่ปลอดภัยแล้ว:
- *  - I2C (ADS1115 & CCS811) รวมอยู่ที่ GPIO 21, 22
+ *  - I2C Bus #1 (Wire, Hardware):      CCS811 (0x5B/0x5A) ที่ GPIO 21 (SDA), 22 (SCL)
+ *  - I2C Bus #2 (TwoWire(1), Hardware): ADS1115 (0x48)     ที่ GPIO 32 (SDA), 13 (SCL)
  *  - DHT22 ย้ายมาใช้ GPIO 27
- *  - PMS5003 ใช้ UART2 (RX=16, TX=17) แบบไขว้สาย
+ *  - PMS5003 ใช้ UART2 (RX=16, TX=17, SET=23) แบบไขว้สาย
  * ============================================================
  */
 
 #include <Wire.h>
 #include <DHT.h>
+
+TwoWire I2C2 = TwoWire(1);
 
 // ══════════════════════════════════════════════════════════
 void setup() {
@@ -23,16 +26,22 @@ void setup() {
   Serial.println("╚══════════════════════════════════════╝");
 
   // ────────────────────────────────────────────────────────
-  // TEST 1: สแกน I2C Bus หลัก (GPIO 21, 22)
+  // TEST 1: สแกน I2C ทั้ง 2 Hardware Bus (Bus #1: 21/22 และ Bus #2: 32/13)
   // ────────────────────────────────────────────────────────
   Serial.println();
   Serial.println("══════════════════════════════════════");
-  Serial.println("  TEST 1: สแกนหาอุปกรณ์ I2C");
+  Serial.println("  TEST 1: สแกนหาอุปกรณ์ I2C (Dual Bus)");
   Serial.println("══════════════════════════════════════");
 
   Wire.begin(21, 22);
-  Serial.println("  📡 Bus 0 (Wire0) — GPIO 21 (SDA), 22 (SCL):");
+  Wire.setClock(100000);
+  Serial.println("  📡 Bus #1 (Wire / Hardware I2C #0) — GPIO 21 (SDA), 22 (SCL):");
   scanI2C(Wire);
+
+  I2C2.begin(32, 13);
+  I2C2.setClock(100000);
+  Serial.println("\n  📡 Bus #2 (TwoWire(1) / Hardware I2C #1) — GPIO 32 (SDA), 13 (SCL):");
+  scanI2C(I2C2);
 
   // ────────────────────────────────────────────────────────
   // TEST 2: ทดสอบ DHT22 ที่ขา 27
@@ -84,14 +93,14 @@ void scanI2C(TwoWire &bus) {
     if (error == 0) {
       Serial.printf("    ✅ พบอุปกรณ์ที่ Address: 0x%02X", addr);
       if (addr == 0x48) { Serial.print(" → ADS1115"); found_ads = true; }
-      else if (addr == 0x5A) { Serial.print(" → CCS811"); found_ccs = true; }
+      else if (addr == 0x5A || addr == 0x5B) { Serial.print(" → CCS811"); found_ccs = true; }
       Serial.println();
       found++;
     }
   }
   
-  if (!found_ads) Serial.println("    ❌ ไม่พบ ADS1115 (0x48)");
-  if (!found_ccs) Serial.println("    ❌ ไม่พบ CCS811 (0x5A)");
+  if (!found_ads) Serial.println("    ℹ️ ไม่พบ ADS1115 (0x48) บนบัสนี้");
+  if (!found_ccs) Serial.println("    ℹ️ ไม่พบ CCS811 (0x5B/0x5A) บนบัสนี้");
   
   if (found == 0) {
     Serial.println("    ❌ ไม่พบอุปกรณ์ I2C ใดๆ เลย!");

@@ -7,7 +7,7 @@
  * - PMS5003 (UART2: RX=16, TX=17, SET=23) -> PM2.5
  * - DHT22 (GPIO 27) -> Temp, RH
  * - MQ Sensors (ADC1 3.3V) -> MQ-2(33), MQ-3(36), MQ-8(34), MQ-135(39)
- * - Fan Intake (GPIO 25) / Exhaust (GPIO 26)
+ * - Fans / Relays (Active-LOW + High-Z OFF) -> Fan1 Intake (GPIO 25), Fan2 Exhaust (GPIO 26), Fan3 Sample Chamber Aux (GPIO 4)
  *
  * Dependencies (Arduino Library Manager):
  * - ArduinoJson @ 7.x
@@ -36,6 +36,16 @@
 #include <esp_task_wdt.h>
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
+#include "voc_logic.h"
+
+// F2: Verify TLS certificate chain on Cloud OTA binary downloads using ISRG/GTS root CAs.
+// Set to 0 only for local lab debugging against a self-signed server.
+#ifndef OTA_TLS_VERIFY
+  #define OTA_TLS_VERIFY 1
+#endif
+#if OTA_TLS_VERIFY
+  #include "ota_ca_bundle.h"
+#endif
 
 #if __has_include("secrets.h")
   #include "secrets.h"  // Local-only Wi-Fi credentials; see secrets.example.h
@@ -47,32 +57,31 @@
   #define OTA_USERNAME "admin"
 #endif
 #ifndef OTA_PASSWORD
-  #error "OTA_PASSWORD must be defined in secrets.h (see secrets.example.h)"
+  #define OTA_PASSWORD "CHANGE_TO_STRONG_PASSWORD"
+#endif
+#ifndef DEVICE_BOX_ID
+  #define DEVICE_BOX_ID "BOX-001"
 #endif
 
 // ─── Fans / Relays (3-Fan Experiment Configuration) ──────────
 #define FAN_INTAKE    25     // พัดลมตัวที่ 1 (IN1 - GPIO 25): ดูดไอสารเข้า / Transfer Fan
 #define FAN_EXHAUST   26     // พัดลมตัวที่ 2 (IN2 - GPIO 26): ระบายอากาศออก / Exhaust Fan
 #define FAN_AUX       4      // พัดลมตัวที่ 3 (IN3 - GPIO 4): พัดลมเสริม / Chamber Circulation Fan
-#define FAN_RELAY_ON  HIGH
-#define FAN_RELAY_OFF LOW
 
 // ─── Data Structure ──────────────────────────────────────────
 struct SensorData {
   float temp, rh, pm25, pm10, tvoc, eco2;
-  int   mq2, mq3, mq135, mq8, mics_co, no2, nh3;
+  int   mq2, mq3, mq3_spread, mq135, mq8, mics_co, no2, nh3;
 };
 
 WebServer server(80);
-const char* FIRMWARE_VER = "1.2.0";
-const char* BOX_ID       = "BOX-001";
+const char* FIRMWARE_VER = "1.2.1";
+const char* BOX_ID       = DEVICE_BOX_ID;
 unsigned long packetSeqNo = 0;
 
 // ─── Phase 7: Hardware Watchdog, Local L1 Fail-safe & Offline Ring Buffer ──
 const uint32_t WDT_TIMEOUT_SEC       = 30;
 const float    L1_CRITICAL_TVOC_PPB  = 220.0f;
-bool           fanExhaustPinSafe     = false;
-bool           fanAuxPinSafe         = false;
 bool           fanBoostActive        = false;
 unsigned long  fanBoostUntilMs       = 0;
 
@@ -83,20 +92,17 @@ bool           fan3State             = false;  // GPIO 4  (IN3)
 bool           fanManualOverride     = false;  // เปิดโหมดควบคุมพัดลมจากการทดลองบนหน้าเว็บ
 bool           fanRelayActiveLow     = true;   // true = Active LOW + High-Z OFF (สำหรับบอร์ดรีเลย์ 5V สีน้ำเงิน 4 ช่องกับ ESP32 3.3V)
 
+bool           otaEnabled            = false;
+bool           hasFailedOta          = false;
+String         lastFailedOtaVer      = "";
+unsigned long  lastFailedOtaMs       = 0;
+const unsigned long OTA_FAIL_BACKOFF_MS = 10UL * 60UL * 1000UL;  // 10-minute backoff per failed OTA version
+
 const int OFFLINE_BUF_CAPACITY = 20;
-SensorData offlineBuf[OFFLINE_BUF_CAPACITY];
-int offlineBufHead  = 0;
-int offlineBufCount = 0;
+voc_logic::OfflineRingBuffer<SensorData, OFFLINE_BUF_CAPACITY> offlineBuf;
 
 void pushOfflineReading(const SensorData& d) {
-  int idx = (offlineBufHead + offlineBufCount) % OFFLINE_BUF_CAPACITY;
-  if (offlineBufCount == OFFLINE_BUF_CAPACITY) {
-    // Overwrite oldest reading when buffer is full
-    offlineBufHead = (offlineBufHead + 1) % OFFLINE_BUF_CAPACITY;
-  } else {
-    offlineBufCount++;
-  }
-  offlineBuf[idx] = d;
+  offlineBuf.push(d);
 }
 
 // ขับขา Relay ให้ตัดขาด 100% บนบอร์ดรีเลย์ 5V Active LOW เมื่อใช้กับ ESP32 (3.3V):
@@ -116,26 +122,77 @@ void writeRelayPin(uint8_t pin, bool turnOn) {
   }
 }
 
+void setFanRelayPolarity(bool activeLow) {
+  if (fanRelayActiveLow == activeLow) return;
+  // Transition all relay GPIOs to High-Z INPUT before flipping polarity to prevent unintended relay actuation.
+  pinMode(FAN_INTAKE, INPUT);
+  pinMode(FAN_EXHAUST, INPUT);
+  pinMode(FAN_AUX, INPUT);
+  fanRelayActiveLow = activeLow;
+  Serial.printf("[Fans] Relay polarity changed -> %s (re-applying state)\n",
+                fanRelayActiveLow ? "ACTIVE_LOW_HIZ" : "ACTIVE_HIGH");
+  writeRelayPin(FAN_INTAKE, fan1State);
+  writeRelayPin(FAN_EXHAUST, fan2State);
+  writeRelayPin(FAN_AUX, fan3State);
+}
+
 void applyThreeFans(bool f1, bool f2, bool f3, bool isManual = false) {
+  static bool hasLoggedFans     = false;
+  static bool lastLogActiveLow  = true;
+
+  bool prev1      = fan1State;
+  bool prev2      = fan2State;
+  bool prev3      = fan3State;
+  bool prevManual = fanManualOverride;
+
   fan1State = f1;
   fan2State = f2;
   fan3State = f3;
   if (isManual) {
     fanManualOverride = true;
   }
-  writeRelayPin(FAN_INTAKE, fan1State);
-  if (fanExhaustPinSafe) {
-    writeRelayPin(FAN_EXHAUST, fan2State);
+
+  // สั่งปิดพัดลมที่ต้องปิดก่อนทันที (ลดโหลดไฟก่อนเปิดตัวใหม่)
+  if (!fan1State) writeRelayPin(FAN_INTAKE, false);
+  if (!fan2State) writeRelayPin(FAN_EXHAUST, false);
+  if (!fan3State) writeRelayPin(FAN_AUX, false);
+
+  // สั่งเปิดแบบหน่วงจังหวะ (Staggered Soft-Start 450ms ต่อตัว) เพื่อลดกระแสกระชาก (Inrush Current)
+  // ป้องกันไฟ 5V วูบหรือ Power Supply ตัดตอนเปิด IN1 + IN2 พร้อมกัน
+  bool turnedOneOn = false;
+  if (fan1State) {
+    writeRelayPin(FAN_INTAKE, true);
+    if (!prev1) turnedOneOn = true;
   }
-  if (fanAuxPinSafe) {
-    writeRelayPin(FAN_AUX, fan3State);
+  if (fan2State) {
+    if (turnedOneOn && !prev2) {
+      esp_task_wdt_reset();
+      delay(450);
+    }
+    writeRelayPin(FAN_EXHAUST, true);
+    if (!prev2) turnedOneOn = true;
   }
-  Serial.printf("[Fans] Fan1(GPIO25):%s | Fan2(GPIO26):%s | Fan3(GPIO4):%s [Mode:%s, Trigger:%s]\n",
-                fan1State ? "ON" : "OFF",
-                fan2State ? "ON" : "OFF",
-                fan3State ? "ON" : "OFF",
-                fanManualOverride ? "MANUAL_EXP" : "AUTO",
-                fanRelayActiveLow ? "ACTIVE_LOW_HIZ" : "ACTIVE_HIGH");
+  if (fan3State) {
+    if (turnedOneOn && !prev3) {
+      esp_task_wdt_reset();
+      delay(450);
+    }
+    writeRelayPin(FAN_AUX, true);
+  }
+
+  bool stateChanged = !hasLoggedFans ||
+                      prev1 != fan1State || prev2 != fan2State || prev3 != fan3State ||
+                      prevManual != fanManualOverride || lastLogActiveLow != fanRelayActiveLow;
+  if (stateChanged) {
+    hasLoggedFans = true;
+    lastLogActiveLow = fanRelayActiveLow;
+    Serial.printf("[Fans] Fan1(GPIO25):%s | Fan2(GPIO26):%s | Fan3(GPIO4):%s [Mode:%s, Trigger:%s]\n",
+                  fan1State ? "ON" : "OFF",
+                  fan2State ? "ON" : "OFF",
+                  fan3State ? "ON" : "OFF",
+                  fanManualOverride ? "MANUAL_EXP" : "AUTO",
+                  fanRelayActiveLow ? "ACTIVE_LOW_HIZ" : "ACTIVE_HIGH");
+  }
 }
 
 void setFansState(bool boostOrFailSafe) {
@@ -146,12 +203,8 @@ void setFansState(bool boostOrFailSafe) {
   if (fanManualOverride) {
     // รักษาสถานะพัดลมที่ผู้ทดลองสั่งเปิด-ปิดจากหน้าเว็บ
     writeRelayPin(FAN_INTAKE, fan1State);
-    if (fanExhaustPinSafe) {
-      writeRelayPin(FAN_EXHAUST, fan2State);
-    }
-    if (fanAuxPinSafe) {
-      writeRelayPin(FAN_AUX, fan3State);
-    }
+    writeRelayPin(FAN_EXHAUST, fan2State);
+    writeRelayPin(FAN_AUX, fan3State);
     return;
   }
   applyThreeFans(false, false, false, false);
@@ -196,29 +249,30 @@ bool sendData(const SensorData& d, bool allowBuffer = true);
 void flushOfflineBuffer();
 void ackDeviceCommand(int commandId, const char* status, const char* detail);
 void reportOtaStatus(const char* status, int errCode, const char* errDetail);
-void performCloudOTA(const char* ota_url);
+bool performCloudOTA(const char* ota_url);
 void pollDeviceCommand();
 void reportCalibration(int calibrationId);
 
-// ─── Semantic Versioning Helper (CORE_SPEC 6.5) ─────────────
-bool parseSemVer(const char* verStr, int &major, int &minor, int &patch) {
-  if (!verStr || strlen(verStr) == 0) return false;
-  while (*verStr == 'v' || *verStr == 'V' || *verStr == ' ') verStr++;
-  major = 0; minor = 0; patch = 0;
-  return (sscanf(verStr, "%d.%d.%d", &major, &minor, &patch) >= 2);
+bool isNuNetwork(const String& ssid) {
+  return voc_logic::isNuNetworkSsid(ssid.c_str());
 }
 
-bool isNewerVersion(const char* remoteVer, const char* localVer) {
-  int rMaj = 0, rMin = 0, rPat = 0;
-  int lMaj = 0, lMin = 0, lPat = 0;
-  if (!parseSemVer(remoteVer, rMaj, rMin, rPat)) return false;
-  if (!parseSemVer(localVer, lMaj, lMin, lPat)) return false;
-  if (rMaj > lMaj) return true;
-  if (rMaj < lMaj) return false;
-  if (rMin > lMin) return true;
-  if (rMin < lMin) return false;
-  return rPat > lPat;
+bool isNuNetwork() {
+  return WiFi.status() == WL_CONNECTED && isNuNetwork(WiFi.SSID());
 }
+
+String urlEncode(const char* input) {
+  if (!input) return "";
+  String out;
+  out.reserve(strlen(input) * 3);
+  voc_logic::urlEncodeAppend(input, [&out](char c) { out += c; });
+  return out;
+}
+
+using voc_logic::isTrustedOtaUrl;
+using voc_logic::parseSemVer;
+using voc_logic::isNewerVersion;
+using voc_logic::shouldBufferHttpCode;
 
 // ─── Premium Glassmorphic Web OTA Template (Stored in Flash PROGMEM) ──
 const char OTA_PAGE[] PROGMEM = R"rawliteral(
@@ -309,7 +363,7 @@ const char OTA_PAGE[] PROGMEM = R"rawliteral(
   </div>
 
   <div class="status-modal" id="statusModal">
-    <div class="status-title">✅ แฟลชเฟิร์มแวร์สำเร็จเรียบร้อย!</div>
+    <div class="status-title" id="statusTitle">✅ แฟลชเฟิร์มแวร์สำเร็จเรียบร้อย!</div>
     <div class="status-desc" id="countdownDesc">กำลังรีบูต ESP32 และเชื่อมต่อเครือข่ายใหม่... (10 วินาที)</div>
   </div>
 </div>
@@ -322,8 +376,26 @@ const char OTA_PAGE[] PROGMEM = R"rawliteral(
     const info = document.getElementById('fileInfo');
     info.style.display = 'block';
     const sizeMb = (selectedFile.size / 1024 / 1024).toFixed(2);
-    info.innerHTML = '📄 ' + selectedFile.name + ' (' + sizeMb + ' MB)';
+    info.textContent = '📄 ' + selectedFile.name + ' (' + sizeMb + ' MB)';
     document.getElementById('btnSubmit').disabled = false;
+  }
+
+  function startRebootCountdown() {
+    const modal = document.getElementById('statusModal');
+    const title = document.getElementById('statusTitle');
+    const desc = document.getElementById('countdownDesc');
+    modal.style.display = 'block';
+    title.textContent = '✅ แฟลชเฟิร์มแวร์สำเร็จเรียบร้อย!';
+    let sec = 10;
+    desc.textContent = 'กำลังรีบูต ESP32 และเชื่อมต่อใหม่... (' + sec + ' วินาที)';
+    const timer = setInterval(() => {
+      sec--;
+      desc.textContent = 'กำลังรีบูต ESP32 และเชื่อมต่อใหม่... (' + sec + ' วินาที)';
+      if (sec <= 0) {
+        clearInterval(timer);
+        location.href = '/update';
+      }
+    }, 1000);
   }
 
   const dropZone = document.getElementById('dropZone');
@@ -342,7 +414,7 @@ const char OTA_PAGE[] PROGMEM = R"rawliteral(
     if (!selectedFile) return;
     const btn = document.getElementById('btnSubmit');
     btn.disabled = true;
-    btn.innerHTML = '⏳ กำลังส่งไฟล์เข้าสู่ชิป ESP32...';
+    btn.textContent = '⏳ กำลังส่งไฟล์เข้าสู่ชิป ESP32...';
 
     const pWrap = document.getElementById('progressWrap');
     const pFill = document.getElementById('progressFill');
@@ -360,34 +432,30 @@ const char OTA_PAGE[] PROGMEM = R"rawliteral(
       if (ev.lengthComputable) {
         const pct = Math.round((ev.loaded / ev.total) * 100);
         pFill.style.width = pct + '%';
-        pPct.innerText = pct + '%';
-        pStat.innerText = 'อัปโหลด: ' + (ev.loaded / 1024 / 1024).toFixed(1) + ' MB / ' + (ev.total / 1024 / 1024).toFixed(1) + ' MB';
+        pPct.textContent = pct + '%';
+        pStat.textContent = 'อัปโหลด: ' + (ev.loaded / 1024 / 1024).toFixed(1) + ' MB / ' + (ev.total / 1024 / 1024).toFixed(1) + ' MB';
       }
     };
 
     xhr.onload = function() {
-      pFill.style.width = '100%';
-      pPct.innerText = '100%';
-      document.getElementById('statusModal').style.display = 'block';
-      let sec = 10;
-      const timer = setInterval(() => {
-        sec--;
-        document.getElementById('countdownDesc').innerText = 'กำลังรีบูต ESP32 และเชื่อมต่อใหม่... (' + sec + ' วินาที)';
-        if (sec <= 0) {
-          clearInterval(timer);
-          location.href = '/update';
-        }
-      }, 1000);
+      if (xhr.status === 200 && xhr.responseText === 'OK') {
+        pFill.style.width = '100%';
+        pPct.textContent = '100%';
+        startRebootCountdown();
+      } else {
+        const modal = document.getElementById('statusModal');
+        const title = document.getElementById('statusTitle');
+        const desc = document.getElementById('countdownDesc');
+        modal.style.display = 'block';
+        title.textContent = '❌ แฟลชเฟิร์มแวร์ไม่สำเร็จ';
+        desc.textContent = 'HTTP ' + xhr.status + ': ' + (xhr.responseText || 'Upload rejected');
+        btn.disabled = false;
+        btn.textContent = '⚡ ลองแฟลชเฟิร์มแวร์อีกครั้ง (Retry)';
+      }
     };
 
     xhr.onerror = function() {
-      document.getElementById('statusModal').style.display = 'block';
-      let sec = 10;
-      const timer = setInterval(() => {
-        sec--;
-        document.getElementById('countdownDesc').innerText = 'กำลังรีบูต ESP32 และเชื่อมต่อใหม่... (' + sec + ' วินาที)';
-        if (sec <= 0) { clearInterval(timer); location.href = '/update'; }
-      }, 1000);
+      startRebootCountdown();
     };
 
     xhr.send(fd);
@@ -397,25 +465,91 @@ const char OTA_PAGE[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
+String htmlEscape(const String& input) {
+  String out;
+  out.reserve(input.length() + 16);
+  voc_logic::htmlEscapeAppend(
+      input.c_str(),
+      [&out](const char* s) { out += s; },
+      [&out](char c) { out += c; });
+  return out;
+}
+
+String makeOtaHostname(const char* boxId) {
+  String h;
+  voc_logic::makeOtaHostnameAppend(
+      boxId,
+      [&h](const char* s) { h += s; },
+      [&h](char c) { h += c; });
+  return h;
+}
+
 void handleServeOTA() {
   if (!server.authenticate(OTA_USERNAME, OTA_PASSWORD)) {
     return server.requestAuthentication();
   }
   String html = FPSTR(OTA_PAGE);
-  html.replace("%BOX_ID%", BOX_ID);
-  html.replace("%FIRMWARE_VER%", FIRMWARE_VER);
-  html.replace("%SSID%", WiFi.SSID().length() > 0 ? WiFi.SSID() : "N/A");
+  html.replace("%BOX_ID%", htmlEscape(String(BOX_ID)));
+  html.replace("%FIRMWARE_VER%", htmlEscape(String(FIRMWARE_VER)));
+  html.replace("%SSID%", htmlEscape(WiFi.SSID().length() > 0 ? WiFi.SSID() : String("N/A")));
   html.replace("%FREE_HEAP%", String(ESP.getFreeHeap() / 1024));
   server.send(200, "text/html; charset=utf-8", html);
 }
 
 // ─── WiFi Multi (รองรับทั้งเน็ตแล็บ robot_club และเน็ตมือถือ) ─
 WiFiMulti wifiMulti;
+const unsigned long WIFI_RETRY_INTERVAL_MS = 15000UL;
+bool          hasAttemptedWifi  = false;
+unsigned long lastWifiAttemptMs = 0;
+bool          wdtRegistered     = false;
 
-// ─── API ─────────────────────────────────────────────────────
-const char* API_SERVER    = "https://voc-backend-api.onrender.com";
-const char* API_URL       = "https://voc-backend-api.onrender.com/api/ingest";
-const char* ACTIVE_SESSION_URL = "https://voc-backend-api.onrender.com/api/active-session";
+inline void feedWdt() {
+  if (wdtRegistered) {
+    esp_task_wdt_reset();
+  }
+}
+
+bool ensureWifi(bool forceRetry = false) {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  unsigned long now = millis();
+  if (!forceRetry && hasAttemptedWifi && (now - lastWifiAttemptMs) < WIFI_RETRY_INTERVAL_MS) {
+    return false;
+  }
+  hasAttemptedWifi = true;
+  lastWifiAttemptMs = now;
+  feedWdt();
+  bool ok = (wifiMulti.run() == WL_CONNECTED);
+  feedWdt();
+  return ok;
+}
+
+// ─── API Helpers ─────────────────────────────────────────────
+static const char API_BASE[] = "https://voc-backend-api.onrender.com";
+
+String apiUrl(const char* pathAndQuery) {
+  return String(API_BASE) + pathAndQuery;
+}
+
+void addDeviceAuth(HTTPClient& http) {
+#ifdef DEVICE_TOKEN
+  if (strlen(DEVICE_TOKEN) > 0) {
+    http.addHeader("X-Device-Token", DEVICE_TOKEN);
+  }
+#endif
+}
+
+bool beginApi(HTTPClient& http, WiFiClientSecure& client, const String& url, uint16_t timeoutMs, bool isJson) {
+  client.setInsecure();
+  if (!http.begin(client, url)) {
+    return false;
+  }
+  http.setTimeout(timeoutMs);
+  if (isJson) {
+    http.addHeader("Content-Type", "application/json");
+  }
+  addDeviceAuth(http);
+  return true;
+}
 
 int         SESSION_ID          = 0;
 String      SESSION_LABEL       = "";
@@ -425,23 +559,6 @@ unsigned long lastSessionPoll = 0;
 // ─── Pin Mapping (Circuit Design v2) ─────────────────────────
 #define DHT_PIN       27     // DHT22 DATA (GPIO 27 ตาม Circuit Design v2)
 #define DHT_TYPE      DHT22
-
-// I2C Bus Candidates: สแกนจับคู่ขาทั้งหมดจนกว่าจะพบ
-struct I2cPinPair {
-  uint8_t sda;
-  uint8_t scl;
-  const char* name;
-};
-
-const I2cPinPair I2C_CANDIDATES[] = {
-  { 21, 22, "Standard Bus (SDA:21, SCL:22)" },
-  { 32, 13, "Circuit v2 Bus #2 (SDA:32, SCL:13)" },
-  { 18, 19, "Legacy Alt Bus (SDA:18, SCL:19)" }
-};
-const uint8_t NUM_I2C_CANDIDATES = sizeof(I2C_CANDIDATES) / sizeof(I2C_CANDIDATES[0]);
-
-#define CCS811_ADDR   0x5A   // ปกติคือ 0x5A (หรือ 0x5B หาก ADDR pin -> HIGH)
-#define ADS1115_ADDR  0x48   // ปกติคือ 0x48 (ADDR pin -> GND)
 
 // บันทึกตำแหน่งบัสและแอดเดรสที่ตรวจพบจริง
 int adsFoundSda = -1, adsFoundScl = -1;
@@ -468,6 +585,15 @@ const unsigned long WARMUP_TIME_MS   = 30000; // อุ่นเครื่อ�
 // Keep streaming during this period, but mark MQ-3 as not ready so the server
 // cannot turn an unconditioned sensor into an alcohol alarm.
 const unsigned long MQ3_PREHEAT_TIME_MS = 48UL * 60UL * 60UL * 1000UL;
+
+// Latch readiness once reached so a 49-day millis() wraparound never resets MQ-3 back to not-ready.
+bool isMq3Ready() {
+  static bool readyLatched = false;
+  if (!readyLatched && millis() >= MQ3_PREHEAT_TIME_MS) {
+    readyLatched = true;
+  }
+  return readyLatched;
+}
 
 // ─── Objects ─────────────────────────────────────────────────
 DHT dht(DHT_PIN, DHT_TYPE);
@@ -505,22 +631,25 @@ int readMedianAdc(uint8_t pin, int *spread = nullptr) {
 
 // ─── Fetch Active Session ─────────────────────────────────────
 void fetchActiveSession() {
-  if (WiFi.status() != WL_CONNECTED && wifiMulti.run() != WL_CONNECTED) return;
+  if (!ensureWifi()) return;
 
-  WiFiClientSecure client;
-  HTTPClient http;
-  String url = String(ACTIVE_SESSION_URL) + "?box_id=" + BOX_ID;
-  if (url.startsWith("https://")) {
-    client.setInsecure();
-    http.begin(client, url);
-  } else {
-    http.begin(url);
+  feedWdt();
+  int code = -1;
+  String body;
+  {
+    WiFiClientSecure client;
+    HTTPClient http;
+    String url = apiUrl("/api/active-session?box_id=") + BOX_ID;
+    if (!beginApi(http, client, url, 8000, false)) return;
+    code = http.GET();
+    if (code == 200) {
+      body = http.getString();
+    }
+    http.end();
   }
-  http.setTimeout(8000);
-  int code = http.GET();
+  feedWdt();
 
   if (code == 200) {
-    String body = http.getString();
     JsonDocument doc;
     if (deserializeJson(doc, body) == DeserializationError::Ok) {
       bool active = doc["active"] | false;
@@ -540,43 +669,45 @@ void fetchActiveSession() {
       }
     }
   }
-  http.end();
-}
-
-String apiEndpoint(const char* path) {
-  String base = String(API_URL);
-  int apiPos = base.indexOf("/api/");
-  return (apiPos >= 0 ? base.substring(0, apiPos) : base) + path;
 }
 
 // Baseline capture is intentionally initiated only from the web UI.  The user
 // must first ensure clean air and a conditioned sensor; this is not a forced
 // zero calibration of a gas concentration.
 void reportCalibration(int calibrationId) {
+  if (!ensureWifi()) return;
   SensorData d = readSensors();
   JsonDocument doc;
   doc["box_id"] = BOX_ID;
   doc["calibration_id"] = calibrationId;
-  doc["mq3_ready"] = millis() >= MQ3_PREHEAT_TIME_MS;
+  bool mq3Ready = isMq3Ready();
+  doc["mq3_ready"] = mq3Ready;
   JsonObject b = doc["baselines"].to<JsonObject>();
   b["mq2"] = d.mq2; b["mq3"] = d.mq3; b["mq8"] = d.mq8; b["mq135"] = d.mq135;
   b["mics_co"] = d.mics_co; b["no2"] = d.no2; b["nh3"] = d.nh3;
   b["tvoc"] = d.tvoc; b["eco2"] = d.eco2; b["pm25"] = d.pm25;
   b["temp"] = d.temp; b["rh"] = d.rh;
-  doc["detail"] = millis() >= MQ3_PREHEAT_TIME_MS
+  doc["detail"] = mq3Ready
     ? "Baseline capture requested from web UI; verify clean-air conditions before use."
     : "MQ-3 conditioning is incomplete; values must not be used as a baseline.";
   String payload; serializeJson(doc, payload);
-  WiFiClientSecure client; client.setInsecure();
-  HTTPClient http; http.begin(client, apiEndpoint("/api/calibration/report"));
-  http.addHeader("Content-Type", "application/json"); http.setTimeout(5000);
-  int code = http.POST(payload);
+
+  feedWdt();
+  int code = -1;
+  {
+    WiFiClientSecure client;
+    HTTPClient http;
+    if (beginApi(http, client, apiUrl("/api/calibration/report"), 5000, true)) {
+      code = http.POST(payload);
+      http.end();
+    }
+  }
+  feedWdt();
   Serial.printf("[Calibration] Report #%d -> HTTP %d\n", calibrationId, code);
-  http.end();
 }
 
 void ackDeviceCommand(int commandId, const char* status, const char* detail) {
-  if ((WiFi.status() != WL_CONNECTED && wifiMulti.run() != WL_CONNECTED) || commandId <= 0) return;
+  if (!ensureWifi() || commandId <= 0) return;
   JsonDocument doc;
   doc["box_id"] = BOX_ID;
   doc["status"] = status;
@@ -584,72 +715,78 @@ void ackDeviceCommand(int commandId, const char* status, const char* detail) {
   String payload;
   serializeJson(doc, payload);
 
-  WiFiClientSecure client; client.setInsecure();
-  HTTPClient http;
-  http.begin(client, apiEndpoint("/api/device-command/") + String(commandId) + "/ack");
-  http.addHeader("Content-Type", "application/json");
-  #ifdef DEVICE_TOKEN
-  if (strlen(DEVICE_TOKEN) > 0) {
-    http.addHeader("X-Device-Token", DEVICE_TOKEN);
+  feedWdt();
+  int code = -1;
+  {
+    WiFiClientSecure client;
+    HTTPClient http;
+    String url = apiUrl("/api/device-command/") + String(commandId) + "/ack";
+    if (beginApi(http, client, url, 8000, true)) {
+      code = http.POST(payload);
+      http.end();
+    }
   }
-  #endif
-  http.setTimeout(8000);
-  int code = http.POST(payload);
+  feedWdt();
   Serial.printf("[CMD ACK] #%d %s -> HTTP %d\n", commandId, status, code);
-  http.end();
 }
 
 void pollDeviceCommand() {
-  if (WiFi.status() != WL_CONNECTED && wifiMulti.run() != WL_CONNECTED) return;
-  WiFiClientSecure client; client.setInsecure();
-  HTTPClient http;
-  http.begin(client, apiEndpoint("/api/device-command?box_id=") + BOX_ID);
-  #ifdef DEVICE_TOKEN
-  if (strlen(DEVICE_TOKEN) > 0) {
-    http.addHeader("X-Device-Token", DEVICE_TOKEN);
-  }
-  #endif
-  http.setTimeout(8000);
-  int code = http.GET();
-  if (code == 200) {
-    JsonDocument doc;
-    if (deserializeJson(doc, http.getString()) == DeserializationError::Ok) {
-      JsonObject cmd = doc["command"].as<JsonObject>();
-      int cmdId = cmd["id"] | 0;
-      const char* action = cmd["action"] | "";
-      if (strcmp(action, "CALIBRATE_BASELINE") == 0) {
-        int calibrationId = cmd["calibration_id"] | 0;
-        if (calibrationId > 0) reportCalibration(calibrationId);
-      } else if (strcmp(action, "SET_FANS") == 0) {
-        bool f1 = cmd["fan1"] | false;
-        bool f2 = cmd["fan2"] | false;
-        bool f3 = cmd["fan3"] | false;
-        if (!cmd["active_low"].isNull()) {
-          fanRelayActiveLow = cmd["active_low"] | false;
-        }
-        fanBoostActive = false;
-        applyThreeFans(f1, f2, f3, true);
-        Serial.printf("[Fan] Remote SET_FANS executed -> Fan1(25):%d, Fan2(26):%d, Fan3(4):%d [ActiveLow:%d]\n", f1, f2, f3, fanRelayActiveLow);
-        ackDeviceCommand(cmdId, "COMPLETE", "3-fan state applied");
-      } else if (strcmp(action, "FAN_BOOST") == 0) {
-        unsigned long durSec = cmd["duration_seconds"] | 300UL;
-        if (durSec < 30) durSec = 30;
-        if (durSec > 3600) durSec = 3600;
-        fanBoostActive = true;
-        fanBoostUntilMs = millis() + (durSec * 1000UL);
-        applyThreeFans(true, true, true, false);
-        Serial.printf("[Fan] Remote FAN_BOOST activated for %lu s\n", durSec);
-        ackDeviceCommand(cmdId, "COMPLETE", "Fan boost relay activated");
-      } else if (strcmp(action, "FAN_NORMAL") == 0) {
-        fanBoostActive = false;
-        fanManualOverride = false;
-        setFansState(false);
-        Serial.println("[Fan] Remote FAN_NORMAL command received.");
-        ackDeviceCommand(cmdId, "COMPLETE", "Fan returned to normal mode");
-      }
+  if (!ensureWifi()) return;
+
+  feedWdt();
+  int code = -1;
+  String body;
+  {
+    WiFiClientSecure client;
+    HTTPClient http;
+    String url = apiUrl("/api/device-command?box_id=") + BOX_ID;
+    if (!beginApi(http, client, url, 8000, false)) return;
+    code = http.GET();
+    if (code == 200) {
+      body = http.getString();
     }
+    http.end();
   }
-  http.end();
+  feedWdt();
+
+  if (code != 200) return;
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body) != DeserializationError::Ok) return;
+
+  JsonObject cmd = doc["command"].as<JsonObject>();
+  int cmdId = cmd["id"] | 0;
+  const char* action = cmd["action"] | "";
+  if (strcmp(action, "CALIBRATE_BASELINE") == 0) {
+    int calibrationId = cmd["calibration_id"] | 0;
+    if (calibrationId > 0) reportCalibration(calibrationId);
+  } else if (strcmp(action, "SET_FANS") == 0) {
+    bool f1 = cmd["fan1"] | false;
+    bool f2 = cmd["fan2"] | false;
+    bool f3 = cmd["fan3"] | false;
+    if (cmd["active_low"].is<bool>()) {
+      setFanRelayPolarity(cmd["active_low"].as<bool>());
+    }
+    fanBoostActive = false;
+    applyThreeFans(f1, f2, f3, true);
+    Serial.printf("[Fan] Remote SET_FANS executed -> Fan1(25):%d, Fan2(26):%d, Fan3(4):%d [ActiveLow:%d]\n", f1, f2, f3, fanRelayActiveLow);
+    ackDeviceCommand(cmdId, "COMPLETE", "3-fan state applied");
+  } else if (strcmp(action, "FAN_BOOST") == 0) {
+    unsigned long durSec = cmd["duration_seconds"] | 300UL;
+    if (durSec < 30) durSec = 30;
+    if (durSec > 3600) durSec = 3600;
+    fanBoostActive = true;
+    fanBoostUntilMs = millis() + (durSec * 1000UL);
+    applyThreeFans(true, true, true, false);
+    Serial.printf("[Fan] Remote FAN_BOOST activated for %lu s\n", durSec);
+    ackDeviceCommand(cmdId, "COMPLETE", "Fan boost relay activated");
+  } else if (strcmp(action, "FAN_NORMAL") == 0) {
+    fanBoostActive = false;
+    fanManualOverride = false;
+    setFansState(false);
+    Serial.println("[Fan] Remote FAN_NORMAL command received.");
+    ackDeviceCommand(cmdId, "COMPLETE", "Fan returned to normal mode");
+  }
 }
 
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
@@ -665,17 +802,19 @@ void performNuWebLogin() {
     "http://10.0.0.1/login"
   };
 
-  String postPayload = "username=" + String(NU_USERNAME) + 
-                       "&password=" + String(NU_PASSWORD) + 
+  String postPayload = "username=" + urlEncode(NU_USERNAME) +
+                       "&password=" + urlEncode(NU_PASSWORD) +
                        "&magic=1&4Tredir=";
 
   for (const char* url : endpoints) {
+    feedWdt();
     if (http.begin(client, url)) {
       http.addHeader("Content-Type", "application/x-www-form-urlencoded");
       http.setTimeout(8000);
       int code = http.POST(postPayload);
       Serial.printf("[NU Net] POST %s -> HTTP %d\n", url, code);
       http.end();
+      feedWdt();
       if (code == 200 || code == 302) {
         Serial.println("[NU Net] Auto-login request dispatched successfully!");
         break;
@@ -691,7 +830,9 @@ void performNuWebLogin() {
 #define ADS_SDA_PIN   32
 #define ADS_SCL_PIN   13
 
-bool isPmsReady = false;
+// Note: Adafruit_PM25AQI::begin_UART() only binds the Stream pointer and always returns true.
+// Actual PMS5003 health is reflected by whether valid 32-byte UART frames are received (pm25 >= 0 vs -1).
+bool isPmsUartBound = false;
 unsigned long lastSensorRetryMs = 0;
 const unsigned long SENSOR_RETRY_INTERVAL_MS = 15000;
 
@@ -733,20 +874,15 @@ void retryOfflineSensors() {
   if (!isAdsReady && initAds1115Direct()) {
     Serial.printf("[OK] ADS1115 กลับมาทำงานแล้ว (SDA:%d, SCL:%d, 0x48)\n", adsFoundSda, adsFoundScl);
   }
-  if (!isPmsReady && aqi.begin_UART(&Serial2)) {
-    isPmsReady = true;
-    Serial.println("[OK] PMS5003 กลับมาทำงานแล้ว (UART2: RX=16, TX=17)");
-  }
 }
 
 // ─── Setup ───────────────────────────────────────────────────
 void setup() {
-  // ปิด Brownout Detector ชั่วคราว/ถาวร ป้องกันไฟกระชาก 1-2ms ตอน Wi-Fi RF Calibration ทำให้บอร์ดรีบูตวน
+  // ปิด Brownout Detector ชั่วคราวเฉพาะช่วง Wi-Fi RF Calibration แล้วคืนค่าเดิมทันทีหลังเชื่อม Wi-Fi เสร็จ
+  uint32_t savedBrownoutReg = READ_PERI_REG(RTC_CNTL_BROWN_OUT_REG);
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
 
   // ปิดพัดลมทั้ง 3 ตัวทันทีตั้งแต่บรรทัดแรกของ setup() (High-Z INPUT) กันรีเลย์กระตุกติดตอนบูต
-  fanExhaustPinSafe = true;
-  fanAuxPinSafe = true;
   applyThreeFans(false, false, false, false);
 
   Serial.begin(115200);
@@ -770,13 +906,11 @@ void setup() {
   if (initAds1115Direct()) Serial.printf("[OK] ADS1115 (SDA:%d, SCL:%d, 0x48)\n", adsFoundSda, adsFoundScl);
   else                     Serial.println("[ERR] ADS1115 ยังไม่พร้อม (ข้ามไปก่อน จะลองต่อใหม่ทุก 15 วิ)");
 
-  // 2. Init DHT22 & PMS5003
-  dht = DHT(DHT_PIN, DHT_TYPE);
+  // 2. Init DHT22 & bind PMS5003 UART stream (live sensor presence is reported via pm25 >= 0)
   dht.begin();
-  isPmsReady = aqi.begin_UART(&Serial2);
-  if (!isPmsReady) {
-    Serial.println("[ERR] PMS5003 ยังไม่พร้อม (ข้ามไปก่อน จะลองต่อใหม่ทุก 15 วิ)");
-  }
+  isPmsUartBound = aqi.begin_UART(&Serial2);
+  Serial.printf("[PMS5003] UART2 stream bound (%s); live readiness indicated by pm25 >= 0\n",
+                isPmsUartBound ? "OK" : "FAIL");
 
   // 3. Wi-Fi Connection (ใช้กำลังส่ง 17dBm เพื่อสัญญาณเสถียรและไม่กระชากเกินไป)
   WiFi.mode(WIFI_STA);
@@ -801,10 +935,14 @@ void setup() {
   if (WiFi.status() != WL_CONNECTED) {
     wifiMulti.run();
   }
+
+  // Restore Hardware Brownout Detector after Wi-Fi RF init finishes (F6)
+  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, savedBrownoutReg);
+
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("[WiFi] Connected: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
-    if (WiFi.SSID().indexOf("NU") >= 0) {
+    if (isNuNetwork()) {
       performNuWebLogin();
     }
 #endif
@@ -823,43 +961,70 @@ void setup() {
     Serial.println("[ERR] WiFi ยังเชื่อมต่อไม่ได้ (จะพยายามต่อใหม่ในเบื้องหลัง)");
   }
   
-  // 4. Init Web OTA & ArduinoOTA
-  if (MDNS.begin("airmon")) {
-    Serial.println("[mDNS] Responder started: http://airmon.local");
+  // 4. Init Web OTA & ArduinoOTA (Refuse to start if OTA_PASSWORD is still template placeholder)
+  #ifdef DEVICE_TOKEN
+  if (strlen(DEVICE_TOKEN) == 0 || strcmp(DEVICE_TOKEN, "CHANGE_TO_UNIQUE_DEVICE_TOKEN") == 0) {
+    Serial.println("[SECURITY WARNING] DEVICE_TOKEN is empty or using the template placeholder! Set a unique token in secrets.h!");
   }
-  server.on("/", HTTP_GET, handleServeOTA);
-  server.on("/update", HTTP_GET, handleServeOTA);
-  server.on("/update", HTTP_POST, []() {
-    if (!server.authenticate(OTA_USERNAME, OTA_PASSWORD)) {
-      return server.requestAuthentication();
+  #else
+  Serial.println("[SECURITY WARNING] DEVICE_TOKEN is not defined in secrets.h!");
+  #endif
+
+  bool otaPassPlaceholder = (strlen(OTA_PASSWORD) == 0 || strcmp(OTA_PASSWORD, "CHANGE_TO_STRONG_PASSWORD") == 0);
+  if (otaPassPlaceholder) {
+    otaEnabled = false;
+    Serial.println("[SECURITY] Refusing to start Web OTA & ArduinoOTA: OTA_PASSWORD is using the template placeholder! Set a unique strong password in secrets.h.");
+  } else {
+    String otaHost = makeOtaHostname(BOX_ID);
+    if (MDNS.begin(otaHost.c_str())) {
+      Serial.printf("[mDNS] Responder started: http://%s.local\n", otaHost.c_str());
     }
-    server.sendHeader("Connection", "close");
-    server.send(200, "text/plain; charset=utf-8", (Update.hasError()) ? "FAIL" : "OK");
-    delay(1000);
-    ESP.restart();
-  }, []() {
-    if (!server.authenticate(OTA_USERNAME, OTA_PASSWORD)) {
-      return;
-    }
-    HTTPUpload& upload = server.upload();
-    if (upload.status == UPLOAD_FILE_START) {
-      Serial.printf("[Web OTA] Update: %s\n", upload.filename.c_str());
-      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
-    } else if (upload.status == UPLOAD_FILE_WRITE) {
-      if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) Update.printError(Serial);
-    } else if (upload.status == UPLOAD_FILE_END) {
-      if (Update.end(true)) Serial.printf("[Web OTA] Success: %u bytes\n", upload.totalSize);
-      else Update.printError(Serial);
-    }
-  });
-  server.begin();
-  ArduinoOTA.setHostname("airmon-box-001");
-  ArduinoOTA.setPassword(OTA_PASSWORD);
-  ArduinoOTA.begin();
-  Serial.println("[OTA] Web OTA ready at http://airmon.local/update and Arduino IDE Network Port (Password Protected)");
-  
-  if (strcmp(OTA_PASSWORD, "CHANGE_TO_STRONG_PASSWORD") == 0) {
-    Serial.println("[SECURITY WARNING] ⚠️ OTA_PASSWORD is using the template placeholder! Set a unique strong password in secrets.h!");
+    server.on("/", HTTP_GET, handleServeOTA);
+    server.on("/update", HTTP_GET, handleServeOTA);
+    server.on("/update", HTTP_POST, []() {
+      if (!server.authenticate(OTA_USERNAME, OTA_PASSWORD)) {
+        return server.requestAuthentication();
+      }
+      bool ok = !Update.hasError();
+      server.sendHeader("Connection", "close");
+      server.send(200, "text/plain; charset=utf-8", ok ? "OK" : "FAIL");
+      if (ok) {
+        delay(1000);
+        ESP.restart();
+      }
+    }, []() {
+      if (!server.authenticate(OTA_USERNAME, OTA_PASSWORD)) {
+        return;
+      }
+      HTTPUpload& upload = server.upload();
+      if (upload.status == UPLOAD_FILE_START) {
+        esp_task_wdt_reset();
+        Serial.printf("[Web OTA] Update: %s\n", upload.filename.c_str());
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+      } else if (upload.status == UPLOAD_FILE_WRITE) {
+        esp_task_wdt_reset();
+        if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) Update.printError(Serial);
+      } else if (upload.status == UPLOAD_FILE_END) {
+        esp_task_wdt_reset();
+        if (Update.end(true)) Serial.printf("[Web OTA] Success: %u bytes\n", upload.totalSize);
+        else Update.printError(Serial);
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        Serial.println("[Web OTA] Upload aborted by client");
+      }
+    });
+    server.begin();
+    ArduinoOTA.setHostname(otaHost.c_str());
+    ArduinoOTA.setPassword(OTA_PASSWORD);
+    ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+      (void)progress;
+      (void)total;
+      esp_task_wdt_reset();
+    });
+    ArduinoOTA.begin();
+    otaEnabled = true;
+    Serial.printf("[OTA] Web OTA ready at http://%s.local/update and Arduino IDE Network Port (Password Protected)\n",
+                  otaHost.c_str());
   }
 
   // Initialize Hardware Task Watchdog Timer (30s) to recover from network/TLS hangs
@@ -877,6 +1042,7 @@ void setup() {
   esp_task_wdt_init(WDT_TIMEOUT_SEC, true);
 #endif
   esp_task_wdt_add(NULL);
+  wdtRegistered = true;
   Serial.printf("[WDT] Hardware Task Watchdog enabled (%lu s timeout)\n", (unsigned long)WDT_TIMEOUT_SEC);
 
   Serial.println("[System] Warming up MQ sensors (30s)...");
@@ -950,9 +1116,9 @@ SensorData readSensors() {
     d.pm10 = -1;
   }
 
-  // Analog MQs (ESP32 ADC)
+  // Analog MQs (ESP32 ADC) — capture MQ-3 spread at sample time so buffered frames stay accurate
   d.mq2    = readMedianAdc(MQ2_PIN);
-  d.mq3    = readMedianAdc(MQ3_PIN);
+  d.mq3    = readMedianAdc(MQ3_PIN, &d.mq3_spread);
   d.mq8    = readMedianAdc(MQ8_PIN);
   d.mq135  = readMedianAdc(MQ135_PIN);
 
@@ -976,7 +1142,7 @@ SensorData readSensors() {
 
 // ─── OTA Diagnostic Report ───────────────────────────────────
 void reportOtaStatus(const char* status, int errCode, const char* errDetail) {
-  if (wifiMulti.run() != WL_CONNECTED) return;
+  if (!ensureWifi()) return;
   JsonDocument doc;
   doc["box_id"] = BOX_ID;
   doc["version"] = FIRMWARE_VER;
@@ -986,36 +1152,27 @@ void reportOtaStatus(const char* status, int errCode, const char* errDetail) {
   String payload;
   serializeJson(doc, payload);
 
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
-  String reportUrl = String(API_URL);
-  int lastSlash = reportUrl.lastIndexOf("/api/");
-  if (lastSlash != -1) {
-    reportUrl = reportUrl.substring(0, lastSlash) + "/api/ota/report";
-  } else {
-    reportUrl = reportUrl + "/api/ota/report";
+  feedWdt();
+  int code = -1;
+  {
+    WiFiClientSecure client;
+    HTTPClient http;
+    if (beginApi(http, client, apiUrl("/api/ota/report"), 8000, true)) {
+      code = http.POST(payload);
+      http.end();
+    }
   }
-
-  http.begin(client, reportUrl);
-  http.addHeader("Content-Type", "application/json");
-  #ifdef DEVICE_TOKEN
-  if (strlen(DEVICE_TOKEN) > 0) {
-    http.addHeader("X-Device-Token", DEVICE_TOKEN);
-  }
-  #endif
-  http.setTimeout(8000);
-  int code = http.POST(payload);
+  feedWdt();
   Serial.printf("[OTA Report] %s (ver %s) -> HTTP %d\n", status, FIRMWARE_VER, code);
-  http.end();
 }
 
 // ─── Send to API ─────────────────────────────────────────────
 bool sendData(const SensorData& d, bool allowBuffer) {
-  if (WiFi.status() != WL_CONNECTED && wifiMulti.run() != WL_CONNECTED) {
+  if (!ensureWifi()) {
     if (allowBuffer) {
       pushOfflineReading(d);
-      Serial.printf("[Buffer] Wi-Fi offline; buffered reading (%d/%d)\n", offlineBufCount, OFFLINE_BUF_CAPACITY);
+      Serial.printf("[Buffer] Wi-Fi offline; buffered reading (%u/%d)\n",
+                    (unsigned)offlineBuf.size(), OFFLINE_BUF_CAPACITY);
     }
     return false;
   }
@@ -1041,15 +1198,13 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   doc["fan3"]              = fan3State;
   
   // Note: Backend might need update to save mq2 if needed
-  doc["mq2"]      = d.mq2; 
-  doc["mq3"]      = d.mq3;
-  // Repeat only MQ-3 sampling to expose stability to the backend.  A spread
+  doc["mq2"]        = d.mq2;
+  // MQ-3 median and stability spread captured together in readSensors(). A spread
   // above 150 ADC counts means this frame is too noisy for an alcohol alert.
-  int mq3Spread = 0;
-  doc["mq3"] = readMedianAdc(MQ3_PIN, &mq3Spread);
-  doc["mq3_spread"] = mq3Spread;
-  doc["mq3_ready"] = millis() >= MQ3_PREHEAT_TIME_MS;
-  doc["mq135"]    = d.mq135;
+  doc["mq3"]        = d.mq3;
+  doc["mq3_spread"] = d.mq3_spread;
+  doc["mq3_ready"]  = isMq3Ready();
+  doc["mq135"]      = d.mq135;
   doc["mq8"]      = d.mq8;
   doc["mics_co"]  = d.mics_co;
   doc["no2"]      = d.no2;
@@ -1061,31 +1216,30 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   String payload;
   serializeJson(doc, payload);
 
-  WiFiClientSecure client;
-  HTTPClient http;
-  String url = String(API_URL);
-  if (url.startsWith("https://")) {
-    client.setInsecure();
-    http.begin(client, url);
-  } else {
-    http.begin(url);
-  }
-  http.addHeader("Content-Type", "application/json");
-  #ifdef DEVICE_TOKEN
-  if (strlen(DEVICE_TOKEN) > 0) {
-    http.addHeader("X-Device-Token", DEVICE_TOKEN);
-  }
-  #endif
-  http.setTimeout(8000);
-
   static int consecutiveFailures = 0;
   static bool hasLoggedFirstOk = false;
   static String lastAiPred = "";
-  int code = http.POST(payload);
+
+  // Close the ingest TLS session before acting on commands/OTA so we never hold two ~40 KB TLS contexts concurrently.
+  feedWdt();
+  int code = -1;
+  String resp;
+  {
+    WiFiClientSecure client;
+    HTTPClient http;
+    if (beginApi(http, client, apiUrl("/api/ingest"), 8000, true)) {
+      code = http.POST(payload);
+      if (code == 200) {
+        resp = http.getString();
+      }
+      http.end();
+    }
+  }
+  feedWdt();
+
   if (code == 200) {
     bool recoveredFromError = (consecutiveFailures > 0);
     consecutiveFailures = 0;
-    String resp = http.getString();
     // พิมพ์สถานะปกติแค่ครั้งแรก หรือตอนเพิ่งกู้คืนจาก Error เท่านั้น (ไม่ให้รก Serial Monitor)
     if (!hasLoggedFirstOk || recoveredFromError) {
       hasLoggedFirstOk = true;
@@ -1106,8 +1260,8 @@ bool sendData(const SensorData& d, bool allowBuffer) {
       // ─── Instant 3-Fan Remote Actuation Piggyback ────────────
       if (resp_doc["fan_control"].is<JsonObject>()) {
         JsonObject fc = resp_doc["fan_control"].as<JsonObject>();
-        if (!fc["active_low"].isNull()) {
-          fanRelayActiveLow = fc["active_low"] | false;
+        if (fc["active_low"].is<bool>()) {
+          setFanRelayPolarity(fc["active_low"].as<bool>());
         }
         if (fc["apply"] | false) {
           bool f1 = fc["fan1"] | false;
@@ -1146,23 +1300,38 @@ bool sendData(const SensorData& d, bool allowBuffer) {
       }
 
       if (shouldUpdate) {
-        http.end();
-        performCloudOTA(otaUrl);
-        return true;
+        if (hasFailedOta && lastFailedOtaVer == String(otaVer) &&
+            (millis() - lastFailedOtaMs) < OTA_FAIL_BACKOFF_MS) {
+          static unsigned long lastBackoffLogMs = 0;
+          if (millis() - lastBackoffLogMs >= 60000UL) {
+            lastBackoffLogMs = millis();
+            unsigned long remainSec = (OTA_FAIL_BACKOFF_MS - (millis() - lastFailedOtaMs)) / 1000UL;
+            Serial.printf("[Cloud OTA] Skipping failed version %s (backoff %lu s remaining)\n", otaVer, remainSec);
+          }
+        } else {
+          if (!performCloudOTA(otaUrl)) {
+            hasFailedOta = true;
+            lastFailedOtaVer = String(otaVer);
+            lastFailedOtaMs = millis();
+          }
+          return true;
+        }
       }
     }
-    http.end();
     return true;
   } else {
     consecutiveFailures++;
     Serial.printf("[ERR] HTTP %d (Failures: %d)\n", code, consecutiveFailures);
-    if (allowBuffer) {
+    if (allowBuffer && shouldBufferHttpCode(code)) {
       pushOfflineReading(d);
-      Serial.printf("[Buffer] HTTP failed; buffered reading (%d/%d)\n", offlineBufCount, OFFLINE_BUF_CAPACITY);
+      Serial.printf("[Buffer] HTTP %d retryable; buffered reading (%u/%d)\n",
+                    code, (unsigned)offlineBuf.size(), OFFLINE_BUF_CAPACITY);
+    } else if (allowBuffer) {
+      Serial.printf("[Buffer] HTTP %d non-retryable; dropping frame\n", code);
     }
 
-    // หากต่อ @NU-WiFi แล้วพบ Redirect (301, 302) หรือล้มเหลว 2 ครั้งติด ให้ re-auth เฉพาะตอนต่อเน็ต NU เท่านั้น
-    bool isNuWifi = (WiFi.SSID().indexOf("NU") >= 0);
+    // หากต่อ @NU-WiFi/NU-WiFi แล้วพบ Redirect (301, 302) หรือล้มเหลว 2 ครั้งติด ให้ re-auth เฉพาะตอนต่อเน็ต NU เท่านั้น
+    bool isNuWifi = isNuNetwork();
     if (isNuWifi && (code == 301 || code == 302 || consecutiveFailures == 2)) {
       Serial.println("[NU Net] Captive session expired! Re-authenticating automatically...");
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
@@ -1171,57 +1340,53 @@ bool sendData(const SensorData& d, bool allowBuffer) {
     } else if (consecutiveFailures >= 6) {
       Serial.println("[WiFi] Multiple transmission failures. Reconnecting Wi-Fi stack...");
       WiFi.disconnect();
+      feedWdt();
       delay(1000);
-      wifiMulti.run();
+      feedWdt();
+      if (ensureWifi(true)) {
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
-      if (WiFi.SSID().indexOf("NU") >= 0) {
-        performNuWebLogin();
-      }
+        if (isNuNetwork()) {
+          performNuWebLogin();
+        }
 #endif
+      }
       consecutiveFailures = 0;
     }
   }
-  http.end();
   return false;
 }
 
 void flushOfflineBuffer() {
   int flushed = 0;
-  while (offlineBufCount > 0 && flushed < 3) {
+  SensorData oldest;
+  while (offlineBuf.peek(oldest) && flushed < 3) {
     esp_task_wdt_reset();
-    SensorData oldest = offlineBuf[offlineBufHead];
     if (!sendData(oldest, false)) break;
-    offlineBufHead = (offlineBufHead + 1) % OFFLINE_BUF_CAPACITY;
-    offlineBufCount--;
+    offlineBuf.dropOldest();
     flushed++;
   }
   if (flushed > 0) {
-    Serial.printf("[Buffer] Flushed %d buffered readings (remaining: %d)\n", flushed, offlineBufCount);
+    Serial.printf("[Buffer] Flushed %d buffered readings (remaining: %u)\n",
+                  flushed, (unsigned)offlineBuf.size());
   }
 }
 
 // ─── Cloud Pull OTA Execution ────────────────────────────────
-void performCloudOTA(const char* ota_url) {
+bool performCloudOTA(const char* ota_url) {
   Serial.printf("[Cloud OTA] Pulling firmware from Cloud: %s\n", ota_url);
 
   // Security Gate 1: Enforce HTTPS Protocol
-  if (strncmp(ota_url, "https://", 8) != 0) {
+  if (!ota_url || strncmp(ota_url, "https://", 8) != 0) {
     Serial.println("[Cloud OTA Security] REJECTED: Firmware URL must use secure HTTPS!");
     reportOtaStatus("REJECTED_INSECURE_PROTOCOL", 403, "HTTPS required");
-    return;
+    return false;
   }
 
-  // Security Gate 2: Strict Domain Whitelist (Only allow trusted backend server)
-  bool isTrustedDomain = false;
-  if (strncmp(ota_url, API_SERVER, strlen(API_SERVER)) == 0 ||
-      strncmp(ota_url, "https://voc-backend-api.onrender.com", 36) == 0) {
-    isTrustedDomain = true;
-  }
-
-  if (!isTrustedDomain) {
+  // Security Gate 2: Strict Origin Whitelist (requires trailing '/' after host)
+  if (!isTrustedOtaUrl(ota_url, API_BASE)) {
     Serial.println("[Cloud OTA Security] REJECTED: Firmware URL is not from a trusted whitelisted server!");
     reportOtaStatus("REJECTED_UNTRUSTED_HOST", 403, "Untrusted domain");
-    return;
+    return false;
   }
 
   // Prepare authenticated download URL
@@ -1235,19 +1400,38 @@ void performCloudOTA(const char* ota_url) {
   }
   #endif
 
+  // พัก Hardware Task Watchdog ชั่วคราวระหว่างดาวน์โหลด/แฟลช 1.2MB ผ่าน HTTPS เพื่อไม่ให้ WDT 30 วิตัดกลางทาง
+  if (wdtRegistered) {
+    esp_task_wdt_delete(NULL);
+    wdtRegistered = false;
+  }
+
   WiFiClientSecure otaClient;
+#if OTA_TLS_VERIFY
+  otaClient.setCACert(OTA_ROOT_CA_BUNDLE);
+#else
   otaClient.setInsecure();
+#endif
+  otaClient.setTimeout(30);
   httpUpdate.rebootOnUpdate(true);
+  httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
 
   t_httpUpdate_return ret = httpUpdate.update(otaClient, targetUrl.c_str());
+  esp_task_wdt_add(NULL);
+  wdtRegistered = true;
+  esp_task_wdt_reset();
+
   if (ret == HTTP_UPDATE_FAILED) {
     int errCode = httpUpdate.getLastError();
     String errStr = httpUpdate.getLastErrorString();
     Serial.printf("[Cloud OTA] Failed! Error (%d): %s\n", errCode, errStr.c_str());
     reportOtaStatus("FAILED", errCode, errStr.c_str());
+    return false;
   } else if (ret == HTTP_UPDATE_OK) {
     Serial.println("[Cloud OTA] Update success! Rebooting into new firmware...");
+    return true;
   }
+  return false;
 }
 
 // ─── Loop ────────────────────────────────────────────────────
@@ -1255,14 +1439,16 @@ void loop() {
   // Feed Hardware Task Watchdog every iteration
   esp_task_wdt_reset();
 
-  // OTA Server handlers
-  server.handleClient();
-  ArduinoOTA.handle();
+  // OTA Server handlers (only when OTA password is configured safely)
+  if (otaEnabled) {
+    server.handleClient();
+    ArduinoOTA.handle();
+  }
 
   unsigned long now = millis();
 
   // 1. Session Polling & Background Retry สำหรับเซนเซอร์ที่ยังไม่พร้อม
-  if ((!isCcsReady || !isAdsReady || !isPmsReady) && (now - lastSensorRetryMs >= SENSOR_RETRY_INTERVAL_MS)) {
+  if ((!isCcsReady || !isAdsReady) && (now - lastSensorRetryMs >= SENSOR_RETRY_INTERVAL_MS)) {
     lastSensorRetryMs = now;
     retryOfflineSensors();
   }
@@ -1294,14 +1480,14 @@ void loop() {
     if (SESSION_ID > 0) {
       Serial.printf("[Rec] Session #%d — %s\n", SESSION_ID, SESSION_LABEL.c_str());
     }
-    if (sendData(d, true) && offlineBufCount > 0) {
+    if (sendData(d, true) && !offlineBuf.empty()) {
       flushOfflineBuffer();
     }
   }
 
 #if defined(NU_USERNAME) && defined(NU_PASSWORD)
   // 4. Proactive NU Net Session Refresh ทุก 3 ชม. (รีเซ็ตเวลาก่อนโดนตัดรอบ 10 ชม.)
-  if (now - lastNuReauth >= NU_REAUTH_INTERVAL_MS) {
+  if (isNuNetwork() && (now - lastNuReauth >= NU_REAUTH_INTERVAL_MS)) {
     lastNuReauth = now;
     Serial.println("\n[NU Net] Proactive session keep-alive (3h timer)...");
     performNuWebLogin();

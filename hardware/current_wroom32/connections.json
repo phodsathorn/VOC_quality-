@@ -139,22 +139,22 @@
         ],
         [
           "21",
-          "GPIO21 I2C1_SDA",
+          "GPIO21 CCS_SDA_PIN",
           "CCS_SDA"
         ],
         [
           "22",
-          "GPIO22 I2C1_SCL",
+          "GPIO22 CCS_SCL_PIN",
           "CCS_SCL"
         ],
         [
           "32",
-          "GPIO32 I2C2_SDA",
+          "GPIO32 ADS_SDA_PIN",
           "ADS_SDA"
         ],
         [
           "13",
-          "GPIO13 I2C2_SCL",
+          "GPIO13 ADS_SCL_PIN",
           "ADS_SCL"
         ],
         [
@@ -204,7 +204,7 @@
         ],
         [
           "4",
-          "GPIO4 FAN_SAMPLE (code pending)",
+          "GPIO4 FAN_AUX",
           "RELAY_IN3"
         ]
       ]
@@ -1304,22 +1304,22 @@
       "R1.2 (2)"
     ],
     "CCS_SDA": [
-      "U1.21 (GPIO21 I2C1_SDA)",
+      "U1.21 (GPIO21 CCS_SDA_PIN)",
       "J3.3 (SDA)",
       "R2.2 (2)"
     ],
     "CCS_SCL": [
-      "U1.22 (GPIO22 I2C1_SCL)",
+      "U1.22 (GPIO22 CCS_SCL_PIN)",
       "J3.4 (SCL)",
       "R3.2 (2)"
     ],
     "ADS_SDA": [
-      "U1.32 (GPIO32 I2C2_SDA)",
+      "U1.32 (GPIO32 ADS_SDA_PIN)",
       "J5.3 (SDA)",
       "R6.2 (2)"
     ],
     "ADS_SCL": [
-      "U1.13 (GPIO13 I2C2_SCL)",
+      "U1.13 (GPIO13 ADS_SCL_PIN)",
       "J5.4 (SCL)",
       "R7.2 (2)"
     ],
@@ -1368,7 +1368,7 @@
       "K1.4 (IN2 - Exhaust (GPIO26))"
     ],
     "RELAY_IN3": [
-      "U1.4 (GPIO4 FAN_SAMPLE (code pending))",
+      "U1.4 (GPIO4 FAN_AUX)",
       "K2.3 (IN - Sample Fan (GPIO4))"
     ],
     "CCS_RESET": [
@@ -1440,6 +1440,10 @@
   },
   "firmware_pin_defines": {
     "DHT_PIN": 27,
+    "CCS_SDA_PIN": 21,
+    "CCS_SCL_PIN": 22,
+    "ADS_SDA_PIN": 32,
+    "ADS_SCL_PIN": 13,
     "PMS_RX": 16,
     "PMS_TX": 17,
     "PMS_SET_PIN": 23,
@@ -1449,12 +1453,7 @@
     "MQ135_PIN": 39,
     "FAN_INTAKE": 25,
     "FAN_EXHAUST": 26,
-    "I2C1_SDA": 21,
-    "I2C1_SCL": 22,
-    "I2C2_SDA": 32,
-    "I2C2_SCL": 13
+    "FAN_AUX": 4
   },
-  "planned_hardware_pins": {
-    "FAN_SAMPLE_CHAMBER": 4
-  }
+  "planned_hardware_pins": {}
 }

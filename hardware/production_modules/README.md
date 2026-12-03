@@ -65,6 +65,8 @@ I2C1: SDA=GPIO21, SCL=GPIO22. I2C2: SDA=GPIO32, SCL=GPIO13. UART0 ของ ESP3
 
 เฟิร์มแวร์เดิมยังอ่าน DHT22/PMS5003/CCS811/MQ จึงต้องเพิ่ม driver และ data schema ของเซนเซอร์ใหม่ก่อนใช้งานชุดนี้ งาน firmware/PCB layout ไม่ได้ทำในชุดไฟล์นี้
 
+> ⚠️ **หมายเหตุ Firmware Polarity (พัดลม):** บอร์ด Production Modules Rev A ใช้ **N-MOSFET AO3400A 2 ช่องแบบ Active-HIGH** (`GPIO 25`, `GPIO 26`; HIGH = เปิด, ไม่มีพัดลมช่องที่ 3) ต่างจากเฟิร์มแวร์ปัจจุบัน (`voc_esp32.ino`) ที่ค่าเริ่มต้นเป็น Active-LOW + High-Z สำหรับบอร์ดรีเลย์ 3 ช่อง หากทดสอบร่วมกับเฟิร์มแวร์เดิมต้องตั้ง **`fanRelayActiveLow = false`** และปรับให้ตรงกับพัดลม 2 ช่องก่อนจ่ายไฟจริง
+
 วงจรนี้มี O3 และ CO แบบ electrochemical แต่ไม่มี SO2 แบบเฉพาะทาง หากต้องวัด SO2 โดยตรงให้เพิ่ม ZE03-SO2 และขยาย UART. SGP41/BME680/MiCS raw features ไม่ใช่การวัด SO2 หรือสารเฉพาะโดยตรง. ชุดโมดูลนี้ยังไม่ได้รับการรับรองเป็นระบบเตือนภัยอุตสาหกรรม และ ZE03 ไม่ทดแทนเครื่องอ้างอิงที่สอบเทียบสำหรับ validation
 
 ## Datasheet ที่ใช้อ้างอิง

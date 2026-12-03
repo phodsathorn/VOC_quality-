@@ -17,7 +17,11 @@
 #include <WiFi.h>
 #include <Wire.h>
 
-#include "secrets.h"
+#if __has_include("secrets.h")
+  #include "secrets.h"
+#else
+  #include "secrets.example.h"
+#endif
 
 // -----------------------------------------------------------------------------
 // Pin assignments
@@ -32,6 +36,7 @@ constexpr uint8_t MQ135_PIN = 39;
 
 constexpr uint8_t RELAY_INTAKE = 25;
 constexpr uint8_t RELAY_EXHAUST = 26;
+constexpr uint8_t RELAY_AUX = 4;  // Sample chamber fan (kept High-Z OFF in this test)
 
 constexpr uint8_t PMS_SET = 23;
 constexpr uint8_t PMS_RX = 16;
@@ -40,9 +45,17 @@ constexpr uint8_t PMS_TX = 17;
 constexpr uint8_t ADS_SDA_PIN = 21;
 constexpr uint8_t ADS_SCL_PIN = 22;
 
-// The 2-channel prototype relay module is active LOW.
-constexpr uint8_t RELAY_ON = LOW;
-constexpr uint8_t RELAY_OFF = HIGH;
+// 5V active-LOW opto relay module on 3.3V ESP32:
+// ON  = OUTPUT LOW (sinks optocoupler current)
+// OFF = INPUT (High-Z; avoids 5V->3.3V leakage that OUTPUT HIGH causes)
+void writeRelayPin(uint8_t pin, bool turnOn) {
+  if (turnOn) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  } else {
+    pinMode(pin, INPUT);
+  }
+}
 
 // -----------------------------------------------------------------------------
 // Timing configuration
@@ -152,8 +165,8 @@ bool isWarmingUp(uint32_t now, uint32_t durationMs) {
 
 void setFans(bool enabled) {
   fansOn = enabled;
-  digitalWrite(RELAY_INTAKE, enabled ? RELAY_ON : RELAY_OFF);
-  digitalWrite(RELAY_EXHAUST, enabled ? RELAY_ON : RELAY_OFF);
+  writeRelayPin(RELAY_INTAKE, enabled);
+  writeRelayPin(RELAY_EXHAUST, enabled);
 }
 
 void startWiFi() {
@@ -419,11 +432,10 @@ void setup() {
   bootAtMs = millis();
   Serial.println("E-Nose AQM real-time monitor starting");
 
-  // Keep relays OFF during GPIO initialisation, then start both fans.
-  pinMode(RELAY_INTAKE, OUTPUT);
-  digitalWrite(RELAY_INTAKE, RELAY_OFF);
-  pinMode(RELAY_EXHAUST, OUTPUT);
-  digitalWrite(RELAY_EXHAUST, RELAY_OFF);
+  // Keep all 3 relays High-Z OFF during GPIO initialisation, then start intake & exhaust fans.
+  writeRelayPin(RELAY_INTAKE, false);
+  writeRelayPin(RELAY_EXHAUST, false);
+  writeRelayPin(RELAY_AUX, false);
   setFans(true);
 
   pinMode(PMS_SET, OUTPUT);

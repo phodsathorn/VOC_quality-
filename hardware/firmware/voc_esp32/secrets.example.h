@@ -13,3 +13,6 @@
 // Web OTA & ArduinoOTA Credentials
 #define OTA_USERNAME "admin"
 #define OTA_PASSWORD "CHANGE_TO_STRONG_PASSWORD"
+
+// Optional: override per-unit box ID (also sets mDNS / ArduinoOTA hostname airmon-<box-id>)
+// #define DEVICE_BOX_ID "BOX-001"

@@ -1,12 +1,18 @@
 /**
- * Air Quality Monitor — ESP32-WROOM-32U
+ * ============================================================================
+ * ⚠️  LEGACY ARCHIVE — DO NOT FLASH ON PRODUCTION / ACTIVE-LOW HARDWARE! ⚠️
+ * ============================================================================
+ * This legacy prototype sketch is superseded by `hardware/firmware/voc_esp32/voc_esp32.ino`.
+ * Do NOT flash this sketch on current hardware. Kept strictly for historical reference.
+ *
+ * Air Quality Monitor — ESP32-WROOM-32
  * ======================================
  * Phase 1: Device Check  — ตรวจสอบอุปกรณ์ทุกชิ้น
  * Phase 2: Warm-up       — วอร์มเซนเซอร์ (จำค่าใน Flash NVS เปิดครั้งต่อไปไม่ต้องรอวอร์ม)
  * Phase 3: Running       — อ่านค่าเซนเซอร์ทุกตัวแบบ Realtime
  *
- * I2C Bus #1 (Hardware Wire):    CCS811  → GPIO 21(SDA), 22(SCL)
- * I2C Bus #2 (Software TwoWire): ADS1115 → GPIO 32(SDA), 13(SCL)
+ * I2C Bus #1 (Hardware Wire):     CCS811  → GPIO 21(SDA), 22(SCL)
+ * I2C Bus #2 (Hardware TwoWire1): ADS1115 → GPIO 32(SDA), 13(SCL)
  * ⚠️  ต้อง init Bus #2 ก่อนเสมอ (CCS811 ดึง SDA ค้างตอน power-up)
  *
  * Serial Commands:
@@ -31,12 +37,27 @@
 #include <Update.h>
 
 // ═══════════════════════════════════════════════════════
-// WIRELESS (ANTENNA) CONFIGURATION
+// WIRELESS (ANTENNA) CONFIGURATION — Local secrets.h only (never hardcode credentials)
 // ═══════════════════════════════════════════════════════
-const char* WIFI_SSID        = "robot_club";
-const char* WIFI_PASSWORD    = "REDACTED_PASSWORD";
-const char* WIFI_BACKUP_SSID = "Urworld";
-const char* WIFI_BACKUP_PASS = "REDACTED_PASSWORD";
+#if __has_include("secrets.h")
+  #include "secrets.h"
+#endif
+#ifndef WIFI_SSID_1
+  #define WIFI_SSID_1 "YOUR_WIFI_SSID"
+#endif
+#ifndef WIFI_PASS_1
+  #define WIFI_PASS_1 "CHANGE_ME"
+#endif
+#ifndef WIFI_SSID_2
+  #define WIFI_SSID_2 ""
+#endif
+#ifndef WIFI_PASS_2
+  #define WIFI_PASS_2 ""
+#endif
+const char* WIFI_SSID        = WIFI_SSID_1;
+const char* WIFI_PASSWORD    = WIFI_PASS_1;
+const char* WIFI_BACKUP_SSID = WIFI_SSID_2;
+const char* WIFI_BACKUP_PASS = WIFI_PASS_2;
 const char* BOX_ID           = "BOX-001";
 
 // Dynamic API Target (บันทึกและแก้ผ่านหน้าเว็บได้โดยไม่ต้องแฟลชใหม่)
@@ -1104,9 +1125,10 @@ void setup() {
   while (!Serial && millis() < 3000);
   delay(500);
 
-  // Relay OFF by default
-  pinMode(PIN_RELAY_IN1, OUTPUT); digitalWrite(PIN_RELAY_IN1, LOW);
-  pinMode(PIN_RELAY_IN2, OUTPUT); digitalWrite(PIN_RELAY_IN2, LOW);
+  // Relay OFF by default: use High-Z INPUT so 5V active-LOW opto relay boards stay OFF at boot
+  pinMode(PIN_RELAY_IN1, INPUT);
+  pinMode(PIN_RELAY_IN2, INPUT);
+  pinMode(4, INPUT);  // FAN_AUX (Sample Chamber Fan) High-Z OFF
 
   // โหลดค่า Dynamic Target API URL จาก Flash NVS
   prefs.begin("airmon", false);

@@ -14,17 +14,17 @@
 
 | GPIO | อุปกรณ์ | ประเภท | หมายเหตุ |
 |---:|---|---|---|
-| **4** | Relay #2 (IN / CH3) | Digital | ควบคุมพัดลมกล่องใส่สาร (Sample Chamber Fan) ดูดเข้าท่อเชื่อมกับพัดลม Intake |
-| **13** | I2C SCL (Bus #2) | I2C Software | ต่อ **ADS1115** SCL (ADC2 — ใช้เป็น Digital I2C ได้ขณะ WiFi ON) |
+| **4** | Relay #2 (IN / CH3) | Digital | ควบคุมพัดลมกล่องใส่สาร (`FAN_AUX` / Sample Chamber Fan) ดูดเข้าท่อเชื่อมกับพัดลม Intake |
+| **13** | I2C SCL (Bus #2) | I2C Hardware (`TwoWire(1)`) | ต่อ **ADS1115** SCL (Hardware I2C controller ตัวที่ 2 — ใช้เป็น Digital I2C ได้ขณะ WiFi ON) |
 | **16** | PMS5003 (TX) | UART2 RX | |
 | **17** | PMS5003 (RX) | UART2 TX | |
-| **21** | I2C SDA (Bus #1) | I2C Hardware | ต่อ **CCS811** SDA เท่านั้น |
-| **22** | I2C SCL (Bus #1) | I2C Hardware | ต่อ **CCS811** SCL เท่านั้น |
+| **21** | I2C SDA (Bus #1) | I2C Hardware (`Wire`) | ต่อ **CCS811** SDA (รองรับ fallback ADS1115 ด้วย) |
+| **22** | I2C SCL (Bus #1) | I2C Hardware (`Wire`) | ต่อ **CCS811** SCL (รองรับ fallback ADS1115 ด้วย) |
 | **23** | PMS5003 (SET) | Digital | |
-| **25** | Relay IN1 | Digital | ควบคุมพัดลมดูดเข้ากล่องเซนเซอร์ (Intake Fan) |
-| **26** | Relay IN2 | Digital | ควบคุมพัดลมดูดออกจากกล่องเซนเซอร์ (Exhaust Fan) |
+| **25** | Relay IN1 | Digital | ควบคุมพัดลมดูดเข้ากล่องเซนเซอร์ (`FAN_INTAKE`) |
+| **26** | Relay IN2 | Digital | ควบคุมพัดลมดูดออกจากกล่องเซนเซอร์ (`FAN_EXHAUST`) |
 | **27** | DHT22 | Digital | ต้องมี Pull-up 4.7kΩ |
-| **32** | I2C SDA (Bus #2) | I2C Software | ต่อ **ADS1115** SDA (ADC1 — ปลอดภัยต่อ Wi-Fi) |
+| **32** | I2C SDA (Bus #2) | I2C Hardware (`TwoWire(1)`) | ต่อ **ADS1115** SDA (Hardware I2C controller ตัวที่ 2 — ปลอดภัยต่อ Wi-Fi) |
 | **33** | MQ-2 AOUT | ADC1_CH5 | ผ่าน Voltage Divider (ปลอดภัยต่อ Wi-Fi) |
 | **34** | MQ-8 AOUT | ADC1_CH6 | ผ่าน Voltage Divider (Input-Only) |
 | **36 (VP)** | MQ-3 AOUT | ADC1_CH0 | ผ่าน Voltage Divider (Input-Only) |
@@ -59,11 +59,15 @@
 | อุปกรณ์ | สัญญาณ | ตำแหน่งที่ต่อ | ประเภท | แรงดัน | หมายเหตุ |
 |---|---|---|---|---|---|
 | **DHT22** | DATA | **GPIO 27** | Digital (1-Wire) | 3.3V | ต้องมี Pull-up 4.7kΩ ระหว่าง VCC กับ DATA |
-| **CCS811** | SDA | **GPIO 21** | I2C Data (Hardware) | 3.3V | Bus #1 — CCS811 เท่านั้น (Address: 0x5B) |
-| **CCS811** | SCL | **GPIO 22** | I2C Clock (Hardware) | 3.3V | Bus #1 — CCS811 เท่านั้น |
-| **ADS1115** | SDA | **GPIO 32** | I2C Data (Software) | 3.3V | Bus #2 — ADS1115 เท่านั้น (Address: 0x48) |
-| **ADS1115** | SCL | **GPIO 13** | I2C Clock (Software) | 3.3V | Bus #2 — ADS1115 เท่านั้น |
-| **MiCS-6814** | CO | **ADS1115 A0** | External ADC | 3.3V | ### 3. ADS1115 (External ADC) & MiCS-6814 — I2C Bus #2 (Software I2C)
+| **CCS811** | SDA | **GPIO 21** | I2C Data (Hardware Bus #1) | 3.3V | Bus #1 — เฟิร์มแวร์ probe Address `0x5B` ก่อนแล้ว fallback `0x5A` |
+| **CCS811** | SCL | **GPIO 22** | I2C Clock (Hardware Bus #1) | 3.3V | Bus #1 (`Wire`) |
+| **ADS1115** | SDA | **GPIO 32** | I2C Data (Hardware Bus #2) | 3.3V | Bus #2 (`TwoWire(1)`) — Address `0x48` (มี fallback Bus #1 21/22) |
+| **ADS1115** | SCL | **GPIO 13** | I2C Clock (Hardware Bus #2) | 3.3V | Bus #2 (`TwoWire(1)`) |
+| **MiCS-6814** | CO / NO₂ / NH₃ | **ADS1115 A0 / A1 / A2** | External ADC | 3.3V (ผ่าน 10k/15k) | อ่านค่าเป็น mV จาก ADS1115 |
+
+---
+
+### 1. ADS1115 (External ADC) & MiCS-6814 — I2C Bus #2 (Hardware I2C `TwoWire(1)`)
 
 เนื่องจากขา ADC1 บน ESP32 มีจำกัด จึงใช้ **ADS1115 (16-bit ADC ผ่าน I2C)** เพื่ออ่านค่าจาก MiCS-6814 ทั้ง 3 ช่อง
 
@@ -97,8 +101,10 @@ CCS811 มีพฤติกรรมพิเศษ: ตอนเปิดเ�
 
 | Bus | SDA | SCL | อุปกรณ์ | ประเภท I2C |
 |---|---|---|---|---|
-| **Bus #1** | GPIO 21 | GPIO 22 | CCS811 (0x5B) | Hardware (`Wire`) |
-| **Bus #2** | GPIO 32 | GPIO 13 | ADS1115 (0x48) | Software (`TwoWire(1)`) |
+| **Bus #1** | GPIO 21 | GPIO 22 | CCS811 (`0x5B` แรก / fallback `0x5A`) | Hardware I2C Controller #0 (`Wire`) |
+| **Bus #2** | GPIO 32 | GPIO 13 | ADS1115 (`0x48`) | Hardware I2C Controller #1 (`TwoWire(1)`) |
+
+> ℹ️ `TwoWire(1)` บน ESP32 คือ **Hardware I2C Controller ตัวที่ 2** (ไม่ใช่ bit-banged Software I2C) สามารถ map ไปยังขา GPIO 32/13 ผ่าน GPIO Matrix ได้โดยตรง
 
 ```cpp
 #include <Wire.h>
@@ -106,24 +112,24 @@ CCS811 มีพฤติกรรมพิเศษ: ตอนเปิดเ�
 TwoWire I2C2 = TwoWire(1);
 
 void setup() {
-  // ⚠️ ต้อง init Bus #2 (ADS1115) ก่อนเสมอ
-  // เพราะ CCS811 ดึง SDA ค้างตอน power-up
-  // ถ้า init Wire (CCS811) ก่อน → I2C2 (ADS1115) จะเริ่มไม่ปกติ
-  I2C2.begin(32, 13);       // Bus #2: ADS1115
+  // ⚠️ แนะนำให้แยก Bus #2 (ADS1115) ออกจาก Bus #1 (CCS811)
+  I2C2.begin(32, 13);       // Bus #2: Hardware I2C #1 (ADS1115)
   I2C2.setClock(100000);
   delay(100);
 
-  Wire.begin(21, 22);       // Bus #1: CCS811
+  Wire.begin(21, 22);       // Bus #1: Hardware I2C #0 (CCS811)
   Wire.setClock(100000);
   delay(100);
 
-  ads.begin(0x48, &I2C2);   // ADS1115 บน Bus #2
-  ccs.begin(0x5B, &Wire);   // CCS811 บน Bus #1
+  ads.begin(0x48, &I2C2);   // ADS1115 บน Bus #2 (firmware มี fallback บน &Wire ด้วย)
+  if (!ccs.begin(0x5B, &Wire)) {
+    ccs.begin(0x5A, &Wire); // CCS811 probe 0x5B ก่อนแล้ว fallback 0x5A
+  }
 }
 ```
 
 ```
-  ADS1115 Module       ESP32 (Bus #2 — Software I2C)
+  ADS1115 Module       ESP32 (Bus #2 — Hardware I2C TwoWire(1))
   ┌───────────┐
   │ VDD       │────── 3.3V
   │ GND       │────── GND
@@ -170,21 +176,18 @@ void setup() {
   │ INT       │────── (ไม่ต่อ / Optional)
   │ RST       │────── (ไม่ต่อ / Optional)
   └───────────┘
-  I2C Address: 0x5A (default) หรือ 0x5B (ถ้าต่อขา ADDR → HIGH)
+  I2C Address: เฟิร์มแวร์ (`voc_esp32.ino`) probe `0x5B` (ADDR → HIGH) ก่อน แล้ว fallback `0x5A` (ADDR → GND)
 ```
 
-> **เหตุผลที่เลือก GPIO 21/22:** เป็น Default Hardware I2C ของ ESP32 ทุกไลบรารีรองรับโดยไม่ต้องตั้งค่าเพิ่ม ใช้ร่วม bus กับ ADS1115 ได้เพราะ Address ไม่ซ้ำกัน (CCS811=0x5A, ADS1115=0x48)
+> **เหตุผลที่เลือก GPIO 21/22:** เป็น Default Hardware I2C Bus #1 (`Wire`) ของ ESP32 ทุกไลบรารีรองรับโดยไม่ต้องตั้งค่าเพิ่ม เฟิร์มแวร์รองรับทั้งการแยก ADS1115 ไป Bus #2 (`GPIO 32/13`) เป็นหลัก และ fallback ร่วม bus บน `GPIO 21/22` (CCS811=`0x5B`/`0x5A`, ADS1115=`0x48`)
 
 ---
 
-### 3. ADS1115 (External ADC) & MiCS-6814
+### 3. ทางเลือกสำรอง (Fallback): ADS1115 ร่วม Bus #1 (GPIO 21/22)
 
-เนื่องจากขา ADC1 บน ESP32 มีจำกัด จึงใช้ **ADS1115 (16-bit ADC ผ่าน I2C)** เพื่ออ่านค่าจาก MiCS-6814 ทั้ง 3 ช่อง ซึ่งช่วยคืนขา GPIO บน ESP32 ให้กับเซ็นเซอร์ MQ ได้
-
-> ⚠️ **ทำไมต่อ I2C ร่วม bus กับ CCS811 บน GPIO 21/22?**
-> ทดสอบแล้วพบว่า **GPIO 18/19 ใช้ I2C ไม่ได้** บน ESP32-IO Expansion Board นี้ (GPIO 18 = VSPI CLK, GPIO 19 = VSPI MISO — มีวงจรบนบอร์ดขยายรบกวน) ไม่ว่าจะต่ออุปกรณ์ I2C ตัวไหนเข้า GPIO 18/19 ก็ scan ไม่เจออุปกรณ์เลย แต่พอย้ายไปต่อ GPIO 21/22 ก็เจอทันที
+> ℹ️ การต่อใช้งานหลักในปัจจุบันแยก **ADS1115 บน Hardware I2C Bus #2 (`GPIO 32/13`)** ตามหัวข้อที่ 1 ด้านบน เพื่อหลีกเลี่ยง Pull-up ซ้ำซ้อนและการดึง SDA ของ CCS811 แต่เฟิร์มแวร์ `voc_esp32.ino` ยังรองรับ fallback บน Bus #1 (`GPIO 21/22`) หากจำเป็นต้องต่อร่วมบัส (ห้ามใช้ GPIO 18/19 บน IO Expansion Board เพราะมีวงจร VSPI รบกวน)
 >
-> การต่อร่วม bus เดียวกันทำงานได้ดี เพราะ **Address ไม่ซ้ำกัน** (CCS811 = `0x5A`, ADS1115 = `0x48`)
+> หากต่อร่วมบัส Address จะไม่ซ้ำกัน (CCS811 = `0x5B` หรือ `0x5A`, ADS1115 = `0x48`) แต่ต้องตรวจค่า Pull-up รวมไม่ให้ต่ำเกินไป
 
 ```
   ADS1115 Module       ESP32 (ผ่าน IO Board)
@@ -308,8 +311,14 @@ void setup() {
   └───────┘       └─────────┘
 ```
 
-> **เหตุผลที่เลือก GPIO 25, 26 และ GPIO 4:** เป็นขา Safe GPIO ทั้งหมด, ไม่ใช่ Strapping Pin ที่มีผลต่อการบูต, ไม่ใช่ ADC1 (ไม่ชนกับเซ็นเซอร์ Analog), รองรับ Digital Output ได้ดี; Relay Module มี Optocoupler/ทรานซิสเตอร์ขับในตัวจึงดึงกระแสจาก ESP32 น้อยมาก (~1-2 mA) ปลอดภัย
-> *(หมายเหตุ: โค้ดเฟิร์มแวร์สำหรับสั่งงาน GPIO 4 ของพัดลมกล่องใส่สารจะปรับปรุงเพิ่มเติมในภายหลัง)*
+> **เหตุผลที่เลือก GPIO 25, 26 และ GPIO 4:** เป็นขา Safe GPIO ทั้งหมด, ไม่ใช่ Strapping Pin ที่มีผลต่อการบูต, ไม่ใช่ ADC1 (ไม่ชนกับเซ็นเซอร์ Analog), รองรับ Digital Output ได้ดี; Relay Module มี Optocoupler ขับในตัวจึงดึงกระแสจาก ESP32 น้อยมาก (~1-2 mA) ปลอดภัย และ **GPIO 4 (`FAN_AUX`) ถูกเปิดใช้งานครบใน `voc_esp32.ino` แล้ว**
+
+#### ⚡ การขับ Relay แบบ Active-LOW + High-Z OFF (สำคัญมากสำหรับ ESP32 3.3V กับบอร์ดรีเลย์ 5V)
+
+- **เปิดรีเลย์ (ON):** เฟิร์มแวร์ตั้ง `pinMode(pin, OUTPUT); digitalWrite(pin, LOW);` เพื่อดึงกระแสผ่าน Optocoupler LED ลง GND
+- **ปิดรีเลย์ (OFF):** เฟิร์มแวร์ตั้ง **`pinMode(pin, INPUT)` (High-Z / ปล่อยลอย)** แทน `OUTPUT HIGH (3.3V)` เพราะบอร์ดรีเลย์ 5V Active-LOW จะมีแรงดันต่างศักย์ ~1.7V (`5V - 3.3V`) ทำให้ยังมีกระแสรั่วเลี้ยง Optocoupler จนรีเลย์ไม่ตัด
+- **ข้อควรตรวจวัดความปลอดภัย GPIO 3.3V:** ก่อนใช้งานจริงให้วัดแรงดันที่ขา `IN1/IN2/IN3` ขณะลอย (ยังไม่เสียบเข้า ESP32) ต้องมีค่า **≤ 3.6V** (ขึ้นกับแรงดันตกคร่อม LED + Optocoupler บนบอร์ดรีเลย์) หากวัดได้สูงกว่า 3.6V ให้ถอด jumper `JD-VCC` แล้วจ่าย **5V ที่ `JD-VCC` (คอยล์รีเลย์)** และจ่าย **3.3V ที่ `VCC` (ฝั่ง Optocoupler)** แทน
+- **หมายเหตุยืนยันรุ่นบอร์ดรีเลย์จริง:** เอกสารนี้ระบุชุดรีเลย์เป็น `2-CH 2PH6391A + 1-CH Relay` ขณะที่คอมเมนต์ใน `voc_esp32.ino` ระบุ `บอร์ดรีเลย์ 5V สีน้ำเงิน 4 ช่อง` ทั้งสองแบบใช้หลักการขับ Active-LOW + High-Z เหมือนกัน แต่ควรยืนยันรุ่นบอร์ดรีเลย์ที่ติดตั้งจริงในกล่องก่อนผลิต PCB/คู่มือประกอบขั้นสุดท้าย
 
 ---
 
@@ -412,17 +421,17 @@ void setup() {
   
   ขาที่ใช้แล้ว (15 ขา):
   ──────────────────────────
-  GPIO 4  → Relay #2 IN (Sample Fan) [Digital OUT — พัดลมกล่องใส่สาร ดูดเข้าท่อเชื่อม Intake]
-  GPIO 13 ↔ I2C SCL (ADS1115)        [I2C Bus #2 — Software]
+  GPIO 4  → Relay IN3 (`FAN_AUX`)    [Active-LOW / High-Z — พัดลมกล่องใส่สาร ดูดเข้าท่อเชื่อม Intake]
+  GPIO 13 ↔ I2C SCL (ADS1115)        [I2C Bus #2 — Hardware TwoWire(1)]
   GPIO 16 ← PMS5003 TX (UART2 RX)   [UART2 RX]
   GPIO 17 → PMS5003 RX (UART2 TX)   [UART2 TX]
-  GPIO 21 ↔ I2C SDA (CCS811)        [I2C Bus #1 — Hardware]
-  GPIO 22 ↔ I2C SCL (CCS811)        [I2C Bus #1 — Hardware]
+  GPIO 21 ↔ I2C SDA (CCS811)        [I2C Bus #1 — Hardware Wire]
+  GPIO 22 ↔ I2C SCL (CCS811)        [I2C Bus #1 — Hardware Wire]
   GPIO 23 → PMS5003 SET             [Digital OUT]
-  GPIO 25 → Relay IN1 (Intake Fan)  [Digital OUT]
-  GPIO 26 → Relay IN2 (Exhaust Fan) [Digital OUT]
+  GPIO 25 → Relay IN1 (`FAN_INTAKE`) [Active-LOW / High-Z]
+  GPIO 26 → Relay IN2 (`FAN_EXHAUST`)[Active-LOW / High-Z]
   GPIO 27 ← DHT22 DATA              [Digital IN]
-  GPIO 32 ↔ I2C SDA (ADS1115)       [I2C Bus #2 — Software]
+  GPIO 32 ↔ I2C SDA (ADS1115)       [I2C Bus #2 — Hardware TwoWire(1)]
   GPIO 33 ← MQ-2 AOUT               [ADC1_CH5]
   GPIO 34 ← MQ-8 AOUT               [ADC1_CH6]
   GPIO 36 ← MQ-3 AOUT               [ADC1_CH0]
@@ -430,7 +439,7 @@ void setup() {
   
   ขาที่ยังว่าง (Safe GPIOs):
   ──────────────────────────
-  GPIO 14  → ว่าง (ADC2 / Strapping — ใช้เป็น Digital ได้แต่ระวังบูต)
+  GPIO 14  → ว่าง (ADC2 — ไม่ใช่ Strapping Pin; ใช้เป็น Digital ได้เมื่อเปิด Wi-Fi, หมายเหตุ: มีสัญญาณ PWM ช่วงบูตสั้นๆ)
   GPIO 18  → ว่าง (⚠️ VSPI CLK — ทดสอบแล้ว I2C ใช้ไม่ได้บนบอร์ดนี้)
   GPIO 19  → ว่าง (⚠️ VSPI MISO — ทดสอบแล้ว I2C ใช้ไม่ได้บนบอร์ดนี้)
   
