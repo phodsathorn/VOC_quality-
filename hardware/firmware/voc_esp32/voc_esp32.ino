@@ -597,7 +597,8 @@ bool isMq3Ready() {
 
 // ─── Objects ─────────────────────────────────────────────────
 DHT dht(DHT_PIN, DHT_TYPE);
-TwoWire I2C2 = TwoWire(1);   // Bus #2 แยกป้องกันบัสล่มและ CCS811 ดึง SDA ค้าง
+// ใช้ Wire1 ในตัวของ ESP32 Arduino Core 3.x สำหรับ I2C_NUM_1 (ห้ามสร้าง TwoWire(1) ซ้ำซึ่งชนกับ Wire1)
+TwoWire* adsActiveBus = nullptr;
 Adafruit_CCS811 ccs;
 Adafruit_ADS1115 ads;         // 16-bit ADC สำหรับ MiCS-6814
 Adafruit_PM25AQI aqi = Adafruit_PM25AQI();
@@ -837,18 +838,20 @@ unsigned long lastSensorRetryMs = 0;
 const unsigned long SENSOR_RETRY_INTERVAL_MS = 15000;
 
 void ensureI2cBusesStarted() {
-  // บน ESP32 Arduino Core 3.x (esp_driver_i2c / i2c-ng) ห้ามเรียก Wire.begin()/I2C2.begin() ซ้ำ
-  // ใน retry loop โดยไม่ end() เพราะจะทำให้ i2c_master_bus_handle_t เสียหายจน LoadProhibited Panic
+  // บน ESP32 Arduino Core 3.x (esp_driver_i2c / i2c-ng) ใช้ Wire และ Wire1 ในตัว และเรียก begin() เพียงครั้งเดียว
   static bool busesStarted = false;
   if (busesStarted) return;
   busesStarted = true;
-  Wire.begin(CCS_SDA_PIN, CCS_SCL_PIN);
-  Wire.setClock(100000);
-  I2C2.begin(ADS_SDA_PIN, ADS_SCL_PIN);
-  I2C2.setClock(100000);
+  Wire.begin(CCS_SDA_PIN, CCS_SCL_PIN, 100000);
+  Wire.setTimeOut(50);
+  Wire1.begin(ADS_SDA_PIN, ADS_SCL_PIN, 100000);
+  Wire1.setTimeOut(50);
 }
 
 bool i2cProbeAddr(TwoWire& bus, uint8_t addr) {
+  bus.beginTransmission(addr);
+  if (bus.endTransmission() != 0) return false;
+  delay(5);
   bus.beginTransmission(addr);
   return (bus.endTransmission() == 0);
 }
@@ -868,13 +871,13 @@ bool initCcs811Direct() {
 
 bool initAds1115Direct() {
   ensureI2cBusesStarted();
-  if (i2cProbeAddr(I2C2, 0x48) && ads.begin(0x48, &I2C2)) {
-    isAdsReady = true; adsFoundSda = ADS_SDA_PIN; adsFoundScl = ADS_SCL_PIN;
+  if (i2cProbeAddr(Wire1, 0x48) && ads.begin(0x48, &Wire1)) {
+    isAdsReady = true; adsActiveBus = &Wire1; adsFoundSda = ADS_SDA_PIN; adsFoundScl = ADS_SCL_PIN;
     return true;
   }
   // รองรับกรณีต่อ ADS1115 (0x48) ร่วมบัส I2C1 (SDA:21, SCL:22) กับ CCS811 ด้วย
   if (i2cProbeAddr(Wire, 0x48) && ads.begin(0x48, &Wire)) {
-    isAdsReady = true; adsFoundSda = CCS_SDA_PIN; adsFoundScl = CCS_SCL_PIN;
+    isAdsReady = true; adsActiveBus = &Wire; adsFoundSda = CCS_SDA_PIN; adsFoundScl = CCS_SCL_PIN;
     return true;
   }
   return false;
@@ -1140,8 +1143,8 @@ SensorData readSensors() {
   d.mq135  = readMedianAdc(MQ135_PIN);
 
   // MiCS-6814 ผ่าน ADS1115 (16-bit ADC)
-  // แปลงค่าเป็น mV และ clamp ค่าไม่ให้ติดลบ (อ่านเฉพาะเมื่อตรวจพบ ADS1115 จริง ป้องกันบัสค้าง)
-  if (isAdsReady) {
+  // แปลงค่าเป็น mV และ clamp ค่าไม่ให้ติดลบ (เช็ค ACK ก่อนอ่าน ป้องกัน esp_driver_i2c panic เมื่อสายหลุด/ไฟดับ)
+  if (isAdsReady && adsActiveBus != nullptr && i2cProbeAddr(*adsActiveBus, 0x48)) {
     int v0 = (int)(ads.computeVolts(ads.readADC_SingleEnded(0)) * 1000.0f);
     int v1 = (int)(ads.computeVolts(ads.readADC_SingleEnded(1)) * 1000.0f);
     int v2 = (int)(ads.computeVolts(ads.readADC_SingleEnded(2)) * 1000.0f);
@@ -1149,6 +1152,10 @@ SensorData readSensors() {
     d.no2     = max(0, v1);
     d.nh3     = max(0, v2);
   } else {
+    if (isAdsReady) {
+      isAdsReady = false;
+      Serial.println("[ERR] ADS1115 ขาดการเชื่อมต่อ (จะลองต่อใหม่ทุก 15 วิ)");
+    }
     d.mics_co = 0;
     d.no2     = 0;
     d.nh3     = 0;
