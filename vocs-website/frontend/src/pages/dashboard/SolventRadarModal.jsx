@@ -5,10 +5,10 @@ import { useLanguage } from '../../context/LanguageContext';
 export default function SolventRadarModal({
   isOpen,
   onClose,
-  solventMatch = 94,
-  detectedLabel = 'ALCOHOL',
+  solventMatch = null,
+  detectedLabel = 'UNKNOWN',
   sensors = null,
-  isOnline = true,
+  isOnline = false,
 }) {
   const { t, isThai } = useLanguage();
 
@@ -63,7 +63,9 @@ export default function SolventRadarModal({
                 {isThai ? 'การวิเคราะห์ลายนิ้วมือสารเคมี' : 'Chemical Fingerprint Analysis'}
               </span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-semibold text-[#004ac6] bg-[#004ac6]/10">
-                {isThai ? `ตรงกัน ${solventMatch}%` : `${solventMatch}% match`}
+                {solventMatch != null
+                  ? (isThai ? `ตรงกัน ${solventMatch}%` : `${solventMatch}% match`)
+                  : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
               </span>
             </div>
             <h3 className="text-[32px] font-bold text-[#131b2e] leading-tight">
@@ -74,17 +76,23 @@ export default function SolventRadarModal({
                     ? 'ไอทินเนอร์'
                     : detectedLabel === 'SMOKE'
                     ? 'ควัน / การเผาไหม้'
-                    : 'บรรยากาศบริสุทธิ์')
+                    : detectedLabel === 'AMBIENT'
+                    ? 'บรรยากาศบริสุทธิ์'
+                    : 'ไม่มีข้อมูล')
                 : (detectedLabel === 'ALCOHOL'
                     ? 'Alcohol Vapor'
                     : detectedLabel === 'THINNER'
                     ? 'Thinner Vapor'
                     : detectedLabel === 'SMOKE'
                     ? 'Smoke / Combustion'
-                    : 'Clean Ambient Air')}{' '}
-              <span className="text-[20px] text-[#505f76] font-normal font-sans">
-                {isThai ? `ความสอดคล้อง ${solventMatch}%` : `${solventMatch}% match`}
-              </span>
+                    : detectedLabel === 'AMBIENT'
+                    ? 'Clean Ambient Air'
+                    : 'No Prediction')}{' '}
+              {solventMatch != null && (
+                <span className="text-[20px] text-[#505f76] font-normal font-sans">
+                  {isThai ? `ความสอดคล้อง ${solventMatch}%` : `${solventMatch}% match`}
+                </span>
+              )}
             </h3>
           </div>
           <button

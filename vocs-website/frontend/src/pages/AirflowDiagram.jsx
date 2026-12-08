@@ -1,153 +1,165 @@
-import CarbonScrubberDrawer from "./airflow/CarbonScrubberDrawer";
-import SensorBoxTelemetryDrawer from "./airflow/SensorBoxTelemetryDrawer";
-import { useState, useEffect } from 'react';
+import CarbonScrubberDrawer from './airflow/CarbonScrubberDrawer';
+import SensorBoxTelemetryDrawer from './airflow/SensorBoxTelemetryDrawer';
+import { useState } from 'react';
 import {
-  Wind, ArrowRight, Radio, Thermometer, Factory, Fan, Filter, Cloud
+  Wind, ArrowRight, Radio, Thermometer, Factory, Fan, Filter, Cloud,
 } from 'lucide-react';
-import { API } from '../config';
 import { useLanguage } from '../context/LanguageContext';
+import { useLive } from '../context/LiveContext';
+import { useSettings } from '../context/SettingsContext';
 
 export default function AirflowDiagram() {
   const { isThai } = useLanguage();
-  const [viewMode, setViewMode] = useState('factory'); // 'factory' (Factory ventilation) | 'sensorbox' (Sensor box pneumatic circuit)
+  const { liveData, maintenance, isDeviceOnline, lastUpdated } = useLive();
+  const { thresholds: settingsThresholds } = useSettings();
+
+  const [viewMode, setViewMode] = useState('factory'); // 'factory' | 'sensorbox'
   const [isScrubberDrawerOpen, setIsScrubberDrawerOpen] = useState(false);
   const [showExhaustPopover, setShowExhaustPopover] = useState(true);
-  const [activeTooltipDot, setActiveTooltipDot] = useState(1);
+  const [activeTooltipDot, setActiveTooltipDot] = useState(null);
   const [isSensorBoxTelemetryOpen, setIsSensorBoxTelemetryOpen] = useState(false);
-  const [liveData, setLiveData] = useState(null);
-  const [maintData, setMaintData] = useState(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    async function fetchTelemetry() {
-      try {
-        const [dashRes, maintRes] = await Promise.all([
-          fetch(`${API}/api/dashboard/latest?box_id=BOX-001`).catch(() => null),
-          fetch(`${API}/api/maintenance/status`).catch(() => null),
-        ]);
-        if (dashRes && dashRes.ok && isMounted) {
-          const d = await dashRes.json();
-          setLiveData(d);
-        }
-        if (maintRes && maintRes.ok && isMounted) {
-          const m = await maintRes.json();
-          setMaintData(m);
-        }
-      } catch (err) {
-        console.warn('Airflow live fetch notice:', err);
-      }
-    }
-    fetchTelemetry();
-  }, []);
 
   const env = liveData?.environment || {};
   const sensors = liveData?.sensors || {};
-  const bedTemp = env.temp != null ? Number(env.temp).toFixed(1) : '21.8';
-  const mediaPercent = maintData?.filter?.healthIndex ? Math.round(maintData.filter.healthIndex) : 42;
-  const residualVoc = env.tvoc != null ? `${Math.round(Number(env.tvoc) / 4)}` : '14';
+  const fansState = liveData?.fans || liveData?.fan || { fan1: false, fan2: false, fan3: false };
+  const activeFanCount = (fansState.fan1 ? 1 : 0) + (fansState.fan2 ? 1 : 0) + (fansState.fan3 ? 1 : 0);
+
+  const bedTemp = env.temp != null ? Number(env.temp).toFixed(1) : null;
+  const rawFilterHi =
+    maintenance?.filter?.components?.carbon?.hi ??
+    maintenance?.filter?.hi ??
+    maintenance?.filter?.healthIndex ??
+    null;
+  const mediaPercent = rawFilterHi != null ? Math.round(Number(rawFilterHi)) : null;
+  const tvocVal = env.tvoc != null ? Math.round(Number(env.tvoc)) : null;
+
+  const tvocWarn = liveData?.probe_statuses?.tvoc?.warn ?? settingsThresholds?.tvoc?.warn ?? 200;
+  const mq3Warn = liveData?.probe_statuses?.mq3?.warn ?? settingsThresholds?.mq3?.warn ?? 1200;
+  const mq135Warn = liveData?.probe_statuses?.mq135?.warn ?? settingsThresholds?.mq135?.warn ?? 1200;
+  const micsWarn = liveData?.probe_statuses?.mics?.warn ?? settingsThresholds?.mics?.warn ?? 450;
+  const micsCrit = liveData?.probe_statuses?.mics?.critical ?? settingsThresholds?.mics?.crit ?? 300;
+  const pm25Warn = liveData?.probe_statuses?.pm25?.warn ?? settingsThresholds?.pm25?.warn ?? 35;
 
   const sensorBoxStages = [
     {
       id: 'intake',
       name: isThai ? 'ท่อดักอากาศตัวอย่าง' : 'Intake',
       role: isThai ? 'หัววัดอากาศเข้า' : 'Sample Probe',
-      value: '0.45',
-      unit: 'L/min',
-      metric: isThai ? 'อัตราการดูดอากาศ' : 'Aspiration Rate',
+      value: isDeviceOnline ? (isThai ? 'เปิดรับ' : 'Active') : '—',
+      metric: isThai ? 'สถานะการดูดอากาศ' : 'Aspiration Status',
       bgIcon: 'bg-[#dbe1ff] text-[#00174b]',
     },
     {
       id: 'hepa',
       name: isThai ? 'แผ่นกรองขั้นต้น (HEPA)' : 'HEPA Pre-Filter',
       role: isThai ? 'ดักจับละอองฝุ่น' : 'Particulate Trap',
-      value: '99.8%',
-      metric: isThai ? 'การแยกฝุ่น PM' : 'PM Separation',
+      value: maintenance?.filter?.components?.hepa?.hi != null
+        ? `${Math.round(Number(maintenance.filter.components.hepa.hi))}%`
+        : '—',
+      metric: isThai ? 'สุขภาพตัวกรอง HEPA' : 'HEPA Health',
       bgIcon: 'bg-[#d3e4fe] text-[#0b1c30]',
     },
     {
       id: 'chamber',
       name: isThai ? 'ห้องตรวจวัดก๊าซ' : 'Sensor Chamber',
       role: isThai ? 'เซลล์ก๊าซ' : 'Gas Cell',
-      value: isThai ? '4 เซนเซอร์' : '4 Sensors',
+      value: isDeviceOnline ? (isThai ? 'ออนไลน์' : 'Online') : (isThai ? 'ออฟไลน์' : 'Offline'),
       metric: isThai ? 'แผงเซนเซอร์ตรวจจับ' : 'Active Matrix',
       bgIcon: 'bg-[#dbe1ff] text-[#004ac6]',
       chips: [
         `MQ-135 ${sensors.mq135 != null ? Math.round(sensors.mq135) : '—'}`,
         `MQ-3 ${sensors.mq3 != null ? Math.round(sensors.mq3) : '—'}`,
         `PM2.5 ${env.pm25 != null ? Number(env.pm25).toFixed(1) : '—'}`,
-        `NO₂ ${sensors.no2 != null ? Number(sensors.no2).toFixed(2) : '—'}`,
+        `NO₂ ${sensors.no2 != null ? Math.round(sensors.no2) : '—'}`,
       ],
     },
     {
       id: 'mcu',
       name: isThai ? 'ไมโครคอนโทรลเลอร์' : 'Microcontroller',
       role: isThai ? 'แกนประมวลผล ESP32' : 'ESP32 Core',
-      value: '100',
-      unit: 'Hz',
-      metric: isThai ? 'อัตราการสุ่มตัวอย่าง' : 'Sampling Rate',
+      value: liveData?.firmware && liveData.firmware !== 'Unknown' ? liveData.firmware : '—',
+      metric: isThai ? 'เวอร์ชันเฟิร์มแวร์' : 'Firmware',
       bgIcon: 'bg-[#d3e4fe] text-[#0b1c30]',
     },
     {
       id: 'exhaust',
       name: isThai ? 'ช่องระบายอากาศย่อย' : 'Exhaust',
-      role: isThai ? 'ช่องปล่อยไมโคร' : 'Micro Vent',
-      value: isThai ? 'พาสซีฟ' : 'Passive',
-      metric: isThai ? 'การระบายออก' : 'Discharge',
+      role: isThai ? 'พัดลมดูดอากาศ' : 'Exhaust Blower',
+      value: `${activeFanCount}/3 ${isThai ? 'เปิด' : 'ON'}`,
+      metric: isThai ? 'สถานะพัดลม' : 'Fan Channels',
       bgIcon: 'bg-[#e2e7ff] text-[#131b2e]',
     },
   ];
 
-  // Telemetry drawer probes wired to real /api/dashboard/latest environment & sensors
+  // Telemetry drawer probes wired to real /api/dashboard/latest & SettingsContext thresholds
+  const micsIsActiveLow = micsCrit < micsWarn;
   const probeRows = [
     {
       id: 'CCS811',
       target: isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOCs (TVOC)',
       val: env.tvoc != null ? `${Math.round(Number(env.tvoc))} ppb` : '—',
-      thresh: '500 ppb',
-      status: env.tvoc != null && Number(env.tvoc) > 500 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
+      thresh: `${tvocWarn} ppb`,
+      status: env.tvoc == null
+        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
+        : Number(env.tvoc) >= tvocWarn
+          ? (isThai ? 'สูง' : 'Elevated')
+          : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'MQ-3',
       target: isThai ? 'แอลกอฮอล์ และไอระเหยทินเนอร์' : 'Alcohol & Thinner Vapors',
       val: sensors.mq3 != null ? `${Math.round(Number(sensors.mq3))} ADC` : '—',
-      thresh: '2800 ADC',
-      status: sensors.mq3 != null && Number(sensors.mq3) > 2800 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
+      thresh: `${mq3Warn} ADC`,
+      status: sensors.mq3 == null
+        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
+        : Number(sensors.mq3) >= mq3Warn
+          ? (isThai ? 'สูง' : 'Elevated')
+          : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'MQ-135',
       target: isThai ? 'เบนซีน, ควัน, แอมโมเนีย' : 'Benzene, Smoke, NH₃',
       val: sensors.mq135 != null ? `${Math.round(Number(sensors.mq135))} ADC` : '—',
-      thresh: '2500 ADC',
-      status: sensors.mq135 != null && Number(sensors.mq135) > 2500 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
+      thresh: `${mq135Warn} ADC`,
+      status: sensors.mq135 == null
+        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
+        : Number(sensors.mq135) >= mq135Warn
+          ? (isThai ? 'สูง' : 'Elevated')
+          : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'MiCS-6814',
       target: isThai ? 'คาร์บอนมอนอกไซด์ (CO) และ NO₂' : 'Carbon Monoxide & NO₂',
-      val: sensors.mics_co != null ? `${Number(sensors.mics_co).toFixed(1)} ppm` : '—',
-      thresh: '25.0 ppm',
-      status: sensors.mics_co != null && Number(sensors.mics_co) > 25 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
+      val: sensors.mics_co != null ? `${Math.round(Number(sensors.mics_co))} mV` : '—',
+      thresh: `${micsIsActiveLow ? '≤ ' : ''}${micsWarn} mV`,
+      status: sensors.mics_co == null
+        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
+        : (micsIsActiveLow ? Number(sensors.mics_co) <= micsWarn : Number(sensors.mics_co) >= micsWarn)
+          ? (isThai ? 'สูง' : 'Elevated')
+          : (isThai ? 'ปกติ' : 'Normal'),
     },
     {
       id: 'PMS5003',
       target: isThai ? 'ฝุ่นละอองอนุภาคขนาดเล็ก (PM2.5)' : 'Particulate Matter (PM2.5)',
-      val: env.pm25 != null ? `${Number(env.pm25).toFixed(1)} µg/m³` : '—',
-      thresh: '37.5 µg/m³',
-      status: env.pm25 != null && Number(env.pm25) > 37.5 ? (isThai ? 'สูง' : 'Elevated') : (isThai ? 'ปกติ' : 'Normal'),
+      val: env.pm25 != null && Number(env.pm25) >= 0 ? `${Number(env.pm25).toFixed(1)} µg/m³` : '—',
+      thresh: `${pm25Warn} µg/m³`,
+      status: env.pm25 == null || Number(env.pm25) < 0
+        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
+        : Number(env.pm25) >= pm25Warn
+          ? (isThai ? 'สูง' : 'Elevated')
+          : (isThai ? 'ปกติ' : 'Normal'),
     },
   ];
 
   return (
     <div className="flex flex-col w-full max-w-7xl mx-auto gap-8">
-      {/* ── Header with Mode Switcher matching Stitch ── */}
+      {/* ── Header with Mode Switcher ── */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex flex-col">
           <div className="flex items-center gap-1.5 text-[#434655] text-[13px] uppercase tracking-widest font-semibold mb-1">
             <span>{isThai ? 'ห้องพ่นสี 01' : 'Booth 01'}</span>
             <span>/</span>
             <span>{isThai ? 'ระบบระบายอากาศไอเสีย' : 'Aero Exhaust'}</span>
-            <span className="ml-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#fef3c7] text-[#b45309] border border-[#fde68a]">
-              {isThai ? 'แบบจำลองพลศาสตร์ของไหล' : 'SIMULATED DYNAMICS MODEL'}
-            </span>
           </div>
           <h1 className="text-[28px] md:text-[36px] font-bold text-[#131b2e] tracking-tight">
             {isThai ? 'แผนผังการไหลของลมและไอระเหย' : 'Airflow Telemetry'}
@@ -155,7 +167,6 @@ export default function AirflowDiagram() {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Toggle pill matching Stitch */}
           <div className="inline-flex items-center bg-[#eaedff] p-1 rounded-full shadow-2xs border border-[#dae2fd]">
             <button
               type="button"
@@ -181,19 +192,23 @@ export default function AirflowDiagram() {
             </button>
           </div>
 
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#f2f3ff] shadow-xs">
+          <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full shadow-xs ${isDeviceOnline ? 'bg-[#f2f3ff]' : 'bg-amber-50 border border-amber-200'}`}>
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#004ac6] opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#004ac6]" />
+              {isDeviceOnline && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#004ac6] opacity-75" />
+              )}
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${isDeviceOnline ? 'bg-[#004ac6]' : 'bg-amber-500'}`} />
             </span>
             <span className="text-[12px] font-bold text-[#131b2e]">
-              {isThai ? 'ระบบไหลแบบราบเรียบทำงานปกติ' : 'Laminar Sync Active'}
+              {isDeviceOnline
+                ? (isThai ? 'เชื่อมต่อข้อมูลสด' : 'Live Sync Active')
+                : (isThai ? 'อุปกรณ์ออฟไลน์' : 'Device Offline')}
             </span>
           </div>
         </div>
       </div>
 
-      {/* ── Mode 1: Factory Ventilation View (Matching airflow_telemetry_drawer_pathway_details) ── */}
+      {/* ── Mode 1: Factory Ventilation View ── */}
       {viewMode === 'factory' && (
         <>
           <div className="relative bg-white rounded-3xl p-8 shadow-sm overflow-hidden border border-[#eaedff]">
@@ -203,7 +218,11 @@ export default function AirflowDiagram() {
               </span>
               <div className="flex items-center gap-1.5 text-[#434655] text-[12px] font-semibold">
                 <Wind size={16} className="text-[#004ac6]" />
-                <span>{isThai ? 'อัตราไหลเชิงปริมาตร 1,850 m³/h' : '1,850 m³/h volumetric mass'}</span>
+                <span>
+                  {isThai
+                    ? `พัดลมทำงาน ${activeFanCount}/3 ตัว`
+                    : `${activeFanCount}/3 Exhaust Fans Active`}
+                </span>
               </div>
             </div>
 
@@ -220,8 +239,11 @@ export default function AirflowDiagram() {
                     <span className="text-[12px] text-[#434655] mt-0.5 font-medium">{isThai ? 'จุดดึงอากาศต้นทาง' : 'Source Intake'}</span>
                   </div>
                   <div className="mt-4 flex flex-col items-center">
-                    <span className="text-[28px] font-bold text-[#131b2e] leading-tight">100%</span>
-                    <span className="text-[13px] text-[#434655]">{isThai ? 'การดักจับอากาศเข้า' : 'Inflow capture'}</span>
+                    <span className="text-[28px] font-bold text-[#131b2e] leading-tight">
+                      {tvocVal != null ? tvocVal : '—'}{' '}
+                      {tvocVal != null && <span className="text-[14px] font-normal text-[#434655]">ppb</span>}
+                    </span>
+                    <span className="text-[13px] text-[#434655]">{isThai ? 'ค่า TVOC ในห้องพ่น' : 'Chamber TVOC'}</span>
                   </div>
                 </div>
 
@@ -236,9 +258,11 @@ export default function AirflowDiagram() {
                   </div>
                   <div className="mt-4 flex flex-col items-center">
                     <span className="text-[28px] font-bold text-[#131b2e] leading-tight">
-                      18.4 <span className="text-[14px] font-normal text-[#434655]">m/s</span>
+                      {activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
                     </span>
-                    <span className="text-[13px] text-[#434655]">{isThai ? 'ความเร็วลมระบาย' : 'Airflow velocity'}</span>
+                    <span className="text-[13px] text-[#434655]">
+                      {isThai ? `พัดลม ${activeFanCount}/3 ช่อง` : `${activeFanCount}/3 Fans Running`}
+                    </span>
                   </div>
                 </div>
 
@@ -259,12 +283,14 @@ export default function AirflowDiagram() {
                     <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'ชุดถ่านกัมมันต์ดูดซับ' : 'Carbon Scrubber'}</span>
                     <span className="text-[12px] text-[#004ac6] font-semibold mt-0.5 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] inline-block" />
-                      {isThai ? 'ตรวจความพร้อมทำงาน' : 'Active Inspection'}
+                      {isThai ? 'ดูสถานะตัวกรอง' : 'Inspect Filter'}
                     </span>
                   </button>
                   <div className="mt-4 flex flex-col items-center">
-                    <span className="text-[28px] font-bold text-[#131b2e] leading-tight">94%</span>
-                    <span className="text-[13px] text-[#434655]">{isThai ? 'ประสิทธิภาพการดูดซับ' : 'Efficiency'}</span>
+                    <span className="text-[28px] font-bold text-[#131b2e] leading-tight">
+                      {mediaPercent != null ? `${mediaPercent}%` : '—'}
+                    </span>
+                    <span className="text-[13px] text-[#434655]">{isThai ? 'สุขภาพชั้นถ่าน' : 'Filter Health'}</span>
                   </div>
                 </div>
 
@@ -288,7 +314,10 @@ export default function AirflowDiagram() {
                       <div className="bg-[#283044] text-[#eef0ff] px-3 py-1.5 rounded-full shadow-lg flex items-center gap-2 border border-[#737686]/20">
                         <span className="w-2 h-2 rounded-full bg-[#b4c5ff] inline-block" />
                         <span className="text-[11px] font-medium tracking-wide whitespace-nowrap">
-                          {isThai ? 'ปล่อยออกสู่ภายนอก: ' : 'Stack output: '}<strong className="text-[#b4c5ff] font-bold">{residualVoc} ppb</strong>
+                          {isThai ? 'ค่า TVOC ล่าสุด: ' : 'Latest TVOC: '}
+                          <strong className="text-[#b4c5ff] font-bold">
+                            {tvocVal != null ? `${tvocVal} ppb` : '—'}
+                          </strong>
                         </span>
                         <button
                           type="button"
@@ -307,9 +336,12 @@ export default function AirflowDiagram() {
 
                   <div className="mt-4 flex flex-col items-center">
                     <span className="text-[28px] font-bold text-[#131b2e] leading-tight">
-                      {residualVoc} <span className="text-[14px] font-normal text-[#434655]">ppb</span>
+                      {env.pm25 != null && Number(env.pm25) >= 0 ? Number(env.pm25).toFixed(1) : '—'}{' '}
+                      {env.pm25 != null && Number(env.pm25) >= 0 && (
+                        <span className="text-[14px] font-normal text-[#434655]">µg/m³</span>
+                      )}
                     </span>
-                    <span className="text-[13px] text-[#943700] font-medium">{isThai ? 'สารระเหยตกค้าง' : 'Residual VOC'}</span>
+                    <span className="text-[13px] text-[#434655] font-medium">{isThai ? 'ฝุ่น PM2.5' : 'PM2.5 Level'}</span>
                   </div>
                 </div>
               </div>
@@ -327,82 +359,6 @@ export default function AirflowDiagram() {
                   <polygon fill="#2563eb" points="883,16 877,13 877,19" />
                 </svg>
               </div>
-
-              {/* Duct Segments Interactive Info Dots & Velocity Tooltip */}
-              <div className="hidden md:block absolute top-[94px] left-0 w-full px-12 z-20 pointer-events-auto">
-                <div className="relative w-full h-8">
-                  {/* Info Dot 1: between Spray Booth and Duct (approx 24.5%) */}
-                  <div className="absolute -top-1 left-[24.5%] -translate-x-1/2 flex flex-col items-center group/dot">
-                    {activeTooltipDot === 1 && (
-                      <div className="absolute -top-12 flex flex-col items-center transition-all duration-200 pointer-events-auto">
-                        <div className="bg-[#283044] text-[#eef0ff] px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2 border border-[#737686]/20 whitespace-nowrap text-left">
-                          <Wind size={14} className="text-[#b4c5ff]" />
-                          <span className="text-[12px] font-medium">{isThai ? 'ความเร็วลมท่อส่งลม: ' : 'Velocity '}<strong className="text-[#b4c5ff] font-bold">18.4 m/s</strong></span>
-                        </div>
-                        <div className="w-2 h-2 bg-[#283044] rotate-45 -mt-1 border-r border-b border-[#737686]/20" />
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setActiveTooltipDot(activeTooltipDot === 1 ? null : 1)}
-                      className="w-6 h-6 rounded-full bg-white border-2 border-[#004ac6] text-[#004ac6] flex items-center justify-center shadow-md hover:scale-125 transition-transform cursor-pointer relative"
-                      title={isThai ? 'ความเร็วลมท่อส่งลม: 18.4 m/s' : 'Duct intake telemetry: Velocity 18.4 m/s'}
-                    >
-                      <span className="text-[11px] font-bold leading-none">i</span>
-                    </button>
-                  </div>
-
-                  {/* Info Dot 2: between Duct and Carbon Scrubber (approx 50%) */}
-                  <div className="absolute -top-1 left-[50%] -translate-x-1/2 flex flex-col items-center group/dot">
-                    {activeTooltipDot === 2 && (
-                      <div className="absolute -top-12 flex flex-col items-center transition-all duration-200 pointer-events-auto">
-                        <div className="bg-[#283044] text-[#eef0ff] px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2 border border-[#737686]/20 whitespace-nowrap text-left">
-                          <span className="text-[12px] font-medium">
-                            {isThai ? 'ทางเข้าชุดดูดซับ: ' : 'Scrubber inlet: '}
-                            <strong className="text-[#b4c5ff] font-bold">
-                              {isThai ? 'ท่อส่งลมสาย A เสถียร' : 'Transit Line A stable'}
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="w-2 h-2 bg-[#283044] rotate-45 -mt-1 border-r border-b border-[#737686]/20" />
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setActiveTooltipDot(activeTooltipDot === 2 ? null : 2)}
-                      className="w-6 h-6 rounded-full bg-white border-2 border-[#004ac6] text-[#004ac6] flex items-center justify-center shadow-md hover:scale-125 transition-transform cursor-pointer relative"
-                      title={isThai ? 'ทางเข้าชุดดูดซับ: ท่อส่งลม A เสถียร' : 'Scrubber inlet: Transit Line A stable'}
-                    >
-                      <span className="text-[11px] font-bold leading-none">i</span>
-                    </button>
-                  </div>
-
-                  {/* Info Dot 3: between Carbon Scrubber and Exhaust Stack (approx 75.5%) */}
-                  <div className="absolute -top-1 left-[75.5%] -translate-x-1/2 flex flex-col items-center group/dot">
-                    {activeTooltipDot === 3 && (
-                      <div className="absolute -top-12 flex flex-col items-center transition-all duration-200 pointer-events-auto">
-                        <div className="bg-[#283044] text-[#eef0ff] px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2 border border-[#737686]/20 whitespace-nowrap text-left">
-                          <span className="text-[12px] font-medium">
-                            {isThai ? 'การส่งผ่านไอเสีย: ' : 'Exhaust transfer: '}
-                            <strong className="text-[#b4c5ff] font-bold">
-                              {isThai ? 'ตัวกรอง VOC ทำงาน' : 'VOC filter active'}
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="w-2 h-2 bg-[#283044] rotate-45 -mt-1 border-r border-b border-[#737686]/20" />
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setActiveTooltipDot(activeTooltipDot === 3 ? null : 3)}
-                      className="w-6 h-6 rounded-full bg-white border-2 border-[#004ac6] text-[#004ac6] flex items-center justify-center shadow-md hover:scale-125 transition-transform cursor-pointer relative"
-                      title={isThai ? 'การส่งผ่านไอเสีย: ตัวกรอง VOC ทำงาน' : 'Exhaust duct transfer: VOC filter active'}
-                    >
-                      <span className="text-[11px] font-bold leading-none">i</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <div className="pt-6 flex justify-end">
@@ -411,42 +367,42 @@ export default function AirflowDiagram() {
                 onClick={() => setIsScrubberDrawerOpen(true)}
                 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#004ac6] hover:underline cursor-pointer group"
               >
-                <span>{isThai ? 'บันทึกโทรมาตรเส้นทางลมไอเสีย' : 'Aero-pathway telemetry logs'}</span>
+                <span>{isThai ? 'รายละเอียดตัวกรองถ่านกัมมันต์' : 'Carbon scrubber filter details'}</span>
                 <ArrowRight size={16} className="transition-transform duration-200 group-hover:translate-x-1" />
               </button>
             </div>
           </div>
 
-          {/* 3 Metric Cards for Factory */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Backed Metric Cards for Factory (Unbacked Pressure/RPM mock cards removed) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  {isThai ? 'แรงดันตกคร่อมตัวกรอง' : 'Filter Pressure'}
+                  {isThai ? 'อุณหภูมิห้องพ่นสี (DHT22)' : 'Chamber Temperature (DHT22)'}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {isThai ? 'ปกติ' : 'Normal'}
+                  {bedTemp != null ? (isThai ? 'ข้อมูลจริง' : 'Live') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    312
+                    {bedTemp ?? '—'}
                   </span>
-                  <span className="text-[20px] font-normal text-[#434655]">Pa</span>
+                  {bedTemp != null && <span className="text-[20px] font-normal text-[#434655]">°C</span>}
                 </div>
                 <span className="text-[14px] text-[#434655] mt-1 block">
-                  {isThai ? 'แรงดันตกคร่อมชุดตัวกรองขั้นที่ 2' : 'Differential pressure across stage 2 filter pack'}
+                  {isThai ? 'วัดจากเซนเซอร์ DHT22 ภายในกล่อง BOX-001' : 'Measured by DHT22 sensor in BOX-001'}
                 </span>
               </div>
               <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
-                  {isThai ? 'เกณฑ์กำหนด: 450 Pa' : 'Threshold: 450 Pa'}
+                  {isThai ? 'เกณฑ์ปลอดภัย: 18 - 38°C' : 'Safe range: 18 - 38°C'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setIsScrubberDrawerOpen(true)}
+                  onClick={() => setIsSensorBoxTelemetryOpen(true)}
                   className="text-[13px] font-bold text-[#004ac6] hover:underline cursor-pointer inline-flex items-center gap-1"
                 >
                   {isThai ? 'ดูรายละเอียด →' : 'View details →'}
@@ -457,62 +413,27 @@ export default function AirflowDiagram() {
             <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  {isThai ? 'รอบหมุนพัดลมดูดอากาศ' : 'Fan RPM'}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#131b2e]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {isThai ? 'ซิงโครไนซ์' : 'Synchronized'}
-                </span>
-              </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    1,420
-                  </span>
-                  <span className="text-[20px] font-normal text-[#434655]">rpm</span>
-                </div>
-                <span className="text-[14px] text-[#434655] mt-1 block">
-                  {isThai ? 'อินเวอร์เตอร์ล็อกเป้าหมายที่ 82% ของกำลังพิกัด' : 'VFD target locked at 82% rated inverter output'}
-                </span>
-              </div>
-              <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
-                <span className="text-[12px] text-[#434655]">
-                  {isThai ? 'เป้าหมาย: 1,400 rpm' : 'Target: 1,400 rpm'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsScrubberDrawerOpen(true)}
-                  className="text-[13px] font-bold text-[#004ac6] hover:underline cursor-pointer inline-flex items-center gap-1"
-                >
-                  {isThai ? 'ดูรายละเอียด →' : 'View details →'}
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  {isThai ? 'อุณหภูมิชั้นถ่านกัมมันต์' : 'Bed Temperature'}
+                  {isThai ? 'สุขภาพตัวกรองคาร์บอน' : 'Carbon Filter Health'}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {isThai ? 'เหมาะสม' : 'Optimal'}
+                  {mediaPercent != null ? (isThai ? 'ซิงค์แล้ว' : 'Synced') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    {bedTemp}
+                    {mediaPercent != null ? mediaPercent : '—'}
                   </span>
-                  <span className="text-[20px] font-normal text-[#434655]">°C</span>
+                  {mediaPercent != null && <span className="text-[20px] font-normal text-[#434655]">%</span>}
                 </div>
                 <span className="text-[14px] text-[#434655] mt-1 block">
-                  {isThai ? 'โซนดูดซับสารเคมีอยู่ในเกณฑ์อุณหภูมิเสถียร' : 'Adsorption active region thermally stabilized'}
+                  {isThai ? 'ดัชนีสุขภาพไส้กรองจากระบบซ่อมบำรุง' : 'Filter health index from maintenance telemetry'}
                 </span>
               </div>
               <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
-                  {isThai ? 'เกณฑ์ปลอดภัย: 18 - 28°C' : 'Safe range: 18 - 28°C'}
+                  {isThai ? 'แนะนำเปลี่ยนเมื่อต่ำกว่า 20%' : 'Replace below 20%'}
                 </span>
                 <button
                   type="button"
@@ -527,24 +448,23 @@ export default function AirflowDiagram() {
         </>
       )}
 
-      {/* ── Mode 2: Sensor Box View (Matching airflow_sensor_box_telemetry) ── */}
+      {/* ── Mode 2: Sensor Box View ── */}
       {viewMode === 'sensorbox' && (
         <>
           <div className="relative bg-white rounded-3xl p-8 shadow-sm overflow-hidden border border-[#eaedff]">
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
               <div className="flex items-center gap-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  Sensor Box Pneumatic Circuit
+                  {isThai ? 'วงจรอากาศกล่องเซนเซอร์' : 'Sensor Box Pneumatic Circuit'}
                 </span>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-semibold">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] animate-pulse" />
-                  Fan: AUTO 40%
+                  {isThai ? `พัดลม: ${activeFanCount}/3 เปิด` : `Fans: ${activeFanCount}/3 ON`}
                 </div>
-                <span className="text-[12px] text-[#505f76] font-medium">RPM 2,400</span>
               </div>
               <div className="flex items-center gap-1 text-[#434655] text-[12px] font-semibold">
                 <Thermometer size={16} className="text-[#004ac6]" />
-                <span>Continuous Micro-Stream</span>
+                <span>{bedTemp != null ? `${bedTemp} °C` : '—'}</span>
               </div>
             </div>
 
@@ -576,7 +496,7 @@ export default function AirflowDiagram() {
                     </div>
                     <div className="mt-3 flex flex-col items-center">
                       <span className="text-[22px] font-bold text-[#131b2e] leading-tight">
-                        {stage.value}{stage.unit ? <span className="text-[14px] font-normal text-[#505f76] ml-1">{stage.unit}</span> : null}
+                        {stage.value}
                       </span>
                       <span className="text-[12px] text-[#505f76]">{stage.metric}</span>
                     </div>
@@ -607,43 +527,45 @@ export default function AirflowDiagram() {
                 onClick={() => setIsSensorBoxTelemetryOpen(true)}
                 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#004ac6] hover:underline cursor-pointer group"
               >
-                <span>Sensor box diagnostic logs</span>
+                <span>{isThai ? 'ดูตารางค่าเซนเซอร์กล่อง BOX-001' : 'Sensor box diagnostic logs'}</span>
                 <ArrowRight size={16} className="transition-transform duration-200 group-hover:translate-x-1" />
               </button>
             </div>
           </div>
 
-          {/* 3 Metric Cards for Sensor Box */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Backed Metric Cards for Sensor Box (Unbacked Fan RPM / HEPA ΔP mock cards removed) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  Fan Speed
+                  {isThai ? 'อุณหภูมิภายในกล่อง (DHT22)' : 'Chamber Temp (DHT22)'}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  Active
+                  {bedTemp != null ? (isThai ? 'ปกติ' : 'Optimal') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    2,400
+                    {bedTemp ?? '—'}
                   </span>
-                  <span className="text-[20px] font-normal text-[#434655]">RPM</span>
+                  {bedTemp != null && <span className="text-[20px] font-normal text-[#434655]">°C</span>}
                 </div>
                 <span className="text-[14px] text-[#434655] mt-1 block">
-                  Micro-blower aspiration duty cycle at 40%
+                  {isThai ? 'อุณหภูมิภายในกล่องเซนเซอร์' : 'Gas sensor enclosure ambient temperature'}
                 </span>
               </div>
               <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
-                <span className="text-[12px] text-[#434655]">Target: 2,400 RPM</span>
+                <span className="text-[12px] text-[#434655]">
+                  {isThai ? 'ช่วงปลอดภัย: 20 - 38°C' : 'Safe range: 20 - 38°C'}
+                </span>
                 <button
                   type="button"
                   onClick={() => setIsSensorBoxTelemetryOpen(true)}
                   className="text-[13px] font-bold text-[#004ac6] hover:underline cursor-pointer inline-flex items-center gap-1"
                 >
-                  View details →
+                  {isThai ? 'ดูรายละเอียด →' : 'View details →'}
                 </button>
               </div>
             </div>
@@ -651,65 +573,34 @@ export default function AirflowDiagram() {
             <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  Chamber Temp
+                  {isThai ? 'ความชื้นสัมพัทธ์ (DHT22)' : 'Relative Humidity (DHT22)'}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  Optimal
+                  {env.rh != null ? (isThai ? 'ปกติ' : 'Normal') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    {bedTemp}
+                    {env.rh != null ? Number(env.rh).toFixed(1) : '—'}
                   </span>
-                  <span className="text-[20px] font-normal text-[#434655]">°C</span>
+                  {env.rh != null && <span className="text-[20px] font-normal text-[#434655]">%RH</span>}
                 </div>
                 <span className="text-[14px] text-[#434655] mt-1 block">
-                  Gas sensor heater balance &amp; ambient enclosure
+                  {isThai ? 'ความชื้นสัมพัทธ์ภายในกล่องตรวจวัด' : 'Enclosure relative humidity'}
                 </span>
               </div>
               <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
-                <span className="text-[12px] text-[#434655]">Safe range: 20 - 30°C</span>
+                <span className="text-[12px] text-[#434655]">
+                  {isThai ? 'ช่วงปลอดภัย: 40 - 75 %RH' : 'Safe range: 40 - 75 %RH'}
+                </span>
                 <button
                   type="button"
                   onClick={() => setIsSensorBoxTelemetryOpen(true)}
                   className="text-[13px] font-bold text-[#004ac6] hover:underline cursor-pointer inline-flex items-center gap-1"
                 >
-                  View details →
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  HEPA ΔP
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  Normal
-                </span>
-              </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                    45
-                  </span>
-                  <span className="text-[20px] font-normal text-[#434655]">Pa</span>
-                </div>
-                <span className="text-[14px] text-[#434655] mt-1 block">
-                  Inlet membrane particulate restriction
-                </span>
-              </div>
-              <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
-                <span className="text-[12px] text-[#434655]">Max threshold: 90 Pa</span>
-                <button
-                  type="button"
-                  onClick={() => setIsSensorBoxTelemetryOpen(true)}
-                  className="text-[13px] font-bold text-[#004ac6] hover:underline cursor-pointer inline-flex items-center gap-1"
-                >
-                  View details →
+                  {isThai ? 'ดูรายละเอียด →' : 'View details →'}
                 </button>
               </div>
             </div>
@@ -722,6 +613,7 @@ export default function AirflowDiagram() {
         isOpen={isScrubberDrawerOpen}
         onClose={() => setIsScrubberDrawerOpen(false)}
         mediaPercent={mediaPercent}
+        lastUpdated={lastUpdated}
       />
 
       {/* Sub-State Right-side Drawer: Live sensor telemetry (Sensor box mode) */}
@@ -729,6 +621,8 @@ export default function AirflowDiagram() {
         isOpen={isSensorBoxTelemetryOpen}
         onClose={() => setIsSensorBoxTelemetryOpen(false)}
         probeRows={probeRows}
+        lastUpdated={lastUpdated}
+        isOnline={isDeviceOnline}
       />
 
       {/* Global CSS for airflow flow animation */}
