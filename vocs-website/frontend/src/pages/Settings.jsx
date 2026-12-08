@@ -3,7 +3,7 @@ import {
   Sliders, Bell, Users, Clock, Settings as SettingsIcon, Check, AlertCircle
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useSettings, DEFAULT_CONFIG, SETTINGS_STORAGE_KEY } from '../context/SettingsContext';
+import { useSettings, SETTINGS_STORAGE_KEY } from '../context/SettingsContext';
 import { Tabs } from '../components/ui';
 import apiClient from '../services/apiClient';
 
@@ -52,8 +52,6 @@ const DEFAULT_GENERAL_CONFIG = {
   alarmTone: 'Industrial Siren Pulse',
   volume: 75,
 };
-
-const SETTINGS_STORAGE_KEY = 'voc_system_settings_v2';
 
 function loadCachedSettings() {
   try {

@@ -38,3 +38,7 @@
 
 ## งานค้างและขั้นตอนถัดไป
 - รอ merge สาขา `swarm-frontend-pages-mgmt-b758025e` และให้ `@verifier` รัน `npm run lint`, `npm run build` และ Live E2E verification
+
+## อัปเดตเวลา 15:06 ICT
+- แก้ไข `Settings.jsx`: ลบการประกาศ `const SETTINGS_STORAGE_KEY` ซ้ำกับที่ import มาจาก `SettingsContext.jsx` และลบ unused import `DEFAULT_CONFIG`
+- รัน `npm test` ใน `vocs-website/frontend` ผ่าน 20/20
