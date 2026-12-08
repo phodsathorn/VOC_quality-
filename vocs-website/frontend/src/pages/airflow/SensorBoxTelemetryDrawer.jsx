@@ -6,6 +6,8 @@ export default function SensorBoxTelemetryDrawer({
   isOpen,
   onClose,
   probeRows = [],
+  lastUpdated = null,
+  isOnline = false,
 }) {
   const { isThai } = useLanguage();
 
@@ -87,14 +89,18 @@ export default function SensorBoxTelemetryDrawer({
           {/* Sampling Rate Banner */}
           <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff]">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-[#131b2e]">{isThai ? 'อัตราการสุ่มตัวอย่าง' : 'Sampling Rate'}</span>
-              <span className="text-xs text-[#505f76] font-medium">{isThai ? '2.5 Hz (ต่อเนื่อง)' : '2.5 Hz (Continuous)'}</span>
+              <span className="text-xs font-semibold text-[#131b2e]">{isThai ? 'สถานะการเชื่อมต่อ' : 'Telemetry Sync'}</span>
+              <span className="text-xs text-[#505f76] font-medium">
+                {isOnline ? (isThai ? 'ออนไลน์ (3s)' : 'Online (3s)') : (isThai ? 'ออฟไลน์' : 'Offline')}
+              </span>
             </div>
             <div className="w-full bg-[#eaedff] h-1.5 rounded-full overflow-hidden">
-              <div className="bg-[#004ac6] h-full rounded-full w-full" />
+              <div className={`h-full rounded-full w-full ${isOnline ? 'bg-[#004ac6]' : 'bg-amber-500'}`} />
             </div>
             <p className="text-[11px] text-[#505f76] mt-2">
-              {isThai ? 'ซิงโครไนซ์ล่าสุดเมื่อ 3 วินาทีที่แล้วผ่านเกตเวย์ Modbus TCP' : 'Latest synchronization occurred 3 seconds ago via Modbus TCP gateway.'}
+              {lastUpdated
+                ? `${isThai ? 'ซิงโครไนซ์ล่าสุด' : 'Last synced'}: ${new Date(lastUpdated).toLocaleTimeString()}`
+                : (isThai ? 'ไม่มีข้อมูลเวลาซิงค์' : 'Not synced yet')}
             </p>
           </div>
         </div>

@@ -5,7 +5,8 @@ import { useLanguage } from '../../context/LanguageContext';
 export default function CarbonScrubberDrawer({
   isOpen,
   onClose,
-  mediaPercent = 42,
+  mediaPercent = null,
+  lastUpdated = null,
 }) {
   const { isThai } = useLanguage();
 
@@ -43,56 +44,58 @@ export default function CarbonScrubberDrawer({
           </button>
         </div>
 
-        {/* 3 BIG NUMBERS ONLY with ample whitespace */}
+        {/* Telemetry Cards */}
         <div className="p-8 flex-1 flex flex-col justify-around gap-8 my-4">
-          {/* Number 1: Differential Pressure 312 Pa */}
+          {/* Number 1: Differential Pressure (No physical ΔP sensor installed) */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
             <span className="text-[12px] font-semibold text-[#434655] uppercase tracking-widest mb-1">
               {isThai ? 'แรงดันตกคร่อม' : 'Differential pressure'}
             </span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-[54px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                312
+                —
               </span>
               <span className="text-[22px] font-medium text-[#434655]">Pa</span>
             </div>
-            <span className="text-[12px] text-[#004ac6] font-medium mt-2 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] inline-block" />
-              {isThai ? 'แรงต้านการไหลปกติ' : 'Nominal resistance'}
+            <span className="text-[12px] text-[#505f76] font-medium mt-2">
+              {isThai ? 'ยังไม่ได้ติดตั้งเซนเซอร์วัดแรงดัน' : 'No differential pressure sensor installed'}
             </span>
           </div>
 
-          {/* Number 2: Efficiency 94.2% */}
+          {/* Number 2: Efficiency (No dual-probe ΔVOC sensor installed) */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
             <span className="text-[12px] font-semibold text-[#434655] uppercase tracking-widest mb-1">
               {isThai ? 'ประสิทธิภาพการดูดซับ' : 'Efficiency'}
             </span>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-[54px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                94.2
+                —
               </span>
               <span className="text-[28px] font-semibold text-[#434655]">%</span>
             </div>
-            <span className="text-[12px] text-[#004ac6] font-medium mt-2 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] inline-block" />
-              {isThai ? 'อัตราดูดซับสารไฮโดรคาร์บอน' : 'Hydrocarbon adsorption yield'}
+            <span className="text-[12px] text-[#505f76] font-medium mt-2">
+              {isThai ? 'ไม่มีเซนเซอร์วัดขาเข้า/ขาออกแยกกัน' : 'Requires dual inlet/outlet VOC probes'}
             </span>
           </div>
 
-          {/* Number 3: Filter life */}
+          {/* Number 3: Filter life (Real maintenance health index) */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
             <span className="text-[12px] font-semibold text-[#434655] uppercase tracking-widest mb-1">
               {isThai ? 'อายุการใช้งานชั้นถ่าน' : 'Filter life'}
             </span>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-[54px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                {mediaPercent}
+                {mediaPercent != null ? mediaPercent : '—'}
               </span>
-              <span className="text-[28px] font-semibold text-[#434655]">%</span>
+              {mediaPercent != null && (
+                <span className="text-[28px] font-semibold text-[#434655]">%</span>
+              )}
             </div>
             <span className="text-[12px] text-[#434655] font-medium mt-2 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-[#505f76] inline-block" />
-              {isThai ? 'เหลืออายุการทำงาน 1,280 ชั่วโมง' : '1,280 operating hours remaining'}
+              {mediaPercent != null
+                ? (isThai ? 'คำนวณจากข้อมูลซ่อมบำรุงจริง' : 'Derived from maintenance health index')
+                : (isThai ? 'ไม่มีข้อมูลอายุตัวกรอง' : 'Filter health data unavailable')}
             </span>
           </div>
         </div>
@@ -100,7 +103,9 @@ export default function CarbonScrubberDrawer({
         {/* Footer */}
         <div className="p-8 border-t border-[#eaedff] bg-[#faf8ff]/30 flex items-center justify-between">
           <span className="text-[12px] text-[#434655]">
-            {isThai ? 'อัปเดต 3 วินาทีที่แล้ว' : 'Updated 3s ago'}
+            {lastUpdated
+              ? `${isThai ? 'อัปเดตล่าสุด' : 'Updated'}: ${new Date(lastUpdated).toLocaleTimeString()}`
+              : (isThai ? 'ไม่มีข้อมูลเวลาอัปเดต' : 'Not synced')}
           </span>
           <button
             type="button"

@@ -7,19 +7,19 @@ import {
 import { API } from '../config';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useLive } from '../context/LiveContext';
+import { useSettings } from '../context/SettingsContext';
 import apiClient from '../services/apiClient';
 
 export default function Kiosk() {
   const { isThai } = useLanguage();
-  const { token } = useAuth();
-  const [data, setData] = useState(() => {
-    try {
-      const cached = localStorage.getItem('voc_cached_dashboard_v2');
-      return cached ? JSON.parse(cached) : null;
-    } catch {
-      return null;
-    }
-  });
+  const { token, user } = useAuth();
+  const { liveData: data, isDeviceOnline, refreshLive } = useLive();
+  const { thresholds: settingsThresholds } = useSettings();
+
+  const userRole = user?.role || 'viewer';
+  const canControlFans = ['admin', 'engineer', 'operator'].includes(userRole);
+  const canLogMaintenance = ['admin', 'engineer'].includes(userRole);
 
   // Active Multi-State Mode:
   // 'normal' | 'pin' | 'sending' | 'sent' | 'failed' | 'booster' | 'maintenance'
@@ -73,24 +73,6 @@ export default function Kiosk() {
       checked: false,
     },
   ]);
-
-  // Fetch real-time sensor readings from backend
-  useEffect(() => {
-    async function fetchKiosk() {
-      try {
-        const res = await fetch(`${API}/api/dashboard/latest?box_id=BOX-001`);
-        if (res.ok) {
-          const d = await res.json();
-          setData(d);
-        }
-      } catch {
-        // silent
-      }
-    }
-    fetchKiosk();
-    const timer = setInterval(fetchKiosk, 3000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Countdown timer for Fan Booster (State B)
   useEffect(() => {
@@ -155,6 +137,7 @@ export default function Kiosk() {
       });
       if (res.ok) {
         setPin('');
+        refreshLive();
         setTimeout(() => setCurrentMode('sent'), 1200);
       } else if (res.status === 403) {
         setPin('');
@@ -177,45 +160,51 @@ export default function Kiosk() {
   }
 
   async function sendFanCommand(action, durationSeconds = 300) {
-    if (!token) {
-      triggerFeedback(isThai ? 'คำสั่งพัดลมจำลองบนหน้าจอ (ไม่ได้ล็อกอิน)' : 'Fan boost local mode (no auth token)', 'error');
-      return;
+    if (!token || !canControlFans) {
+      triggerFeedback(
+        isThai ? 'ไม่มีสิทธิ์สั่งงานพัดลม (กรุณาเข้าสู่ระบบ)' : 'Fan control requires operator/engineer/admin login',
+        'error'
+      );
+      return false;
     }
     try {
-      const res = await fetch(`${API}/api/devices/BOX-001/fan-boost`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ action, duration_seconds: durationSeconds }),
+      await apiClient.post('/api/devices/BOX-001/fan-boost', {
+        action,
+        duration_seconds: durationSeconds,
       });
-      if (res.ok) {
-        triggerFeedback(
-          action === 'FAN_BOOST'
-            ? (isThai ? '✓ ส่งคำสั่งเร่งพัดลม 100% ไปยังกล่อง BOX-001 แล้ว' : '✓ Dispatched 100% Fan Boost command to BOX-001')
-            : (isThai ? '✓ ส่งคำสั่งกลับสู่โหมดพัดลมปกติแล้ว' : '✓ Dispatched normal fan mode command to BOX-001'),
-          'success'
-        );
-      } else {
-        triggerFeedback(isThai ? 'ไม่สามารถส่งคำสั่งไปยังกล่องได้ (HTTP ' + res.status + ')' : `Fan command failed (HTTP ${res.status})`, 'error');
-      }
-    } catch {
-      triggerFeedback(isThai ? 'เครือข่ายขัดข้อง ไม่สามารถส่งคำสั่งพัดลมได้' : 'Network error sending fan command', 'error');
+      await refreshLive();
+      triggerFeedback(
+        action === 'FAN_BOOST'
+          ? (isThai ? '✓ ส่งคำสั่งเร่งพัดลม 100% ไปยังกล่อง BOX-001 แล้ว' : '✓ Dispatched 100% Fan Boost command to BOX-001')
+          : (isThai ? '✓ ส่งคำสั่งกลับสู่โหมดพัดลมปกติแล้ว' : '✓ Dispatched normal fan mode command to BOX-001'),
+        'success'
+      );
+      return true;
+    } catch (err) {
+      triggerFeedback(
+        err?.message || (isThai ? 'ไม่สามารถส่งคำสั่งไปยังกล่องได้' : 'Failed to send fan command'),
+        'error'
+      );
+      return false;
     }
   }
 
-  function startFanBooster() {
-    setCurrentMode('booster');
-    setFanCountdown(300);
-    setIsFanRunning(true);
-    sendFanCommand('FAN_BOOST', 300);
+  async function startFanBooster() {
+    const ok = await sendFanCommand('FAN_BOOST', 300);
+    if (ok) {
+      setFanCountdown(300);
+      setIsFanRunning(true);
+      setCurrentMode('booster');
+    } else {
+      setIsFanRunning(false);
+      setCurrentMode('normal');
+    }
   }
 
-  function stopFanBooster() {
+  async function stopFanBooster() {
     setIsFanRunning(false);
     setCurrentMode('normal');
-    sendFanCommand('FAN_NORMAL', 60);
+    await sendFanCommand('FAN_NORMAL', 60);
   }
 
   function toggleChecklistItem(id) {
@@ -225,6 +214,13 @@ export default function Kiosk() {
   }
 
   async function saveMaintenanceChecklist() {
+    if (!canLogMaintenance) {
+      triggerFeedback(
+        isThai ? 'เฉพาะวิศวกรหรือผู้ดูแลระบบเท่านั้นที่บันทึกงานซ่อมบำรุงได้' : 'Only Engineer or Admin can save maintenance logs',
+        'error'
+      );
+      return;
+    }
     const completed = checklist.filter((i) => i.checked).map((i) => i.textEn);
     const pending = checklist.filter((i) => !i.checked).map((i) => i.textEn);
     const checklistMap = Object.fromEntries(
@@ -259,9 +255,9 @@ export default function Kiosk() {
     }
   }
 
-  // Values from live readings or standard nominal baseline
-  const isOnline = data?.is_online ?? ((data?.status || '').toUpperCase() === 'ONLINE');
-  const isStale = data?.is_stale ?? (!isOnline);
+  // Values from live readings (use null when unavailable — never fabricate 0)
+  const isOnline = isDeviceOnline;
+  const isStale = data?.is_stale ?? !isOnline;
 
   const rawPm25 = data?.environment?.pm25 ?? data?.latest_reading?.pm25;
   const rawTvoc = data?.environment?.tvoc ?? data?.latest_reading?.tvoc;
@@ -270,34 +266,45 @@ export default function Kiosk() {
   const rawEco2 = data?.environment?.eco2 ?? data?.latest_reading?.eco2;
   const isPm25Fault = rawPm25 != null && rawPm25 < 0;
 
-  const tvocVal = rawTvoc != null ? Math.round(rawTvoc) : 0;
+  const tvocWarn = data?.probe_statuses?.tvoc?.warn ?? settingsThresholds?.tvoc?.warn ?? 200;
+  const tvocCrit = data?.probe_statuses?.tvoc?.critical ?? settingsThresholds?.tvoc?.crit ?? 400;
+  const pm25Warn = data?.probe_statuses?.pm25?.warn ?? settingsThresholds?.pm25?.warn ?? 35;
+  const eco2Warn = data?.probe_statuses?.eco2?.warn ?? settingsThresholds?.eco2?.warn ?? 1500;
+
+  const tvocVal = rawTvoc != null ? Math.round(rawTvoc) : null;
   const pm25Val = isPm25Fault ? null : (rawPm25 != null ? Math.round(rawPm25) : null);
-  const tempVal = rawTemp != null ? Math.round(rawTemp) : 0;
-  const rhVal = rawRh != null ? Math.round(rawRh) : 0;
-  const eco2Val = rawEco2 != null ? Math.round(rawEco2) : 0;
+  const tempVal = rawTemp != null ? Math.round(rawTemp) : null;
+  const rhVal = rawRh != null ? Math.round(rawRh) : null;
+  const eco2Val = rawEco2 != null ? Math.round(rawEco2) : null;
 
   // Circumference for r=78 is ~490.08
-  const tvocOffset = Math.max(0, 490.08 - (Math.min(tvocVal, 220) / 220) * 490.08);
+  const tvocOffset = tvocVal != null ? Math.max(0, 490.08 - (Math.min(tvocVal, tvocCrit) / tvocCrit) * 490.08) : 490.08;
   const pm25Offset = pm25Val != null ? Math.max(0, 490.08 - (Math.min(pm25Val, 50) / 50) * 490.08) : 490.08;
-  const eco2Offset = Math.max(0, 490.08 - (Math.min(eco2Val, 2000) / 2000) * 490.08);
+  const eco2Offset = eco2Val != null ? Math.max(0, 490.08 - (Math.min(eco2Val, 2000) / 2000) * 490.08) : 490.08;
 
   const isSensorAvailable = isOnline && !isStale && data?.environment != null;
-  const isSafe = isSensorAvailable && tvocVal < 120 && pm25Val != null && pm25Val < 37.5 && eco2Val < 1000;
+  const isSafe =
+    isSensorAvailable &&
+    tvocVal != null &&
+    tvocVal < tvocWarn &&
+    pm25Val != null &&
+    pm25Val < pm25Warn &&
+    (eco2Val == null || eco2Val < eco2Warn);
 
   // Dynamic status badge helpers for TVOC, Temp, Humidity, and eCO2
-  const tvocStatus = !isSensorAvailable || rawTvoc == null
+  const tvocStatus = !isSensorAvailable || tvocVal == null
     ? 'stale'
-    : tvocVal >= 220
+    : tvocVal >= tvocCrit
       ? 'critical'
-      : tvocVal >= 120
+      : tvocVal >= tvocWarn
         ? 'warning'
         : 'normal';
-  const tempStatus = !isSensorAvailable || rawTemp == null
+  const tempStatus = !isSensorAvailable || tempVal == null
     ? 'stale'
     : (tempVal < 20 || tempVal > 32)
       ? 'warning'
       : 'normal';
-  const rhStatus = !isSensorAvailable || rawRh == null
+  const rhStatus = !isSensorAvailable || rhVal == null
     ? 'stale'
     : (rhVal < 40 || rhVal > 70)
       ? 'warning'
@@ -307,10 +314,10 @@ export default function Kiosk() {
     : (tempStatus === 'warning' || rhStatus === 'warning')
       ? 'warning'
       : 'normal';
-  // eCO2: 0 ppm or offline must NOT show Warning; only >= 1000 ppm is Warning
-  const eco2Status = !isSensorAvailable || rawEco2 == null
+  // eCO2: 0 ppm or offline must NOT show Warning; only >= eco2Warn is Warning
+  const eco2Status = !isSensorAvailable || eco2Val == null
     ? 'stale'
-    : eco2Val >= 1000
+    : eco2Val >= eco2Warn
       ? 'warning'
       : 'normal';
 
@@ -415,18 +422,20 @@ export default function Kiosk() {
               <Fan size={14} />
               {isThai ? 'เปิดพัดลมดูดสูงสุด 100%' : 'Booster 100%'}
             </button>
-            <button
-              type="button"
-              onClick={() => setCurrentMode('maintenance')}
-              className={`px-3 py-1.5 rounded-xl font-bold text-[13px] transition-all flex items-center gap-1 cursor-pointer ${
-                currentMode === 'maintenance'
-                  ? 'bg-[#283044] text-white shadow-sm'
-                  : 'bg-[#eaedff] text-[#283044] hover:bg-[#e2e7ff]'
-              }`}
-            >
-              <Wrench size={14} />
-              {isThai ? 'ซ่อมบำรุง' : 'Maintenance'}
-            </button>
+            {canLogMaintenance && (
+              <button
+                type="button"
+                onClick={() => setCurrentMode('maintenance')}
+                className={`px-3 py-1.5 rounded-xl font-bold text-[13px] transition-all flex items-center gap-1 cursor-pointer ${
+                  currentMode === 'maintenance'
+                    ? 'bg-[#283044] text-white shadow-sm'
+                    : 'bg-[#eaedff] text-[#283044] hover:bg-[#e2e7ff]'
+                }`}
+              >
+                <Wrench size={14} />
+                {isThai ? 'ซ่อมบำรุง' : 'Maintenance'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -501,11 +510,16 @@ export default function Kiosk() {
             </span>
           </button>
 
-          {/* Action 3: Maintenance Log Entry */}
+          {/* Action 3: Maintenance Log Entry (Admin/Engineer only) */}
           <button
             type="button"
-            onClick={() => setCurrentMode('maintenance')}
-            className="group relative min-h-[190px] h-48 rounded-3xl bg-[#283044] text-[#eef0ff] p-6 flex flex-col items-center justify-center gap-4 shadow-sm active:scale-[0.98] transition-all duration-150 cursor-pointer text-center hover:bg-[#1e2434]"
+            disabled={!canLogMaintenance}
+            onClick={() => canLogMaintenance && setCurrentMode('maintenance')}
+            className={`group relative min-h-[190px] h-48 rounded-3xl bg-[#283044] text-[#eef0ff] p-6 flex flex-col items-center justify-center gap-4 shadow-sm transition-all duration-150 text-center ${
+              canLogMaintenance
+                ? 'active:scale-[0.98] cursor-pointer hover:bg-[#1e2434]'
+                : 'opacity-50 cursor-not-allowed'
+            }`}
           >
             <div className="w-16 h-16 rounded-full bg-white/15 flex items-center justify-center">
               <Wrench size={38} />
@@ -513,6 +527,11 @@ export default function Kiosk() {
             <span className="text-[26px] font-bold text-[#eef0ff] tracking-normal leading-tight">
               {isThai ? 'บันทึกงานซ่อมบำรุงหน้างาน' : 'Log Onsite Maintenance Task'}
             </span>
+            {!canLogMaintenance && (
+              <span className="text-[12px] text-[#eef0ff]/80 font-medium">
+                {isThai ? '(เฉพาะวิศวกร / ผู้ดูแลระบบ)' : '(Engineer / Admin only)'}
+              </span>
+            )}
           </button>
         </div>
 
@@ -554,14 +573,14 @@ export default function Kiosk() {
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
                 <span className="text-[48px] leading-[50px] font-bold text-[#131b2e] tracking-tight">
-                  {tvocVal}
+                  {tvocVal ?? '—'}
                 </span>
                 <span className="text-[16px] font-semibold text-[#505f76] mt-0.5">ppb</span>
               </div>
             </div>
             <div className="text-center mt-1 w-full">
               <span className="text-[13px] text-[#505f76] font-medium">
-                {isThai ? 'เกณฑ์ปลอดภัย: ต่ำกว่า 220 ppb' : 'Safe threshold: Under 220 ppb'}
+                {isThai ? `เกณฑ์ปลอดภัย: ต่ำกว่า ${tvocWarn} ppb` : `Safe threshold: Under ${tvocWarn} ppb`}
               </span>
             </div>
           </div>
@@ -621,7 +640,7 @@ export default function Kiosk() {
             </div>
             <div className="text-center mt-1 w-full">
               <span className="text-[13px] text-[#505f76] font-medium">
-                {isThai ? 'เกณฑ์ปลอดภัย: ต่ำกว่า 37.5 µg/m³' : 'Safe threshold: Under 37.5 µg/m³'}
+                {isThai ? `เกณฑ์ปลอดภัย: ต่ำกว่า ${pm25Warn} µg/m³` : `Safe threshold: Under ${pm25Warn} µg/m³`}
               </span>
             </div>
           </div>
@@ -643,7 +662,7 @@ export default function Kiosk() {
                 </span>
                 <div className="flex items-baseline justify-center">
                   <span className="text-[44px] leading-[46px] font-bold text-[#131b2e] tracking-tight">
-                    {tempVal}
+                    {tempVal ?? '—'}
                   </span>
                   <span className="text-[20px] font-bold text-[#505f76] ml-1">°C</span>
                 </div>
@@ -658,7 +677,7 @@ export default function Kiosk() {
                 </span>
                 <div className="flex items-baseline justify-center">
                   <span className="text-[44px] leading-[46px] font-bold text-[#131b2e] tracking-tight">
-                    {rhVal}
+                    {rhVal ?? '—'}
                   </span>
                   <span className="text-[20px] font-bold text-[#505f76] ml-1">%RH</span>
                 </div>
@@ -710,14 +729,14 @@ export default function Kiosk() {
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
                 <span className="text-[44px] leading-[46px] font-bold text-[#131b2e] tracking-tight">
-                  {eco2Val}
+                  {eco2Val ?? '—'}
                 </span>
                 <span className="text-[16px] font-semibold text-[#505f76] mt-0.5">ppm</span>
               </div>
             </div>
             <div className="text-center mt-1 w-full">
               <span className="text-[13px] text-[#505f76] font-medium">
-                {isThai ? 'เกณฑ์ปลอดภัย: ต่ำกว่า 1,000 ppm' : 'Safe threshold: Under 1,000 ppm'}
+                {isThai ? `เกณฑ์ปลอดภัย: ต่ำกว่า ${eco2Warn.toLocaleString()} ppm` : `Safe threshold: Under ${eco2Warn.toLocaleString()} ppm`}
               </span>
             </div>
           </div>
@@ -841,8 +860,8 @@ export default function Kiosk() {
             </h2>
             <p className="text-[18px] text-[#505f76] mb-6 leading-relaxed">
               {isThai
-                ? 'ส่งข้อความเตือนภัยไปยัง LINE OA เจ้าหน้าที่ความปลอดภัย 18 นายสำเร็จแล้ว'
-                : 'Emergency alert dispatched to 18 safety officers via LINE OA successfully'}
+                ? 'ส่งข้อความเตือนภัยไปยังกลุ่ม LINE OA และบันทึกเหตุการณ์ฉุกเฉินเรียบร้อยแล้ว'
+                : 'Emergency alert dispatched via LINE OA and logged in incident system'}
             </p>
             <div className="w-full bg-[#eaedff] p-4 rounded-2xl text-left mb-6 flex items-center gap-3">
               <Clock size={24} className="text-[#004ac6] shrink-0" />

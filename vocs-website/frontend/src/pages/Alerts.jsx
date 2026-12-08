@@ -1,147 +1,85 @@
-import IncidentDrawer from "./alerts/IncidentDrawer";
-import { useState, useEffect, useMemo } from 'react';
+import IncidentDrawer, { formatAlertCondition } from './alerts/IncidentDrawer';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Bell, Check, ChevronDown, Search, Calendar, SlidersHorizontal, AlertTriangle
+  Bell, Check, ChevronDown, Search, Calendar, SlidersHorizontal, AlertTriangle,
 } from 'lucide-react';
-import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import {
-  formatOfflineAlertMessage,
-  isOfflineAlert,
-  isOpenAlertStatus,
-} from '../utils/offlineAlertFormat';
+import { useSettings } from '../context/SettingsContext';
+import { isOfflineAlert, isOpenAlertStatus } from '../utils/offlineAlertFormat';
 
 const PAGE_SIZE = 5;
+
+function getStatusStyle(status) {
+  switch (status) {
+    case 'Active':
+    case 'Open':
+      return { bg: 'bg-rose-50 border border-rose-200/80', text: 'text-rose-700' };
+    case 'Acknowledged':
+      return { bg: 'bg-sky-50 border border-sky-200/80', text: 'text-sky-700' };
+    case 'In progress':
+      return { bg: 'bg-amber-50 border border-amber-200/80', text: 'text-amber-800' };
+    case 'Resolved':
+      return { bg: 'bg-emerald-50 border border-emerald-200/80', text: 'text-emerald-700' };
+    case 'Verified':
+      return { bg: 'bg-teal-50 border border-teal-200/80', text: 'text-teal-800' };
+    default:
+      return { bg: 'bg-slate-50 border border-slate-200', text: 'text-slate-700' };
+  }
+}
+
+function getStatusLabel(status, isThai) {
+  if (!isThai) {
+    if (status === 'Active') return 'Open';
+    return status || 'Open';
+  }
+  switch (status) {
+    case 'Active':
+    case 'Open':
+      return 'เปิดอยู่';
+    case 'Acknowledged':
+      return 'รับทราบแล้ว';
+    case 'In progress':
+      return 'กำลังแก้ไข';
+    case 'Resolved':
+      return 'แก้ไขแล้ว';
+    case 'Verified':
+      return 'ตรวจสอบยืนยันแล้ว';
+    default:
+      return status || 'เปิดอยู่';
+  }
+}
 
 export default function Alerts() {
   const { user } = useAuth();
   const { isThai } = useLanguage();
+  const { sla } = useSettings();
+
+  const userRole = user?.role || 'viewer';
+  const canMutate = ['admin', 'engineer', 'operator'].includes(userRole);
+
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [severityFilter, setSeverityFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('All time');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const [incidents, setIncidents] = useState([
-    {
-      id: 204,
-      title: 'Incident #204: Transient VOC spike',
-      meta: '14:20 Today • Level: Warning',
-      time: '14:20 Today',
-      level: 'Warning',
-      levelBg: 'bg-amber-50 border border-amber-200/80',
-      levelText: 'text-amber-800',
-      dotBg: 'bg-amber-500',
-      condition: 'Transient VOC spike in Booth 1 (142 ppb)',
-      rule: 'TVOC > 200 ppb for 2 min',
-      status: 'Open',
-      statusBg: 'bg-rose-50 border border-rose-200/80',
-      statusText: 'text-rose-700',
-      owner: 'Safety & Compliance Auditor',
-      ownerInitials: 'SC',
-      slaMinutes: 6,
-      slaTarget: 10,
-      peakPpb: 218,
-      limitPpb: 200,
-    },
-    {
-      id: 203,
-      title: 'Incident #203: Airflow verification',
-      meta: '11:45 Today • Level: Advisory',
-      time: '11:45 Today',
-      level: 'Advisory',
-      levelBg: 'bg-sky-50 border border-sky-200/80',
-      levelText: 'text-sky-700',
-      dotBg: 'bg-sky-500',
-      condition: 'Exhaust velocity nominal airflow verified',
-      rule: 'Flow < 15 m/s for 30s',
-      status: 'Acknowledged',
-      statusBg: 'bg-sky-50 border border-sky-200/80',
-      statusText: 'text-sky-700',
-      owner: 'Process & Calibration Engineer',
-      ownerInitials: 'PE',
-      slaMinutes: 3,
-      slaTarget: 15,
-      peakPpb: 110,
-      limitPpb: 150,
-    },
-    {
-      id: 202,
-      title: 'Incident #202: Sensor auto-calibration',
-      meta: '09:15 Today • Level: Normal',
-      time: '09:15 Today',
-      level: 'Normal',
-      levelBg: 'bg-emerald-50 border border-emerald-200/80',
-      levelText: 'text-emerald-700',
-      dotBg: 'bg-emerald-500',
-      condition: 'Sensor array auto-calibration completed',
-      rule: 'Scheduled daily 09:00',
-      status: 'Resolved',
-      statusBg: 'bg-emerald-50 border border-emerald-200/80',
-      statusText: 'text-emerald-700',
-      owner: 'Line Operator',
-      ownerInitials: 'LO',
-      slaMinutes: 2,
-      slaTarget: 10,
-      peakPpb: 45,
-      limitPpb: 120,
-    },
-    {
-      id: 201,
-      title: 'Incident #201: Differential pressure',
-      meta: 'Yesterday 18:30 • Level: Warning',
-      time: 'Yesterday 18:30',
-      level: 'Warning',
-      levelBg: 'bg-amber-50 border border-amber-200/80',
-      levelText: 'text-amber-800',
-      dotBg: 'bg-amber-500',
-      condition: 'Filter pressure differential threshold',
-      rule: 'ΔP > 350 Pa for 5 min',
-      status: 'Resolved',
-      statusBg: 'bg-emerald-50 border border-emerald-200/80',
-      statusText: 'text-emerald-700',
-      owner: 'Safety & Compliance Auditor',
-      ownerInitials: 'SC',
-      slaMinutes: 8,
-      slaTarget: 10,
-      peakPpb: 180,
-      limitPpb: 200,
-    },
-    {
-      id: 200,
-      title: 'Incident #200: Valve recovery cycle',
-      meta: 'Yesterday 15:10 • Level: Advisory',
-      time: 'Yesterday 15:10',
-      level: 'Advisory',
-      levelBg: 'bg-sky-50 border border-sky-200/80',
-      levelText: 'text-sky-700',
-      dotBg: 'bg-sky-500',
-      condition: 'Solvent recovery unit valve cycle check',
-      rule: 'Cycle timeout > 45s',
-      status: 'Resolved',
-      statusBg: 'bg-emerald-50 border border-emerald-200/80',
-      statusText: 'text-emerald-700',
-      owner: 'Process & Calibration Engineer',
-      ownerInitials: 'PE',
-      slaMinutes: 4,
-      slaTarget: 15,
-      peakPpb: 78,
-      limitPpb: 120,
-    },
-  ]);
-
-  const [selectedIncident, setSelectedIncident] = useState(incidents[0]);
+  const [incidents, setIncidents] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [selectedIncident, setSelectedIncident] = useState(null);
   const [actionSelection, setActionSelection] = useState('fan-boost');
-  const [ownerSelection, setOwnerSelection] = useState(() => {
-    const r = (user?.role || '').toLowerCase();
-    return ['admin', 'engineer', 'operator', 'viewer'].includes(r) ? r : 'admin';
-  });
   const [mitigationNote, setMitigationNote] = useState('');
   const [toastAck, setToastAck] = useState(null);
   const [summaryCounts, setSummaryCounts] = useState({ critical: 0, warning: 0, resolved: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 250);
+    return () => clearTimeout(id);
+  }, [searchTerm]);
 
   const hasLiveOfflineIncident = useMemo(
     () => incidents.some((inc) => isOfflineAlert(inc) && isOpenAlertStatus(inc.status)),
@@ -159,292 +97,245 @@ export default function Alerts() {
     setTimeout(() => setToastAck(null), 3000);
   }
 
-  // Live real data polling from backend
-  useEffect(() => {
-    let isMounted = true;
-    async function loadAlerts() {
-      try {
-        const [listRes, summaryRes] = await Promise.all([
-          fetch(`${API}/api/alerts?limit=20`),
-          fetch(`${API}/api/alerts/summary`).catch(() => null),
-        ]);
-        if (listRes.ok && isMounted) {
-          const data = await listRes.json();
-          if (Array.isArray(data) && data.length > 0) {
-            const nowBkk = new Date();
-            const todayStr = nowBkk.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-            const yesterdayDate = new Date(nowBkk.getTime() - 86400000);
-            const yesterdayStr = yesterdayDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+  const mapBackendAlert = useCallback(
+    (a) => {
+      const level = a.level || 'Warning';
+      const isWarning = level === 'Warning' || level === 'High';
+      const isCritical = level === 'Critical';
+      const isNormal = level === 'Normal';
 
-            const mapped = data.map((a) => {
-              const level = a.level || 'Warning';
-              const isWarning = level === 'Warning' || level === 'High';
-              const isCritical = level === 'Critical';
-              const isNormal = level === 'Normal';
-
-              // คำนวณวันที่จริงจาก created_at แทนการ Hardcode คำว่า "Today"
-              let formattedTime = a.time || '—';
-              let isToday = false;
-              if (a.created_at) {
-                const dt = new Date(a.created_at);
-                if (!isNaN(dt.getTime())) {
-                  const itemDateStr = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-                  const timePart = dt.toLocaleTimeString('th-TH', {
-                    timeZone: 'Asia/Bangkok',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                    hour12: false,
-                  });
-                  const datePart = dt.toLocaleDateString('en-GB', {
-                    timeZone: 'Asia/Bangkok',
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                  });
-                  if (itemDateStr === todayStr) {
-                    isToday = true;
-                    formattedTime = `${timePart} Today`;
-                  } else if (itemDateStr === yesterdayStr) {
-                    formattedTime = `${timePart} Yesterday`;
-                  } else {
-                    formattedTime = `${datePart} ${timePart}`;
-                  }
-                }
-              }
-
-              // กำหนดกฎการตรวจวัด (Rule) ตามแหล่งที่มาจริง ไม่ใส่ค่าจำลอง TVOC มั่ว
-              const msgText = a.message || '';
-              let inferredRule = a.rule;
-              if (!inferredRule) {
-                if (msgText.includes('ขาดการเชื่อมต่อ') || msgText.includes('Offline')) {
-                  inferredRule = 'Heartbeat Timeout > 45s';
-                } else if (msgText.includes('Kiosk') || a.source_screen === 'Kiosk') {
-                  inferredRule = 'Manual Kiosk Emergency PIN';
-                } else if (msgText.includes('AI ตรวจพบ')) {
-                  inferredRule = 'AI Classifier Confidence >= 80%';
-                } else if (msgText.includes('PM2.5') || msgText.includes('PM25')) {
-                  inferredRule = isCritical ? 'PM2.5 > 75 µg/m³' : 'PM2.5 > 37.5 µg/m³';
-                } else {
-                  inferredRule = isCritical ? 'TVOC > 300 ppb' : 'TVOC > 200 ppb';
-                }
-              }
-
-              return {
-                id: a.id,
-                box_id: a.box_id || 'BOX-001',
-                offline_since: a.offline_since || null,
-                offline_seconds: a.offline_seconds ?? null,
-                message: msgText,
-                title: `Incident #${a.id}: ${msgText ? msgText.slice(0, 32) : 'VOC Anomaly'}`,
-                meta: `${formattedTime} • Level: ${level}`,
-                time: formattedTime,
-                created_at: a.created_at || null,
-                acknowledged_at: a.acknowledged_at || null,
-                resolved_at: a.resolved_at || null,
-                isToday,
-                level: level,
-                levelBg: isCritical ? 'bg-rose-50 border border-rose-200/80' : isWarning ? 'bg-amber-50 border border-amber-200/80' : isNormal ? 'bg-emerald-50 border border-emerald-200/80' : 'bg-sky-50 border border-sky-200/80',
-                levelText: isCritical ? 'text-rose-700' : isWarning ? 'text-amber-800' : isNormal ? 'text-emerald-700' : 'text-sky-700',
-                dotBg: isCritical ? 'bg-rose-500' : isWarning ? 'bg-amber-500' : isNormal ? 'bg-emerald-500' : 'bg-sky-500',
-                condition: msgText || 'Transient VOC condition',
-                rule: inferredRule,
-                status: a.status === 'Active' ? 'Open' : a.status || 'Open',
-                statusBg: a.status === 'Open' || a.status === 'Active' ? 'bg-rose-50 border border-rose-200/80' : a.status === 'Acknowledged' ? 'bg-sky-50 border border-sky-200/80' : 'bg-emerald-50 border border-emerald-200/80',
-                statusText: a.status === 'Open' || a.status === 'Active' ? 'text-rose-700' : a.status === 'Acknowledged' ? 'text-sky-700' : 'text-emerald-700',
-                owner: a.acknowledged_by || a.resolved_by || 'Safety & Compliance Auditor',
-                ownerInitials: (a.acknowledged_by || a.resolved_by || 'SC').slice(0, 2).toUpperCase(),
-                slaMinutes: a.remaining_sla_seconds ? Math.max(1, Math.round(a.remaining_sla_seconds / 60)) : 6,
-                slaTarget: 10,
-                peakPpb: a.peak_reading ?? null,
-                limitPpb: isCritical ? 300 : 200,
-              };
-            });
-            setIncidents(mapped);
-            setSelectedIncident((curr) => {
-              if (!curr) return mapped[0];
-              const found = mapped.find((m) => m.id === curr.id);
-              return found || mapped[0];
-            });
+      let formattedTime = a.time || '—';
+      let isToday = false;
+      if (a.created_at) {
+        const dt = new Date(a.created_at);
+        if (!isNaN(dt.getTime())) {
+          const nowBkk = new Date();
+          const todayStr = nowBkk.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+          const yesterdayStr = new Date(nowBkk.getTime() - 86400000).toLocaleDateString('en-CA', {
+            timeZone: 'Asia/Bangkok',
+          });
+          const itemDateStr = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+          const timePart = dt.toLocaleTimeString('th-TH', {
+            timeZone: 'Asia/Bangkok',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          });
+          const datePart = dt.toLocaleDateString('en-GB', {
+            timeZone: 'Asia/Bangkok',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+          });
+          if (itemDateStr === todayStr) {
+            isToday = true;
+            formattedTime = `${timePart} Today`;
+          } else if (itemDateStr === yesterdayStr) {
+            formattedTime = `${timePart} Yesterday`;
+          } else {
+            formattedTime = `${datePart} ${timePart}`;
           }
         }
-        if (summaryRes && summaryRes.ok && isMounted) {
-          const s = await summaryRes.json();
-          setSummaryCounts({
-            critical: (Number(s.Critical) || 0) + (Number(s.High) || 0),
-            warning: Number(s.Warning) || 0,
-            resolved: Number(s.Resolved ?? 0),
-          });
-        }
-      } catch (err) {
-        console.warn('Alerts live fetch notice:', err);
       }
-    }
 
+      const rawStatus = a.status || 'Active';
+      const stStyle = getStatusStyle(rawStatus);
+      const actorDisplay =
+        a.verified_by ||
+        a.resolved_by ||
+        a.in_progress_by ||
+        a.acknowledged_by ||
+        null;
+
+      const slaTarget =
+        level === 'Warning'
+          ? Number(sla?.warningMinutes ?? 10)
+          : Number(sla?.criticalMinutes ?? 5);
+
+      return {
+        id: a.id,
+        box_id: a.box_id || 'BOX-001',
+        offline_since: a.offline_since || null,
+        offline_seconds: a.offline_seconds ?? null,
+        message: a.message || '',
+        source_screen: a.source_screen || 'System',
+        title: `Incident #${a.id}`,
+        time: formattedTime,
+        created_at: a.created_at || null,
+        acknowledged_at: a.acknowledged_at || null,
+        acknowledged_by: a.acknowledged_by || null,
+        in_progress_at: a.in_progress_at || null,
+        in_progress_by: a.in_progress_by || null,
+        resolved_at: a.resolved_at || null,
+        resolved_by: a.resolved_by || null,
+        verified_at: a.verified_at || null,
+        verified_by: a.verified_by || null,
+        isToday,
+        level,
+        levelBg: isCritical
+          ? 'bg-rose-50 border border-rose-200/80'
+          : isWarning
+            ? 'bg-amber-50 border border-amber-200/80'
+            : isNormal
+              ? 'bg-emerald-50 border border-emerald-200/80'
+              : 'bg-sky-50 border border-sky-200/80',
+        levelText: isCritical
+          ? 'text-rose-700'
+          : isWarning
+            ? 'text-amber-800'
+            : isNormal
+              ? 'text-emerald-700'
+              : 'text-sky-700',
+        dotBg: isCritical
+          ? 'bg-rose-500'
+          : isWarning
+            ? 'bg-amber-500'
+            : isNormal
+              ? 'bg-emerald-500'
+              : 'bg-sky-500',
+        condition: a.message || '',
+        rule: a.rule || 'SYSTEM_ALERT',
+        status: rawStatus,
+        statusBg: stStyle.bg,
+        statusText: stStyle.text,
+        owner: actorDisplay || (isThai ? 'รอมอบหมาย' : 'Unassigned'),
+        ownerInitials: actorDisplay ? actorDisplay.slice(0, 2).toUpperCase() : '—',
+        remaining_sla_seconds: a.remaining_sla_seconds ?? null,
+        is_sla_breached: Boolean(a.is_sla_breached),
+        sla_deadline: a.sla_deadline || null,
+        slaTarget,
+      };
+    },
+    [isThai, sla?.criticalMinutes, sla?.warningMinutes]
+  );
+
+  const loadAlerts = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({
+        include_summary: 'true',
+        page: String(currentPage),
+        limit: String(PAGE_SIZE),
+      });
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (severityFilter !== 'All') params.set('level', severityFilter);
+      if (statusFilter !== 'All') params.set('status', statusFilter);
+      if (dateFilter === 'Today') {
+        const todayBkk = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+        params.set('date', todayBkk);
+      }
+
+      const [listPayload, resolvedPayload] = await Promise.all([
+        apiClient.get(`/api/alerts?${params.toString()}`),
+        apiClient.get('/api/alerts?status=Resolved&include_summary=true&limit=1').catch(() => null),
+      ]);
+
+      const rawItems = Array.isArray(listPayload?.items)
+        ? listPayload.items
+        : Array.isArray(listPayload)
+          ? listPayload
+          : [];
+      const mapped = rawItems.map(mapBackendAlert);
+      setIncidents(mapped);
+      setTotalCount(
+        typeof listPayload?.total === 'number' ? listPayload.total : mapped.length
+      );
+
+      setSelectedIncident((curr) => {
+        if (!curr) return mapped[0] || null;
+        return mapped.find((m) => m.id === curr.id) || mapped[0] || null;
+      });
+
+      const s = listPayload?.summary || {};
+      const resolvedTotal =
+        typeof resolvedPayload?.total === 'number' ? resolvedPayload.total : 0;
+      setSummaryCounts({
+        critical: (Number(s.Critical) || 0) + (Number(s.High) || 0),
+        warning: Number(s.Warning) || 0,
+        resolved: resolvedTotal,
+      });
+    } catch (err) {
+      console.warn('Alerts live fetch notice:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentPage, debouncedSearch, severityFilter, statusFilter, dateFilter, mapBackendAlert]);
+
+  useEffect(() => {
     loadAlerts();
     const interval = setInterval(loadAlerts, 6000);
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
+    return () => clearInterval(interval);
+  }, [loadAlerts]);
 
-  async function handleAcknowledge() {
-    if (!selectedIncident) return;
-    const prevIncidents = incidents;
-    const prevSelected = selectedIncident;
-    const ackTimeIso = new Date().toISOString();
-
-    setIncidents((prev) =>
-      prev.map((item) =>
-        item.id === selectedIncident.id
-          ? {
-              ...item,
-              status: 'Acknowledged',
-              acknowledged_at: ackTimeIso,
-              statusBg: 'bg-sky-50 border border-sky-200/80',
-              statusText: 'text-sky-700',
-            }
-          : item
-      )
-    );
-    setSelectedIncident((prev) => ({
-      ...prev,
-      status: 'Acknowledged',
-      acknowledged_at: ackTimeIso,
-      statusBg: 'bg-sky-50 border border-sky-200/80',
-      statusText: 'text-sky-700',
-    }));
-
+  async function runAlertTransition(endpoint, successMsgTh, successMsgEn, body = {}) {
+    if (!selectedIncident || !canMutate) return;
     try {
-      await apiClient.patch(`/api/alerts/${selectedIncident.id}/acknowledge`, {
-        source_screen: 'Web Dashboard',
-        owner: ownerSelection,
-      });
-      showToast(
-        isThai ? `รับทราบเหตุการณ์ #${selectedIncident.id} แล้ว ✓` : `Acknowledged Incident #${selectedIncident.id} ✓`,
-        'success'
-      );
+      await apiClient.patch(`/api/alerts/${selectedIncident.id}/${endpoint}`, body);
+      showToast(isThai ? successMsgTh : successMsgEn, 'success');
       window.dispatchEvent(new Event('voc_alerts_updated'));
+      await loadAlerts();
     } catch (err) {
-      console.warn('Acknowledge patch:', err);
-      setIncidents(prevIncidents);
-      setSelectedIncident(prevSelected);
       showToast(
         isThai
-          ? `ไม่สามารถรับทราบเหตุการณ์ได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
-          : `Failed to acknowledge incident (${err?.message || 'Error'})`,
+          ? `ดำเนินการไม่สำเร็จ (${err?.message || 'เกิดข้อผิดพลาด'})`
+          : `Action failed (${err?.message || 'Error'})`,
         'error'
       );
     }
   }
 
-  async function handleResolve() {
-    if (!selectedIncident) return;
-    const prevIncidents = incidents;
-    const prevSelected = selectedIncident;
-    const prevSummary = summaryCounts;
-    const resolvedTimeIso = new Date().toISOString();
-
-    setIncidents((prev) =>
-      prev.map((item) =>
-        item.id === selectedIncident.id
-          ? {
-              ...item,
-              status: 'Resolved',
-              resolved_at: resolvedTimeIso,
-              statusBg: 'bg-emerald-50 border border-emerald-200/80',
-              statusText: 'text-emerald-700',
-            }
-          : item
-      )
+  function handleAcknowledge() {
+    return runAlertTransition(
+      'acknowledge',
+      `รับทราบเหตุการณ์ #${selectedIncident?.id} แล้ว ✓`,
+      `Acknowledged Incident #${selectedIncident?.id} ✓`,
+      { source_screen: 'Web Dashboard' }
     );
-    setSelectedIncident((prev) => ({
-      ...prev,
-      status: 'Resolved',
-      resolved_at: resolvedTimeIso,
-      statusBg: 'bg-emerald-50 border border-emerald-200/80',
-      statusText: 'text-emerald-700',
-    }));
-    setSummaryCounts((prev) => ({
-      ...prev,
-      critical: selectedIncident.level === 'Critical' || selectedIncident.level === 'High' ? Math.max(0, prev.critical - 1) : prev.critical,
-      warning: selectedIncident.level === 'Warning' ? Math.max(0, prev.warning - 1) : prev.warning,
-      resolved: prev.resolved + 1,
-    }));
+  }
 
-    try {
-      await apiClient.patch(`/api/alerts/${selectedIncident.id}/resolve`, {
-        note: mitigationNote || actionSelection || 'ตรวจสอบและเคลียร์เหตุการณ์จากหน้าเว็บเรียบร้อยแล้ว',
+  function handleInProgress() {
+    return runAlertTransition(
+      'in-progress',
+      `เริ่มดำเนินการแก้ไขเหตุการณ์ #${selectedIncident?.id} แล้ว ✓`,
+      `Marked Incident #${selectedIncident?.id} as In progress ✓`,
+      { source_screen: 'Web Dashboard' }
+    );
+  }
+
+  function handleResolve() {
+    return runAlertTransition(
+      'resolve',
+      `บันทึกว่าแก้ไขเหตุการณ์ #${selectedIncident?.id} เสร็จสิ้นแล้ว ✓`,
+      `Marked Incident #${selectedIncident?.id} as resolved ✓`,
+      {
+        note: mitigationNote || actionSelection || 'Resolved via Web Dashboard',
         evidence: actionSelection,
-        owner: ownerSelection,
-      });
-      showToast(
-        isThai ? `บันทึกว่าแก้ไขเหตุการณ์ #${selectedIncident.id} เสร็จสิ้นแล้ว ✓` : `Marked Incident #${selectedIncident.id} as resolved ✓`,
-        'success'
-      );
-      window.dispatchEvent(new Event('voc_alerts_updated'));
-    } catch (err) {
-      console.warn('Resolve patch:', err);
-      setIncidents(prevIncidents);
-      setSelectedIncident(prevSelected);
-      setSummaryCounts(prevSummary);
-      showToast(
-        isThai
-          ? `ไม่สามารถบันทึกการแก้ไขได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
-          : `Failed to resolve incident (${err?.message || 'Error'})`,
-        'error'
-      );
-    }
+      }
+    );
+  }
+
+  function handleVerify() {
+    return runAlertTransition(
+      'verify',
+      `ตรวจสอบยืนยันเหตุการณ์ #${selectedIncident?.id} เรียบร้อยแล้ว ✓`,
+      `Verified Incident #${selectedIncident?.id} ✓`,
+      { note: mitigationNote || 'Verified via Web Dashboard' }
+    );
   }
 
   async function handleResolveAllActive() {
-    const prevIncidents = incidents;
-    const prevSelected = selectedIncident;
-    const prevSummary = summaryCounts;
-    const resolvedTimeIso = new Date().toISOString();
-
-    setIncidents((prev) =>
-      prev.map((item) => ({
-        ...item,
-        status: 'Resolved',
-        resolved_at: item.resolved_at || resolvedTimeIso,
-        statusBg: 'bg-emerald-50 border border-emerald-200/80',
-        statusText: 'text-emerald-700',
-      }))
-    );
-    setSelectedIncident((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: 'Resolved',
-            resolved_at: prev.resolved_at || resolvedTimeIso,
-            statusBg: 'bg-emerald-50 border border-emerald-200/80',
-            statusText: 'text-emerald-700',
-          }
-        : prev
-    );
-    setSummaryCounts((prev) => ({
-      critical: 0,
-      warning: 0,
-      resolved: prev.resolved + prev.critical + prev.warning,
-    }));
-
+    if (!canMutate) return;
     try {
       await apiClient.post('/api/alerts/resolve-all', {
-        note: 'เคลียร์รายการแจ้งเตือนที่ค้างอยู่ทั้งหมดจากหน้าการแจ้งเตือน',
-        owner: ownerSelection,
+        note: 'Resolved all active alerts via Web Dashboard',
       });
       showToast(
         isThai ? 'เคลียร์และปิดการแจ้งเตือนที่ค้างอยู่ทั้งหมดเรียบร้อยแล้ว ✓' : 'Cleared and resolved all active alerts ✓',
         'success'
       );
       window.dispatchEvent(new Event('voc_alerts_updated'));
+      await loadAlerts();
     } catch (err) {
-      console.warn('Resolve all error:', err);
-      setIncidents(prevIncidents);
-      setSelectedIncident(prevSelected);
-      setSummaryCounts(prevSummary);
       showToast(
         isThai
           ? `ไม่สามารถเคลียร์การแจ้งเตือนทั้งหมดได้ (${err?.message || 'เกิดข้อผิดพลาด'})`
@@ -458,36 +349,10 @@ export default function Alerts() {
     setSelectedIncident(null);
   }
 
-  // Filter incidents (รองรับการกรองตามวันที่จริง ระดับ และสถานะ)
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter((inc) => {
-      const matchSearch = searchTerm
-        ? (inc.condition + inc.owner + (inc.rule || '')).toLowerCase().includes(searchTerm.toLowerCase())
-        : true;
-      const lvl = (inc.level || '').toLowerCase();
-      const matchSeverity =
-        severityFilter === 'All'
-          ? true
-          : severityFilter === 'Critical'
-            ? (lvl === 'critical' || lvl === 'high')
-            : lvl === severityFilter.toLowerCase();
-      const matchStatus =
-        statusFilter === 'All'
-          ? true
-          : (inc.status || '').toLowerCase() === statusFilter.toLowerCase();
-      const matchDate = dateFilter === 'Today' ? Boolean(inc.isToday) : true;
-      return matchSearch && matchSeverity && matchStatus && matchDate;
-    });
-  }, [incidents, searchTerm, severityFilter, statusFilter, dateFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredIncidents.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedIncidents = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredIncidents.slice(start, start + PAGE_SIZE);
-  }, [filteredIncidents, safePage]);
-  const showingFrom = filteredIncidents.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const showingTo = Math.min(safePage * PAGE_SIZE, filteredIncidents.length);
+  const showingFrom = totalCount === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const showingTo = Math.min(safePage * PAGE_SIZE, totalCount);
 
   return (
     <div className="flex flex-col w-full gap-8 max-w-7xl mx-auto">
@@ -553,11 +418,11 @@ export default function Alerts() {
           </div>
         </div>
 
-        {/* Resolved Today */}
+        {/* Resolved */}
         <div className="bg-white rounded-3xl p-6 shadow-xs flex flex-col justify-between relative overflow-hidden transition-all duration-200 hover:shadow-md border border-[#eaedff]">
           <div className="flex items-center justify-between">
             <span className="text-[14px] font-medium text-[#434655] uppercase tracking-wider">
-              {isThai ? 'แก้ไขแล้ววันนี้' : 'Resolved Today'}
+              {isThai ? 'แก้ไขแล้ว' : 'Resolved'}
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#d3e4fe] text-[#004ac6] text-[11px] font-semibold">
               <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
@@ -598,10 +463,10 @@ export default function Alerts() {
               </h2>
             </div>
             <div className="flex items-center gap-2.5">
-              {incidents.some((inc) => inc.status === 'Open' || inc.status === 'Active' || inc.status === 'Acknowledged' || inc.status === 'เปิดอยู่' || inc.status === 'รับทราบแล้ว') && (
+              {canMutate && incidents.some((inc) => isOpenAlertStatus(inc.status)) && (
                 <button
                   type="button"
-                  onClick={handleResolveAllActive}
+                  onClick={() => handleResolveAllActive()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Check size={14} />
@@ -609,12 +474,12 @@ export default function Alerts() {
                 </button>
               )}
               <span className="text-[12px] font-medium text-[#434655] uppercase tracking-wider">
-                {filteredIncidents.length} {isThai ? 'บันทึกเหตุการณ์' : 'Events logged'}
+                {totalCount} {isThai ? 'บันทึกเหตุการณ์' : 'Events logged'}
               </span>
             </div>
           </div>
 
-          {/* Search and Filters Bar matching Stitch Sub-state */}
+          {/* Search and Filters Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="relative flex-1 min-w-[200px]">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737686] pointer-events-none" />
@@ -633,7 +498,11 @@ export default function Alerts() {
                   onClick={() => { setStatusFilter('All'); setCurrentPage(1); }}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#e2e7ff] hover:bg-[#d0e1fb] text-[#004ac6] text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <span>{isThai ? `สถานะ: แก้ไขแล้ว ✕` : `Status: ${statusFilter} ✕`}</span>
+                  <span>
+                    {isThai
+                      ? `สถานะ: ${getStatusLabel(statusFilter, true)} ✕`
+                      : `Status: ${getStatusLabel(statusFilter, false)} ✕`}
+                  </span>
                 </button>
               )}
               <button
@@ -665,126 +534,99 @@ export default function Alerts() {
           </div>
 
           <div className="w-full overflow-x-auto">
-            <table className="w-full text-left text-[14px]">
-              <thead>
-                <tr className="bg-[#f2f3ff] text-[#434655] text-[12px] uppercase tracking-wider font-medium">
-                  <th className="py-3 px-4">{isThai ? 'เวลา' : 'Time'}</th>
-                  <th className="py-3 px-4">{isThai ? 'ระดับ' : 'Level'}</th>
-                  <th className="py-3 px-4">{isThai ? 'สภาวะตรวจพบ' : 'Condition'}</th>
-                  <th className="py-3 px-4">{isThai ? 'กฎการตรวจวัด' : 'Rule'}</th>
-                  <th className="py-3 px-4">{isThai ? 'สถานะ' : 'Status'}</th>
-                  <th className="py-3 px-4">{isThai ? 'ผู้รับผิดชอบ' : 'Owner'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#eaedff]/60">
-                {paginatedIncidents.map((inc) => {
-                  const isSelected = selectedIncident?.id === inc.id;
-                  const displayLevel = isThai
-                    ? (inc.level === 'Warning'
-                        ? 'เฝ้าระวัง'
-                        : inc.level === 'High'
-                        ? 'ความเสี่ยงสูง'
-                        : inc.level === 'Critical'
-                        ? 'วิกฤต'
-                        : inc.level === 'Advisory'
-                        ? 'ข้อแนะนำ'
-                        : 'ปกติ')
-                    : (inc.level === 'เฝ้าระวัง' ? 'Warning' : inc.level === 'วิกฤต' ? 'Critical' : inc.level);
-                  const displayStatus = isThai
-                    ? (inc.status === 'Open' ? 'เปิดอยู่' : inc.status === 'Acknowledged' ? 'รับทราบแล้ว' : 'แก้ไขแล้ว')
-                    : (inc.status === 'เปิดอยู่' ? 'Open' : inc.status === 'รับทราบแล้ว' ? 'Acknowledged' : inc.status === 'แก้ไขแล้ว' ? 'Resolved' : inc.status);
-                  const displayTime = isThai
-                    ? String(inc.time || '').replace('Today', 'วันนี้').replace('Yesterday', 'เมื่อวาน')
-                    : String(inc.time || '').replace('วันนี้', 'Today').replace('เมื่อวาน', 'Yesterday');
-                  let displayCondition = isOfflineAlert(inc)
-                    ? formatOfflineAlertMessage(inc, { nowMs, isThai })
-                    : (inc.condition || '');
-                  if (!isThai) {
-                    if (displayCondition?.includes('สูงเกินวิกฤต')) {
-                      displayCondition = displayCondition.replace('สูงเกินวิกฤต:', 'Critical:').replace('(เกณฑ์', '(Threshold').replace(')', ' ppb)');
-                    } else if (displayCondition?.includes('สูงเกินปกติ')) {
-                      displayCondition = displayCondition.replace('สูงเกินปกติ:', 'Elevated:').replace('(เกณฑ์', '(Threshold').replace(')', ' ppb)');
-                    }
-                  } else {
-                    if (displayCondition?.includes('Transient VOC spike')) {
-                      displayCondition = 'ระดับไอระเหย TVOC สูงชั่วคราวในห้องพ่นสี 1 (142 ppb)';
-                    } else if (displayCondition?.includes('Exhaust velocity')) {
-                      displayCondition = 'ตรวจสอบความเร็วลมระบายอากาศอยู่ในเกณฑ์ปกติ';
-                    } else if (displayCondition?.includes('auto-calibration')) {
-                      displayCondition = 'การสอบเทียบแผงเซนเซอร์อัตโนมัติเสร็จสมบูรณ์';
-                    } else if (displayCondition?.includes('differential pressure') || displayCondition?.includes('Filter pressure')) {
-                      displayCondition = 'แรงดันตกคร่อมตัวกรองเกินเกณฑ์กำหนด';
-                    } else if (displayCondition?.includes('valve cycle')) {
-                      displayCondition = 'ตรวจสอบรอบการทำงานวาล์วชุดดักจับตัวทำละลาย';
-                    }
-                  }
+            {loading ? (
+              <div className="py-12 text-center text-sm text-[#505f76]">
+                {isThai ? 'กำลังโหลดรายการแจ้งเตือน...' : 'Loading alerts...'}
+              </div>
+            ) : incidents.length === 0 ? (
+              <div className="py-12 text-center text-sm text-[#505f76] bg-[#f8f9ff] rounded-2xl border border-dashed border-[#dbe1ff]">
+                {isThai ? 'ไม่พบรายการแจ้งเตือนที่ตรงกับเงื่อนไข' : 'No alerts match the current filters'}
+              </div>
+            ) : (
+              <table className="w-full text-left text-[14px]">
+                <thead>
+                  <tr className="bg-[#f2f3ff] text-[#434655] text-[12px] uppercase tracking-wider font-medium">
+                    <th className="py-3 px-4">{isThai ? 'เวลา' : 'Time'}</th>
+                    <th className="py-3 px-4">{isThai ? 'ระดับ' : 'Level'}</th>
+                    <th className="py-3 px-4">{isThai ? 'สภาวะตรวจพบ' : 'Condition'}</th>
+                    <th className="py-3 px-4">{isThai ? 'กฎการตรวจวัด' : 'Rule'}</th>
+                    <th className="py-3 px-4">{isThai ? 'สถานะ' : 'Status'}</th>
+                    <th className="py-3 px-4">{isThai ? 'ผู้ดำเนินการ' : 'Actor'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eaedff]/60">
+                  {incidents.map((inc) => {
+                    const isSelected = selectedIncident?.id === inc.id;
+                    const displayLevel = isThai
+                      ? (inc.level === 'Warning'
+                          ? 'เฝ้าระวัง'
+                          : inc.level === 'High'
+                          ? 'ความเสี่ยงสูง'
+                          : inc.level === 'Critical'
+                          ? 'วิกฤต'
+                          : inc.level === 'Advisory'
+                          ? 'ข้อแนะนำ'
+                          : 'ปกติ')
+                      : inc.level;
+                    const displayStatus = getStatusLabel(inc.status, isThai);
+                    const displayTime = isThai
+                      ? String(inc.time || '').replace('Today', 'วันนี้').replace('Yesterday', 'เมื่อวาน')
+                      : String(inc.time || '').replace('วันนี้', 'Today').replace('เมื่อวาน', 'Yesterday');
+                    const displayCondition = formatAlertCondition(inc, { nowMs, isThai });
 
-                  return (
-                    <tr
-                      key={inc.id}
-                      onClick={() => setSelectedIncident(inc)}
-                      className={`group cursor-pointer transition-colors ${
-                        isSelected
-                          ? 'bg-[#e2e7ff]'
-                          : 'hover:bg-[#f2f3ff]'
-                      }`}
-                    >
-                      <td className="py-4 px-4 font-medium text-[#131b2e] tabular-nums whitespace-nowrap">
-                        {displayTime}
-                      </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-semibold ${inc.levelBg} ${inc.levelText}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${inc.dotBg}`} />
-                          {displayLevel}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4 text-[#131b2e] font-normal min-w-[180px]">{displayCondition}</td>
-                      <td className="py-4 px-4 text-xs font-mono text-[#505f76] whitespace-nowrap">{inc.rule || 'TVOC > 200 ppb'}</td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[12px] font-semibold ${inc.statusBg} ${inc.statusText}`}
-                        >
-                          {displayStatus}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                    return (
+                      <tr
+                        key={inc.id}
+                        onClick={() => setSelectedIncident(inc)}
+                        className={`group cursor-pointer transition-colors ${
+                          isSelected ? 'bg-[#e2e7ff]' : 'hover:bg-[#f2f3ff]'
+                        }`}
+                      >
+                        <td className="py-4 px-4 font-medium text-[#131b2e] tabular-nums whitespace-nowrap">
+                          {displayTime}
+                        </td>
+                        <td className="py-4 px-4 whitespace-nowrap">
                           <span
-                            className={`w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center ${
-                              inc.id === 204
-                                ? 'bg-[#004ac6] text-white'
-                                : 'bg-[#e2e7ff] text-[#004ac6]'
-                            }`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-semibold ${inc.levelBg} ${inc.levelText}`}
                           >
-                            {inc.ownerInitials}
+                            <span className={`w-1.5 h-1.5 rounded-full ${inc.dotBg}`} />
+                            {displayLevel}
                           </span>
+                        </td>
+                        <td className="py-4 px-4 text-[#131b2e] font-normal min-w-[180px]">{displayCondition}</td>
+                        <td className="py-4 px-4 text-xs font-mono text-[#505f76] whitespace-nowrap">{inc.rule}</td>
+                        <td className="py-4 px-4 whitespace-nowrap">
                           <span
-                            className={`text-[12px] ${
-                              inc.id === 204
-                                ? 'font-medium text-[#131b2e]'
-                                : 'font-normal text-[#434655]'
-                            }`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[12px] font-semibold ${inc.statusBg} ${inc.statusText}`}
                           >
-                            {inc.owner}
+                            {displayStatus}
                           </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                        <td className="py-4 px-4 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center bg-[#e2e7ff] text-[#004ac6]">
+                              {inc.ownerInitials}
+                            </span>
+                            <span className="text-[12px] font-normal text-[#434655]">
+                              {inc.owner}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
 
-          {/* Table Footer with real pagination */}
+          {/* Table Footer with server-side pagination */}
           <div className="flex items-center justify-between pt-4 mt-3 border-t border-[#eaedff] text-xs text-[#505f76]">
             <span>
               {isThai ? (
-                <>แสดง <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> จาก <strong className="font-semibold text-[#131b2e]">{filteredIncidents.length}</strong> รายการ</>
+                <>แสดง <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> จาก <strong className="font-semibold text-[#131b2e]">{totalCount}</strong> รายการ</>
               ) : (
-                <>Showing <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> of <strong className="font-semibold text-[#131b2e]">{filteredIncidents.length}</strong> incidents</>
+                <>Showing <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> of <strong className="font-semibold text-[#131b2e]">{totalCount}</strong> incidents</>
               )}
             </span>
             <div className="flex items-center gap-1">
@@ -833,12 +675,12 @@ export default function Alerts() {
           resetDrawer={resetDrawer}
           actionSelection={actionSelection}
           setActionSelection={setActionSelection}
-          ownerSelection={ownerSelection}
-          setOwnerSelection={setOwnerSelection}
           mitigationNote={mitigationNote}
           setMitigationNote={setMitigationNote}
           handleAcknowledge={handleAcknowledge}
+          handleInProgress={handleInProgress}
           handleResolve={handleResolve}
+          handleVerify={handleVerify}
         />
       </div>
 

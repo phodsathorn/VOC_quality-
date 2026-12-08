@@ -5,8 +5,9 @@ import DashboardSkeleton from '../components/DashboardSkeleton';
 import { calculatePm25Aqi, getAqiCategory } from '../components/ui';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useLive } from '../context/LiveContext';
+import { useSettings } from '../context/SettingsContext';
 import apiClient from '../services/apiClient';
-import { API } from '../config';
 import {
   formatOfflineAlertMessage,
   isOfflineAlert,
@@ -16,45 +17,26 @@ import {
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
 import SolventRadarModal from './dashboard/SolventRadarModal';
 
-const REFRESH_INTERVAL_MS = 3000;
+const HISTORY_POLL_MS = 60000;
 
 export default function Dashboard() {
   const { t, isThai } = useLanguage();
   const { user } = useAuth();
-  const userRole = user?.role || 'operator';
+  const { liveData, alerts: liveAlerts, isDeviceOnline, loading: liveLoading, refreshLive } = useLive();
+  const { thresholds: settingsThresholds } = useSettings();
+  const userRole = user?.role || 'viewer';
   const canControlFans = ['admin', 'engineer', 'operator'].includes(userRole);
   const canViewAlerts = userRole !== 'viewer';
   const [chartMetric, setChartMetric] = useState('tvoc');
   const [fanError, setFanError] = useState(null);
   const [fanBusy, setFanBusy] = useState(false);
-  const [data, setData] = useState(() => {
-    try {
-      const cached = localStorage.getItem('voc_cached_dashboard_v2');
-      return cached ? JSON.parse(cached) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [history, setHistory] = useState(() => {
-    try {
-      const cached = localStorage.getItem('voc_cached_history_v2');
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [alerts, setAlerts] = useState(() => {
-    try {
-      const cached = localStorage.getItem('voc_cached_alerts_v2');
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [, setLoading] = useState(false);
+  const [history, setHistory] = useState([]);
   const [isColdStarting, setIsColdStarting] = useState(false);
   const coldStartTimerRef = useRef(null);
   const [alertNowMs, setAlertNowMs] = useState(() => Date.now());
+
+  const data = liveData;
+  const alerts = Array.isArray(liveAlerts) ? liveAlerts : [];
 
   const hasLiveOfflineAlert = useMemo(
     () =>
@@ -90,109 +72,41 @@ export default function Dashboard() {
   };
 
   const boxId = 'BOX-001';
-  const dataRef = useRef(data);
-  const historyRef = useRef(history);
-  useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
-  useEffect(() => {
-    historyRef.current = history;
-  }, [history]);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
-    if (!dataRef.current) {
-      if (coldStartTimerRef.current) clearTimeout(coldStartTimerRef.current);
+  useEffect(() => {
+    if (!data && liveLoading) {
       coldStartTimerRef.current = setTimeout(() => {
         setIsColdStarting(true);
       }, 2500);
-    }
-
-    try {
-      const fetchWithTimeout = async (url, timeoutMs = 10000) => {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-        try {
-          const token = localStorage.getItem('voc_auth_token') || '';
-          const res = await fetch(url, {
-            signal: controller.signal,
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          });
-          clearTimeout(timeoutId);
-          if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
-          }
-          return await res.json();
-        } catch (e) {
-          clearTimeout(timeoutId);
-          throw e;
-        }
-      };
-
-      // Unified single-roundtrip API: bundles latest telemetry, alerts, and 24h history on first load
-      const needHistory = !historyRef.current || historyRef.current.length === 0;
-      const url = `${API}/api/dashboard/latest?box_id=${boxId}&include_alerts=true${needHistory ? '&include_history=24h' : ''}`;
-      const res = await fetchWithTimeout(url);
-
-      if (res) {
-        setData(res);
-        localStorage.setItem('voc_cached_dashboard_v2', JSON.stringify(res));
-
-        if (Array.isArray(res.alerts)) {
-          setAlerts(res.alerts);
-          localStorage.setItem('voc_cached_alerts_v2', JSON.stringify(res.alerts));
-        }
-        if (Array.isArray(res.history) && res.history.length > 0) {
-          setHistory(res.history);
-          localStorage.setItem('voc_cached_history_v2', JSON.stringify(res.history));
-        }
-      }
-      setIsColdStarting(false);
-    } catch (err) {
-      console.warn('Dashboard fetch issue:', err);
-      if (!dataRef.current) {
-        // Fallback state indicating server/network issue — NEVER fabricate fake online/safe readings
-        const fallback = {
-          box_id: boxId,
-          status: 'OFFLINE',
-          is_online: false,
-          is_stale: true,
-          data_age_seconds: null,
-          recorded_at: null,
-          environment: null,
-          sensors: null,
-          ai_detection: null,
-        };
-        setData(fallback);
-      }
-    } finally {
+    } else {
       if (coldStartTimerRef.current) clearTimeout(coldStartTimerRef.current);
-      setLoading(false);
+      setIsColdStarting(false);
     }
-  }, []);
+    return () => {
+      if (coldStartTimerRef.current) clearTimeout(coldStartTimerRef.current);
+    };
+  }, [data, liveLoading]);
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      const res = await apiClient.get(`/api/dashboard/history?box_id=${boxId}&range=24h`);
+      if (Array.isArray(res)) {
+        setHistory(res);
+      }
+    } catch (err) {
+      console.warn('Dashboard 24h history fetch issue:', err);
+    }
+  }, [boxId]);
 
   useEffect(() => {
-    fetchAll();
-    let timer = setInterval(fetchAll, REFRESH_INTERVAL_MS);
-
-    // Phase 4: Page Visibility Adaptive Polling
-    const handleVisibilityChange = () => {
-      clearInterval(timer);
+    fetchHistory();
+    const timer = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        fetchAll();
-        timer = setInterval(fetchAll, REFRESH_INTERVAL_MS);
-      } else {
-        // Throttle background tabs to 30s to reduce client battery drain and backend bandwidth
-        timer = setInterval(fetchAll, 30000);
+        fetchHistory();
       }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [fetchAll]);
+    }, HISTORY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [fetchHistory]);
 
   // Extract core metrics (Safe optional chaining before any early return)
   const reading = useMemo(() => {
@@ -214,34 +128,20 @@ export default function Dashboard() {
       mics_co: sensors.mics_co ?? data?.latest_reading?.mics_co,
       no2: sensors.no2 ?? data?.latest_reading?.no2,
       nh3: sensors.nh3 ?? data?.latest_reading?.nh3,
-      recorded_at: data?.latest_reading?.recorded_at || data?.recorded_at || (data?.sensor_health?.checked_at ? new Date(data.sensor_health.checked_at * 1000).toISOString() : new Date().toISOString()),
+      recorded_at:
+        data?.latest_reading?.recorded_at ||
+        data?.recorded_at ||
+        (data?.sensor_health?.checked_at
+          ? new Date(data.sensor_health.checked_at * 1000).toISOString()
+          : null),
     };
   }, [data]);
 
-  const isOnline = data?.is_online ?? ((data?.status || '').toUpperCase() === 'ONLINE');
-  const isStale = data?.is_stale ?? (!isOnline);
+  const isOnline = isDeviceOnline;
+  const isStale = data?.is_stale ?? !isOnline;
   const dataAgeSec = data?.data_age_seconds;
 
-  // Keep HeaderBar ONLINE/OFFLINE pill in sync with Dashboard live telemetry status
-  useEffect(() => {
-    if (data) {
-      window.dispatchEvent(
-        new CustomEvent('voc:device-status', {
-          detail: { isOnline: Boolean(isOnline && !isStale) },
-        })
-      );
-    }
-  }, [data, isOnline, isStale]);
-
-  const [localFans, setLocalFans] = useState(() => {
-    try {
-      const saved = localStorage.getItem('voc_exp_fans_v1');
-      if (saved) return JSON.parse(saved);
-    } catch { /* ignore */ }
-    return null;
-  });
-
-  const fansState = (data?.fans?.updated_at ? data.fans : localFans) || data?.fans || { fan1: true, fan2: true, fan3: false };
+  const fansState = data?.fans || data?.fan || { fan1: false, fan2: false, fan3: false };
   const activeFanCount = (fansState.fan1 ? 1 : 0) + (fansState.fan2 ? 1 : 0) + (fansState.fan3 ? 1 : 0);
 
   async function handleQuickToggleFan(fanKey) {
@@ -254,15 +154,10 @@ export default function Dashboard() {
       fan3: fanKey === 'fan3' ? !fansState.fan3 : Boolean(fansState.fan3),
       auto_mode: false,
       preset: 'DASHBOARD_TOGGLE',
-      updated_at: new Date().toISOString(),
     };
     try {
       await apiClient.post('/api/devices/BOX-001/fans', nextFans);
-      setLocalFans(nextFans);
-      try {
-        localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFans));
-      } catch { /* ignore */ }
-      setData((prev) => (prev ? { ...prev, fans: { ...(prev.fans || {}), ...nextFans } } : prev));
+      await refreshLive();
     } catch (err) {
       console.warn('Quick fan toggle notice:', err);
       setFanError(
@@ -285,87 +180,97 @@ export default function Dashboard() {
   const rawPm25 = reading.pm25;
   const isPm25Fault = rawPm25 != null && rawPm25 < 0;
   const pm25Value = isPm25Fault ? null : (rawPm25 != null ? rawPm25 : null);
-  const currentAqi = pm25Value != null ? calculatePm25Aqi(pm25Value) : null;
-  const aqiCategory = currentAqi != null ? getAqiCategory(currentAqi) : null;
+  const backendAqi = data?.aqi;
+  const currentAqi = isPm25Fault
+    ? null
+    : (backendAqi?.value ?? (pm25Value != null ? calculatePm25Aqi(pm25Value) : null));
+  const aqiCategory = backendAqi
+    ? { labelEn: backendAqi.label || backendAqi.category, labelTh: backendAqi.label_th || backendAqi.label }
+    : (currentAqi != null ? getAqiCategory(currentAqi) : null);
 
   const tvocValue = reading.tvoc != null ? Math.round(reading.tvoc) : null;
 
-  // Real AI prediction from backend (AMBIENT / ALCOHOL / THINNER) - No fake Toluene per CORE_SPEC
-  const detectedLabel = (data?.ai_detection?.prediction || (isOnline ? 'AMBIENT' : 'UNKNOWN')).toUpperCase();
-  const solventMatch = Math.round(data?.ai_detection?.confidence ?? (detectedLabel === 'AMBIENT' ? 96 : 88));
+  // Real AI prediction from backend (no fabricated fallback percentages)
+  const detectedLabel = data?.ai_detection?.prediction
+    ? String(data.ai_detection.prediction).toUpperCase()
+    : null;
+  const solventMatch =
+    data?.ai_detection?.confidence != null
+      ? Math.round(Number(data.ai_detection.confidence))
+      : null;
 
-  // Dynamic 6-channel sensor radar calculation based on real sensor telemetry
+  // Dynamic 6-channel sensor radar from backend radar_points (empty when offline/unavailable)
   const sensorRadarPoints = useMemo(() => {
-    const s = data?.sensors || {};
-    const r = data?.latest_reading || {};
-    
-    // Normalize 6 real channels (0.22 to 0.95 scale):
-    // 0: MQ-3 (Alcohol/Solvent) - 12-bit ADC (0-4095)
-    const v0 = Math.min(0.95, Math.max(0.22, ((s.mq3 ?? r.mq3 ?? 2100) - 300) / 3700));
-    // 1: MQ-2 (Combustible/Smoke) - 12-bit ADC
-    const v1 = Math.min(0.95, Math.max(0.22, ((s.mq2 ?? r.mq2 ?? 1180) - 300) / 3700));
-    // 2: MQ-135 (Air Quality/VOC) - 12-bit ADC
-    const v2 = Math.min(0.95, Math.max(0.22, ((s.mq135 ?? r.mq135 ?? 1420) - 300) / 3700));
-    // 3: MQ-8 (Hydrogen) - 12-bit ADC
-    const v3 = Math.min(0.95, Math.max(0.22, ((s.mq8 ?? r.mq8 ?? 1650) - 300) / 3700));
-    // 4: MiCS-6814 CO (mV from ADS1115, ~200-2500mV)
-    const v4 = Math.min(0.95, Math.max(0.22, ((s.mics_co ?? r.mics_co ?? 1100) - 150) / 2400));
-    // 5: MiCS-6814 NO2 (mV from ADS1115, ~200-2500mV)
-    const v5 = Math.min(0.95, Math.max(0.22, ((s.no2 ?? r.no2 ?? 820) - 150) / 2400));
-
-    const vals = [v0, v1, v2, v3, v4, v5];
+    const pts = Array.isArray(data?.radar_points) ? data.radar_points : [];
+    if (pts.length === 0) return [];
     const maxR = 55;
     const cx = 80;
     const cy = 80;
-
-    return vals.map((v, i) => {
+    return pts.map((p, i) => {
+      const norm = Math.min(0.95, Math.max(0.15, (Number(p?.normalized ?? 0) || 0) / 100));
       const angle = -Math.PI / 2 + (i * Math.PI) / 3;
-      const x = (cx + maxR * v * Math.cos(angle)).toFixed(1);
-      const y = (cy + maxR * v * Math.sin(angle)).toFixed(1);
-      return { x, y };
+      return {
+        x: (cx + maxR * norm * Math.cos(angle)).toFixed(1),
+        y: (cy + maxR * norm * Math.sin(angle)).toFixed(1),
+        label: p?.label || p?.channel || '',
+      };
     });
   }, [data]);
 
-  // Real class distribution based on model classes (AMBIENT, ALCOHOL, OTHER)
+  // Real compound distribution from backend (empty when offline/unavailable)
   const compoundDistribution = useMemo(() => {
-    const rem = Math.max(0, 100 - solventMatch);
-    if (detectedLabel === 'ALCOHOL') {
-      const p2 = Math.round(rem * 0.85);
-      return [
-        { nameEn: 'Alcohol Vapor', nameTh: 'ไอแอลกอฮอล์', pct: solventMatch, color: 'bg-[#004ac6]' },
-        { nameEn: 'Clean Ambient Air', nameTh: 'บรรยากาศบริสุทธิ์', pct: p2, color: 'bg-[#b7c8e1]' },
-        { nameEn: 'Other VOCs', nameTh: 'สารระเหยอื่นๆ', pct: 100 - solventMatch - p2, color: 'bg-[#c3c6d7]' },
-      ];
-    }
-    if (detectedLabel === 'THINNER') {
-      const p2 = Math.round(rem * 0.85);
-      return [
-        { nameEn: 'Thinner Vapor', nameTh: 'ไอระเหยทินเนอร์', pct: solventMatch, color: 'bg-[#004ac6]' },
-        { nameEn: 'Clean Ambient Air', nameTh: 'บรรยากาศบริสุทธิ์', pct: p2, color: 'bg-[#b7c8e1]' },
-        { nameEn: 'Other VOCs', nameTh: 'สารระเหยอื่นๆ', pct: 100 - solventMatch - p2, color: 'bg-[#c3c6d7]' },
-      ];
-    }
-    // Default AMBIENT
-    const p2 = Math.round(rem * 0.7);
-    return [
-      { nameEn: 'Clean Ambient Air', nameTh: 'บรรยากาศบริสุทธิ์', pct: solventMatch, color: 'bg-[#004ac6]' },
-      { nameEn: 'Alcohol Trace', nameTh: 'ไอแอลกอฮอล์เจือจาง', pct: p2, color: 'bg-[#b7c8e1]' },
-      { nameEn: 'Other VOCs', nameTh: 'สารระเหยอื่นๆ', pct: 100 - solventMatch - p2, color: 'bg-[#c3c6d7]' },
-    ];
-  }, [detectedLabel, solventMatch]);
+    const dist = Array.isArray(data?.compound_distribution) ? data.compound_distribution : [];
+    if (dist.length === 0) return [];
+    const nameThMap = {
+      'Alcohol / Solvent': 'แอลกอฮอล์ / ตัวทำละลาย',
+      'Ammonia / VOC': 'แอมโมเนีย / สารระเหย',
+      'Combustibles / Smoke': 'ก๊าซไวไฟ / ควัน',
+      'Hydrogen (H2)': 'ก๊าซไฮโดรเจน (H₂)',
+      'CO / NO2 / NH3': 'CO / NO₂ / NH₃',
+    };
+    const colors = ['bg-[#004ac6]', 'bg-[#3b82f6]', 'bg-[#8faee0]', 'bg-[#b7c8e1]', 'bg-[#c3c6d7]'];
+    return dist.slice(0, 3).map((item, idx) => ({
+      nameEn: item.compound,
+      nameTh: nameThMap[item.compound] || item.compound,
+      pct: Math.round(Number(item.percentage ?? 0)),
+      color: colors[idx % colors.length],
+    }));
+  }, [data]);
 
   // Pip position for the Air Quality slider (0 to 100+ scale)
-  const aqiPipPercent = Math.min(100, Math.max(0, (currentAqi / 100) * 100));
+  const aqiPipPercent = currentAqi != null ? Math.min(100, Math.max(0, (currentAqi / 100) * 100)) : 0;
+
+  const getLimit = useCallback(
+    (key, fallbackWarn, fallbackCrit) => {
+      const ps = data?.probe_statuses?.[key];
+      const st = settingsThresholds?.[key];
+      const warn = ps?.warn ?? st?.warn ?? fallbackWarn;
+      const crit = ps?.critical ?? st?.crit ?? fallbackCrit;
+      return { warn, crit };
+    },
+    [data?.probe_statuses, settingsThresholds]
+  );
+
+  const tvocLimits = getLimit('tvoc', 200, 400);
+  const eco2Limits = getLimit('eco2', 1500, 2500);
+  const pm25Limits = getLimit('pm25', 35, 75);
+  const mq135Limits = getLimit('mq135', 1200, 2000);
+  const mq3Limits = getLimit('mq3', 1200, 2000);
+  const mq2Limits = getLimit('mq2', 1200, 2000);
+  const mq8Limits = getLimit('mq8', 1000, 1800);
+  const micsLimits = getLimit('mics', 450, 300);
 
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
   const allProbes = useMemo(() => {
-    const buildProbe = ({ id, name, target, raw, unit, decimals, thresh, threshVal, type }) => {
+    const buildProbe = ({ id, name, target, raw, unit, decimals, warn, crit, type }) => {
       const hasValue = raw != null && Number.isFinite(Number(raw)) && !(id === 'PMS5003' && Number(raw) < 0);
       const num = hasValue ? Number(raw) : null;
-      const isWarning = hasValue && num > threshVal;
+      const isActiveLow = crit != null && warn != null && crit < warn;
+      const isWarning = hasValue && (isActiveLow ? num <= warn : num >= warn);
       const formatted = hasValue
         ? `${decimals != null ? num.toFixed(decimals) : Math.round(num)} ${unit}`
         : '—';
+      const thresh = `${isActiveLow ? '≤ ' : ''}${warn} ${unit}`;
       const status = !hasValue
         ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
         : isWarning
@@ -381,8 +286,8 @@ export default function Dashboard() {
         target: isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOCs (TVOC)',
         raw: reading.tvoc,
         unit: 'ppb',
-        thresh: '120 ppb',
-        threshVal: 120,
+        warn: tvocLimits.warn,
+        crit: tvocLimits.crit,
         type: 'VOC MEMS',
       }),
       buildProbe({
@@ -391,8 +296,8 @@ export default function Dashboard() {
         target: isThai ? 'คาร์บอนไดออกไซด์เทียบเท่า' : 'Equivalent CO₂ (eCO₂)',
         raw: reading.eco2,
         unit: 'ppm',
-        thresh: '1000 ppm',
-        threshVal: 1000,
+        warn: eco2Limits.warn,
+        crit: eco2Limits.crit,
         type: 'CO₂ Equiv',
       }),
       buildProbe({
@@ -401,8 +306,8 @@ export default function Dashboard() {
         target: isThai ? 'เบนซีน, ควัน, แอมโมเนีย' : 'Benzene, Smoke, Ammonia',
         raw: reading.mq135,
         unit: 'ADC',
-        thresh: '2500 ADC',
-        threshVal: 2500,
+        warn: mq135Limits.warn,
+        crit: mq135Limits.crit,
         type: 'MOS Gas',
       }),
       buildProbe({
@@ -411,8 +316,8 @@ export default function Dashboard() {
         target: isThai ? 'แอลกอฮอล์, ทินเนอร์, ไอระเหย' : 'Alcohol, Thinner, Solvents',
         raw: reading.mq3,
         unit: 'ADC',
-        thresh: '2800 ADC',
-        threshVal: 2800,
+        warn: mq3Limits.warn,
+        crit: mq3Limits.crit,
         type: 'MOS Gas',
       }),
       buildProbe({
@@ -421,8 +326,8 @@ export default function Dashboard() {
         target: isThai ? 'ก๊าซไวไฟ, LPG, โพรเพน, มีเทน' : 'Combustible Gas, LPG, Methane',
         raw: reading.mq2,
         unit: 'ADC',
-        thresh: '2000 ADC',
-        threshVal: 2000,
+        warn: mq2Limits.warn,
+        crit: mq2Limits.crit,
         type: 'MOS Gas',
       }),
       buildProbe({
@@ -431,8 +336,8 @@ export default function Dashboard() {
         target: isThai ? 'ก๊าซไฮโดรเจน (H₂)' : 'Hydrogen Gas (H₂)',
         raw: reading.mq8,
         unit: 'ADC',
-        thresh: '1800 ADC',
-        threshVal: 1800,
+        warn: mq8Limits.warn,
+        crit: mq8Limits.crit,
         type: 'MOS Gas',
       }),
       buildProbe({
@@ -441,8 +346,8 @@ export default function Dashboard() {
         target: isThai ? 'คาร์บอนมอนอกไซด์ (CO)' : 'Carbon Monoxide (CO)',
         raw: reading.mics_co,
         unit: 'mV',
-        thresh: '1500 mV',
-        threshVal: 1500,
+        warn: micsLimits.warn,
+        crit: micsLimits.crit,
         type: 'Multi-MEMS',
       }),
       buildProbe({
@@ -451,8 +356,8 @@ export default function Dashboard() {
         target: isThai ? 'ไนโตรเจนไดออกไซด์ (NO₂)' : 'Nitrogen Dioxide (NO₂)',
         raw: reading.no2,
         unit: 'mV',
-        thresh: '1200 mV',
-        threshVal: 1200,
+        warn: micsLimits.warn,
+        crit: micsLimits.crit,
         type: 'Multi-MEMS',
       }),
       buildProbe({
@@ -461,8 +366,8 @@ export default function Dashboard() {
         target: isThai ? 'แอมโมเนีย (NH₃)' : 'Ammonia (NH₃)',
         raw: reading.nh3,
         unit: 'mV',
-        thresh: '1400 mV',
-        threshVal: 1400,
+        warn: micsLimits.warn,
+        crit: micsLimits.crit,
         type: 'Multi-MEMS',
       }),
       buildProbe({
@@ -472,8 +377,8 @@ export default function Dashboard() {
         raw: reading.pm25,
         unit: 'µg/m³',
         decimals: 1,
-        thresh: '37.5 µg/m³',
-        threshVal: 37.5,
+        warn: pm25Limits.warn,
+        crit: pm25Limits.crit,
         type: 'Optical Laser',
       }),
       buildProbe({
@@ -483,8 +388,8 @@ export default function Dashboard() {
         raw: reading.temp,
         unit: '°C',
         decimals: 1,
-        thresh: '38.0 °C',
-        threshVal: 38,
+        warn: 38,
+        crit: 45,
         type: 'Capacitive/RTD',
       }),
       buildProbe({
@@ -494,15 +399,19 @@ export default function Dashboard() {
         raw: reading.rh,
         unit: '%RH',
         decimals: 1,
-        thresh: '75.0 %RH',
-        threshVal: 75,
+        warn: 75,
+        crit: 85,
         type: 'Capacitive/RTD',
       }),
     ];
   }, [
     reading.tvoc, reading.eco2, reading.mq135, reading.mq3,
     reading.mq2, reading.mq8, reading.mics_co, reading.no2,
-    reading.nh3, reading.pm25, reading.temp, reading.rh, isThai
+    reading.nh3, reading.pm25, reading.temp, reading.rh, isThai,
+    tvocLimits.warn, tvocLimits.crit, eco2Limits.warn, eco2Limits.crit,
+    pm25Limits.warn, pm25Limits.crit, mq135Limits.warn, mq135Limits.crit,
+    mq3Limits.warn, mq3Limits.crit, mq2Limits.warn, mq2Limits.crit,
+    mq8Limits.warn, mq8Limits.crit, micsLimits.warn, micsLimits.crit,
   ]);
 
   const hasWarning = allProbes.some((p) => p.isWarning);
@@ -510,8 +419,8 @@ export default function Dashboard() {
   // Build real 24h trend chart geometry from API history
   const trendChart = useMemo(() => {
     const isPm = chartMetric === 'pm25';
-    const warnVal = isPm ? 37.5 : 80;
-    const critVal = isPm ? 75 : 120;
+    const warnVal = isPm ? pm25Limits.warn : tvocLimits.warn;
+    const critVal = isPm ? pm25Limits.crit : tvocLimits.crit;
     const validPoints = (Array.isArray(history) ? history : [])
       .map((item) => {
         const rawVal = isPm ? item?.pm25 : item?.tvoc;
@@ -585,20 +494,30 @@ export default function Dashboard() {
       critY: toY(critVal),
       axisLabels,
     };
-  }, [history, chartMetric]);
+  }, [history, chartMetric, pm25Limits.warn, pm25Limits.crit, tvocLimits.warn, tvocLimits.crit]);
 
   if (!data) {
-    return <DashboardSkeleton isColdStarting={isColdStarting} onRetry={() => fetchAll()} />;
+    return <DashboardSkeleton isColdStarting={isColdStarting} onRetry={() => refreshLive()} />;
   }
 
-  // Safe alert time parser to prevent "Invalid Date Today"
+  // Safe alert time parser without fabricating "Today" for older dates
   const formatAlertTime = (rawTime) => {
-    if (!rawTime) return isThai ? 'เมื่อสักครู่' : 'Just now';
+    if (!rawTime) return '—';
+    if (typeof rawTime === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(rawTime.trim())) {
+      return rawTime.trim().slice(0, 5);
+    }
     const d = new Date(rawTime);
-    if (isNaN(d.getTime())) return isThai ? 'เมื่อสักครู่' : 'Just now';
-    return isThai
-      ? `${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} วันนี้`
-      : `${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} Today`;
+    if (isNaN(d.getTime())) return '—';
+    const now = new Date();
+    const isToday =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (isToday) {
+      return isThai ? `${timeStr} วันนี้` : `${timeStr} Today`;
+    }
+    return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${timeStr}`;
   };
 
   // Recent alerts formatted (No fake fallback alerts when live alerts list is empty)
@@ -612,7 +531,7 @@ export default function Dashboard() {
     : [];
 
   const hasEco2 = Number.isFinite(reading.eco2);
-  const eco2AboveTarget = hasEco2 && reading.eco2 >= 1000;
+  const eco2AboveTarget = hasEco2 && reading.eco2 >= eco2Limits.warn;
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6 2xl:gap-8 w-full">
@@ -639,7 +558,7 @@ export default function Dashboard() {
           </div>
           <button
             type="button"
-            onClick={() => fetchAll()}
+            onClick={() => refreshLive()}
             className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[12px] font-bold shrink-0 transition shadow-xs cursor-pointer"
           >
             {isThai ? 'ดึงข้อมูลใหม่' : 'Refresh'}
@@ -672,11 +591,13 @@ export default function Dashboard() {
                   ? (isThai ? 'เซนเซอร์มีปัญหา' : 'Sensor Fault')
                   : (!isOnline || isStale)
                     ? (isThai ? 'ข้อมูลค้าง' : 'Stale')
-                    : (isThai ? (aqiCategory?.labelTh || 'ดีมาก') : (aqiCategory?.labelEn || 'Good'))}
+                    : currentAqi != null
+                      ? (isThai ? (aqiCategory?.labelTh || 'ดีมาก') : (aqiCategory?.labelEn || 'Good'))
+                      : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
               </span>
             </div>
             <span className="text-[11px] text-[#505f76]">
-              {isThai ? 'แหล่งข้อมูล: MQ-135 (PM2.5 / eCO₂)' : 'Source: MQ-135 (PM2.5 / eCO2)'}
+              {isThai ? 'แหล่งข้อมูล: PMS5003 (PM2.5)' : 'Source: PMS5003 (PM2.5)'}
             </span>
           </div>
 
@@ -739,7 +660,7 @@ export default function Dashboard() {
               </svg>
             </div>
             <span className="text-[11px] text-[#505f76]">
-              {isThai ? 'แหล่งข้อมูล: MQ-3' : 'Source: MQ-3'}
+              {isThai ? 'แหล่งข้อมูล: CCS811 (TVOC)' : 'Source: CCS811 (TVOC)'}
             </span>
           </div>
 
@@ -754,7 +675,7 @@ export default function Dashboard() {
           {/* Bottom Descriptor */}
           <div>
             <span className="text-[14px] text-[#505f76]">
-              {isThai ? 'เกณฑ์ปกติ: ต่ำกว่า 100' : 'Normal range under 100'}
+              {isThai ? `เกณฑ์ปกติ: ต่ำกว่า ${tvocLimits.warn} ppb` : `Normal range under ${tvocLimits.warn} ppb`}
             </span>
           </div>
         </div>
@@ -845,7 +766,7 @@ export default function Dashboard() {
               </span>
             </div>
             <span className="text-[11px] text-[#505f76]">
-              {isThai ? 'แหล่งข้อมูล: MiCS-5524' : 'Source: MiCS-5524'}
+              {isThai ? 'แหล่งข้อมูล: CCS811 (eCO₂)' : 'Source: CCS811 (eCO₂)'}
             </span>
           </div>
 
@@ -861,7 +782,7 @@ export default function Dashboard() {
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#00CC66]" />
             <span className="text-[14px] text-[#505f76]">
-              {isThai ? 'เกณฑ์เป้าหมายต่ำกว่า 1,000 ppm' : 'Target below 1,000 ppm'}
+              {isThai ? `เกณฑ์เป้าหมายต่ำกว่า ${eco2Limits.warn.toLocaleString()} ppm` : `Target below ${eco2Limits.warn.toLocaleString()} ppm`}
             </span>
           </div>
         </div>
@@ -884,16 +805,16 @@ export default function Dashboard() {
                   <span className="w-3 h-0.5 bg-[#F59E0B]" />
                   <span className="text-[#F59E0B]">
                     {chartMetric === 'tvoc'
-                      ? (isThai ? 'เฝ้าระวัง 80 ppb' : 'Warning 80 ppb')
-                      : (isThai ? 'เฝ้าระวัง 37.5 µg/m³' : 'Warning 37.5 µg/m³')}
+                      ? (isThai ? `เฝ้าระวัง ${tvocLimits.warn} ppb` : `Warning ${tvocLimits.warn} ppb`)
+                      : (isThai ? `เฝ้าระวัง ${pm25Limits.warn} µg/m³` : `Warning ${pm25Limits.warn} µg/m³`)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-0.5 bg-[#ba1a1a]" />
                   <span className="text-[#ba1a1a]">
                     {chartMetric === 'tvoc'
-                      ? (isThai ? 'วิกฤต 120 ppb' : 'Critical 120 ppb')
-                      : (isThai ? 'วิกฤต 75 µg/m³' : 'Critical 75 µg/m³')}
+                      ? (isThai ? `วิกฤต ${tvocLimits.crit} ppb` : `Critical ${tvocLimits.crit} ppb`)
+                      : (isThai ? `วิกฤต ${pm25Limits.crit} µg/m³` : `Critical ${pm25Limits.crit} µg/m³`)}
                   </span>
                 </div>
               </div>
@@ -995,25 +916,29 @@ export default function Dashboard() {
                 {isThai ? 'สารที่จำแนกได้ (ML Classifier)' : 'DETECTED SUBSTANCE'}
               </span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-semibold text-[#004ac6] bg-[#004ac6]/10">
-                {isThai ? `ความตรงกัน ${solventMatch}%` : `${solventMatch}% match`}
+                {solventMatch != null
+                  ? (isThai ? `ความตรงกัน ${solventMatch}%` : `${solventMatch}% match`)
+                  : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
               </span>
             </div>
             <div className="text-[34px] md:text-[40px] font-semibold text-[#131b2e] leading-tight tracking-tight">
-              {isThai
-                ? (detectedLabel === 'ALCOHOL'
-                    ? 'ไอแอลกอฮอล์'
-                    : detectedLabel === 'THINNER'
-                    ? 'ไอทินเนอร์'
-                    : detectedLabel === 'SMOKE'
-                    ? 'ควัน / การเผาไหม้'
-                    : 'บรรยากาศบริสุทธิ์')
-                : (detectedLabel === 'ALCOHOL'
-                    ? 'Alcohol Vapor'
-                    : detectedLabel === 'THINNER'
-                    ? 'Thinner Vapor'
-                    : detectedLabel === 'SMOKE'
-                    ? 'Smoke / Combustion'
-                    : 'Clean Ambient Air')}
+              {!detectedLabel
+                ? (isThai ? '—' : '—')
+                : isThai
+                  ? (detectedLabel === 'ALCOHOL'
+                      ? 'ไอแอลกอฮอล์'
+                      : detectedLabel === 'THINNER'
+                      ? 'ไอทินเนอร์'
+                      : detectedLabel === 'SMOKE'
+                      ? 'ควัน / การเผาไหม้'
+                      : 'บรรยากาศบริสุทธิ์')
+                  : (detectedLabel === 'ALCOHOL'
+                      ? 'Alcohol Vapor'
+                      : detectedLabel === 'THINNER'
+                      ? 'Thinner Vapor'
+                      : detectedLabel === 'SMOKE'
+                      ? 'Smoke / Combustion'
+                      : 'Clean Ambient Air')}
             </div>
           </div>
 
@@ -1032,21 +957,34 @@ export default function Dashboard() {
                 <line stroke="#E2E8F0" strokeWidth="1" x1="80" x2="80" y1="80" y2="135" />
                 <line stroke="#E2E8F0" strokeWidth="1" x1="80" x2="32.4" y1="80" y2="107.5" />
                 <line stroke="#E2E8F0" strokeWidth="1" x1="80" x2="32.4" y1="80" y2="52.5" />
-                {/* Dynamic Real Sensor Radar Profile Overlay */}
-                <polygon
-                  fill="#2563EB"
-                  fillOpacity="0.18"
-                  points={sensorRadarPoints.map((p) => `${p.x},${p.y}`).join(' ')}
-                  stroke="#2563EB"
-                  strokeWidth="2"
-                />
-                {/* Dynamic Vertex Accent Points */}
-                {sensorRadarPoints.map((p, idx) => (
-                  <circle key={idx} cx={p.x} cy={p.y} fill="#2563EB" r="2.5" />
-                ))}
-                {/* Real Hardware Sensor Axis Labels */}
-                <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="middle" x="80" y="16">MQ-3</text>
-                <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="start" x="132" y="52">MQ-2</text>
+                {sensorRadarPoints.length > 0 ? (
+                  <>
+                    {/* Dynamic Real Sensor Radar Profile Overlay */}
+                    <polygon
+                      fill="#2563EB"
+                      fillOpacity="0.18"
+                      points={sensorRadarPoints.map((p) => `${p.x},${p.y}`).join(' ')}
+                      stroke="#2563EB"
+                      strokeWidth="2"
+                    />
+                    {/* Dynamic Vertex Accent Points */}
+                    {sensorRadarPoints.map((p, idx) => (
+                      <circle key={idx} cx={p.x} cy={p.y} fill="#2563EB" r="2.5" />
+                    ))}
+                  </>
+                ) : (
+                  <text
+                    x="80"
+                    y="84"
+                    textAnchor="middle"
+                    className="fill-[#64748b] text-[10px] font-medium"
+                  >
+                    {isThai ? 'ไม่มีข้อมูลสด' : 'Offline'}
+                  </text>
+                )}
+                {/* Real Hardware Sensor Axis Labels matching backend _compute_radar_points order */}
+                <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="middle" x="80" y="16">MQ-2</text>
+                <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="start" x="132" y="52">MQ-3</text>
                 <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="start" x="132" y="114">MQ-135</text>
                 <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="middle" x="80" y="147">MQ-8</text>
                 <text className="fill-[#505f76] text-[9px] font-medium" textAnchor="end" x="28" y="114">MiCS-CO</text>
@@ -1055,26 +993,32 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* 3 Real Chemical Breakdown Progress Bars based on real ML Model classes */}
+          {/* 3 Real Chemical Breakdown Progress Bars from backend compound_distribution */}
           <div className="flex flex-col gap-2.5 pt-1">
-            {compoundDistribution.map((item, idx) => (
-              <div key={idx} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className={`font-medium ${idx === 0 ? 'text-[#131b2e]' : 'text-[#434655]'}`}>
-                    {isThai ? item.nameTh : item.nameEn}
-                  </span>
-                  <span className={`font-semibold ${idx === 0 ? 'text-[#004ac6]' : 'text-[#505f76]'}`}>
-                    {item.pct}%
-                  </span>
+            {compoundDistribution.length > 0 ? (
+              compoundDistribution.map((item, idx) => (
+                <div key={idx} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className={`font-medium ${idx === 0 ? 'text-[#131b2e]' : 'text-[#434655]'}`}>
+                      {isThai ? item.nameTh : item.nameEn}
+                    </span>
+                    <span className={`font-semibold ${idx === 0 ? 'text-[#004ac6]' : 'text-[#505f76]'}`}>
+                      {item.pct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#eaedff]">
+                    <div
+                      className={`h-full rounded-full ${item.color}`}
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-[#eaedff]">
-                  <div
-                    className={`h-full rounded-full ${item.color}`}
-                    style={{ width: `${item.pct}%` }}
-                  />
-                </div>
+              ))
+            ) : (
+              <div className="py-3 text-center text-[12px] text-[#505f76] bg-[#f8f9ff] rounded-xl border border-dashed border-[#dbe1ff]">
+                {isThai ? 'ยังไม่มีข้อมูลการจำแนกสาร' : 'No compound breakdown available'}
               </div>
-            ))}
+            )}
             <div className="flex justify-between items-center text-[11px] text-[#505f76] pt-1 border-t border-[#eaedff]">
               <span>{isThai ? 'โมเดล Random Forest v2.1' : 'Random Forest v2.1'}</span>
               <span className="text-[#434655] font-medium">{isThai ? 'กล่องเซนเซอร์ BOX-001' : 'Node BOX-001'}</span>
