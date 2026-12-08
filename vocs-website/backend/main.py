@@ -170,13 +170,14 @@ _in_memory_work_orders = []
 # THRESHOLDS & PERSISTENT SYSTEM CONFIGURATION (แก้ไขและจำค่าถาวรใน DB)
 # ==================================================================
 THRESHOLDS = {
-    "tvoc":  {"warn": 200,  "critical": 400},   # ppb (CCS811)
-    "pm25":  {"warn": 35,   "critical": 75},    # ug/m3 (PMS5003)
-    "eco2":  {"warn": 1500, "critical": 2500},  # ppm (CCS811)
-    "mq3":   {"warn": 1200, "critical": 2000},  # ADC counts (Alcohol/Solvent)
-    "mq135": {"warn": 1200, "critical": 2000},  # ADC counts (NH3/VOC)
-    "mq2":   {"warn": 1200, "critical": 2000},  # ADC counts (Combustibles/Smoke)
-    "mq8":   {"warn": 1000, "critical": 1800},  # ADC counts (Hydrogen)
+    "tvoc":  {"warn": 200,  "critical": 400,  "duration": 15, "hyst": 20},   # ppb (CCS811)
+    "pm25":  {"warn": 35,   "critical": 75,   "duration": 10, "hyst": 5},    # ug/m3 (PMS5003)
+    "eco2":  {"warn": 1500, "critical": 2500, "duration": 20, "hyst": 100},  # ppm (CCS811)
+    "mq3":   {"warn": 1200, "critical": 2000, "duration": 15, "hyst": 50},   # ADC counts (Alcohol/Solvent)
+    "mq135": {"warn": 1200, "critical": 2000, "duration": 15, "hyst": 50},   # ADC counts (NH3/VOC)
+    "mq2":   {"warn": 1200, "critical": 2000, "duration": 10, "hyst": 50},   # ADC counts (Combustibles/Smoke)
+    "mq8":   {"warn": 1000, "critical": 1800, "duration": 15, "hyst": 40},   # ADC counts (Hydrogen)
+    "mics":  {"warn": 450,  "critical": 300,  "duration": 15, "hyst": 25},   # mV (MiCS-6814, lower = higher gas)
 }
 
 _SYSTEM_CONFIG_STATE: dict = {
@@ -260,13 +261,21 @@ def _merge_preserving_masked_secrets(existing: Optional[dict], incoming: dict) -
 def _sync_thresholds_from_config(cfg: dict):
     """อัปเดตตัวแปร THRESHOLDS ของระบบตรวจจับ Alert ให้ตรงกับค่าที่ผู้ใช้ตั้งในหน้า Settings ทันที"""
     th = cfg.get("thresholds") or {}
-    for key in ("tvoc", "pm25", "eco2", "mq3", "mq135", "mq2", "mq8"):
+    for key in ("tvoc", "pm25", "eco2", "mq3", "mq135", "mq2", "mq8", "mics"):
         item = th.get(key)
         if isinstance(item, dict):
             w = item.get("warn")
             c = item.get("crit") if "crit" in item else item.get("critical")
             if w is not None and c is not None:
-                THRESHOLDS[key] = {"warn": float(w), "critical": float(c)}
+                existing = THRESHOLDS.get(key, {})
+                duration_val = item.get("duration", existing.get("duration", 15))
+                hyst_val = item.get("hyst", existing.get("hyst", 0))
+                THRESHOLDS[key] = {
+                    "warn": float(w),
+                    "critical": float(c),
+                    "duration": float(duration_val) if duration_val is not None else 15.0,
+                    "hyst": float(hyst_val) if hyst_val is not None else 0.0,
+                }
 
 
 
@@ -2217,14 +2226,154 @@ async def get_calibration(
 
 _dashboard_cache = {}
 
+
+def _compute_pm25_aqi(pm25: Optional[float]) -> Optional[dict]:
+    """Compute US/Factory PM2.5 AQI value and category metadata."""
+    if pm25 is None:
+        return None
+    p = max(0.0, float(pm25))
+    if p <= 0:
+        val = 0
+    elif p <= 15:
+        val = round((p / 15.0) * 50)
+    elif p <= 35:
+        val = round(50 + ((p - 15.0) / 20.0) * 50)
+    elif p <= 75:
+        val = round(100 + ((p - 35.0) / 40.0) * 50)
+    elif p <= 150:
+        val = round(150 + ((p - 75.0) / 75.0) * 50)
+    else:
+        val = min(300, round(200 + ((p - 150.0) / 100.0) * 100))
+
+    if val <= 50:
+        cat = {"level": 1, "category": "Good", "label": "Good", "label_th": "ดีมาก", "color": "#10B981"}
+    elif val <= 100:
+        cat = {"level": 2, "category": "Moderate", "label": "Moderate", "label_th": "ปานกลาง", "color": "#F59E0B"}
+    elif val <= 150:
+        cat = {"level": 3, "category": "Sensitive Alert", "label": "Sensitive Alert", "label_th": "เริ่มมีผลกระทบ", "color": "#F97316"}
+    elif val <= 200:
+        cat = {"level": 4, "category": "Unhealthy", "label": "Unhealthy", "label_th": "มีผลกระทบต่อสุขภาพ", "color": "#EF4444"}
+    else:
+        cat = {"level": 5, "category": "Hazardous", "label": "Hazardous", "label_th": "อันตรายวิกฤต", "color": "#8B5CF6"}
+
+    return {"value": val, **cat}
+
+
+def _compute_radar_points(reading_row) -> list:
+    """Compute 6-channel normalized mV points for the E-Nose radar chart."""
+    if not reading_row:
+        return []
+    channels = [
+        ("mq2", "MQ-2 (Smoke)", True),
+        ("mq3", "MQ-3 (Alcohol)", True),
+        ("mq135", "MQ-135 (NH3/VOC)", True),
+        ("mq8", "MQ-8 (H2)", True),
+        ("mics_co", "MiCS-CO", False),
+        ("no2", "MiCS-NO2", False),
+    ]
+    points = []
+    for key, label, is_adc in channels:
+        raw = reading_row.get(key)
+        raw_val = float(raw) if raw is not None else 0.0
+        mv = round((raw_val / 4095.0) * 3300.0, 1) if is_adc else round(raw_val, 1)
+        normalized = min(100.0, max(0.0, round((mv / 3300.0) * 100.0, 1)))
+        points.append({
+            "channel": key,
+            "label": label,
+            "raw": raw_val if raw is not None else None,
+            "mv": mv,
+            "normalized": normalized,
+        })
+    return points
+
+
+def _compute_compound_distribution(reading_row, prediction_row=None) -> list:
+    """Compute normalized compound contribution percentages from live sensor channels."""
+    if not reading_row:
+        return []
+    weights = [
+        ("Alcohol / Solvent", max(0.0, float(reading_row.get("mq3") or 0))),
+        ("Ammonia / VOC", max(0.0, float(reading_row.get("mq135") or 0))),
+        ("Combustibles / Smoke", max(0.0, float(reading_row.get("mq2") or 0))),
+        ("Hydrogen (H2)", max(0.0, float(reading_row.get("mq8") or 0))),
+        ("CO / NO2 / NH3", max(0.0, float(reading_row.get("mics_co") or 0))),
+    ]
+    total = sum(v for _, v in weights)
+    if total <= 0:
+        even = round(100.0 / len(weights), 1)
+        return [{"compound": name, "percentage": even, "value": 0.0} for name, _ in weights]
+    dist = []
+    for name, val in weights:
+        dist.append({
+            "compound": name,
+            "percentage": round((val / total) * 100.0, 1),
+            "value": round(val, 2),
+        })
+    if prediction_row and prediction_row.get("prediction"):
+        top_label = str(prediction_row["prediction"])
+        dist[0]["detected_label"] = top_label
+    return dist
+
+
+def _evaluate_probe_statuses(reading_row) -> dict:
+    """Evaluate all probe statuses against synced DB THRESHOLDS."""
+    statuses = {}
+    for key, limits in THRESHOLDS.items():
+        val = None
+        if reading_row:
+            raw_val = reading_row.get("mics_co" if key == "mics" else key)
+            val = float(raw_val) if raw_val is not None else None
+        warn = limits.get("warn")
+        crit = limits.get("critical")
+        duration = limits.get("duration", 15)
+        hyst = limits.get("hyst", 0)
+        if val is None:
+            status = "unknown"
+        elif crit is not None and warn is not None and crit < warn:
+            status = "critical" if val <= crit else ("warning" if val <= warn else "normal")
+        else:
+            if crit is not None and val >= crit:
+                status = "critical"
+            elif warn is not None and val >= warn:
+                status = "warning"
+            else:
+                status = "normal"
+        statuses[key] = {
+            "value": val,
+            "status": status,
+            "warn": warn,
+            "critical": crit,
+            "duration": duration,
+            "hyst": hyst,
+        }
+    return statuses
+
+
+async def _sync_system_config_from_db(pool) -> None:
+    """Sync THRESHOLDS and SLA config from DB maintenance_state if available."""
+    if not pool:
+        return
+    try:
+        sys_cfg_row = await pool.fetchrow("SELECT state FROM maintenance_state WHERE key = 'system_config'")
+        if sys_cfg_row and sys_cfg_row.get("state"):
+            raw_state = sys_cfg_row["state"]
+            cfg_dict = json.loads(raw_state) if isinstance(raw_state, str) else dict(raw_state)
+            _SYSTEM_CONFIG_STATE.update(cfg_dict)
+            _sync_thresholds_from_config(_SYSTEM_CONFIG_STATE)
+    except Exception:
+        pass
+
+
 @app.get("/api/dashboard/latest")
 async def get_dashboard_latest(
     box_id: str = "BOX-001",
     include_alerts: bool = False,
-    include_history: Optional[str] = None
+    include_history: Optional[str] = None,
+    include_devices: bool = False,
+    include_maintenance: bool = False,
 ):
     now = time.time()
-    cache_key = f"{box_id}_{include_alerts}_{include_history}"
+    cache_key = f"{box_id}_{include_alerts}_{include_history}_{include_devices}_{include_maintenance}"
     if cache_key in _dashboard_cache:
         cached_time, cached_val = _dashboard_cache[cache_key]
         if now - cached_time < 2.0:
@@ -2232,6 +2381,7 @@ async def get_dashboard_latest(
 
     pool = await get_pool()
     if not pool:
+        fan_state = _box_fan_states.get(box_id, _box_fan_states["BOX-001"])
         # If DB is offline, return explicit OFFLINE & degraded state — NEVER fabricate "ONLINE" or "SAFE"
         result = {
             "box_id": box_id,
@@ -2248,6 +2398,13 @@ async def get_dashboard_latest(
             "environment": None,
             "sensors": None,
             "ai_detection": None,
+            "aqi": None,
+            "radar_points": [],
+            "compound_distribution": [],
+            "probe_statuses": _evaluate_probe_statuses(None),
+            "fan": fan_state,
+            "fans": fan_state,
+            "alerts_summary": {"Critical": 0, "High": 0, "Warning": 0, "total": 0},
             "sensor_health": {
                 "checked_at": int(now),
                 "stale": True,
@@ -2259,8 +2416,14 @@ async def get_dashboard_latest(
             result["alerts"] = []
         if include_history:
             result["history"] = []
+        if include_devices:
+            result["devices"] = []
+        if include_maintenance:
+            result["maintenance"] = _calculate_maintenance_view()
         _dashboard_cache[cache_key] = (now, result)
         return result
+
+    await _sync_system_config_from_db(pool)
 
     device_row = await pool.fetchrow("SELECT * FROM devices WHERE box_id = $1", box_id)
     if not device_row:
@@ -2272,6 +2435,25 @@ async def get_dashboard_latest(
     prediction_row = await pool.fetchrow(
         "SELECT prediction, confidence FROM ai_predictions WHERE box_id = $1 ORDER BY predicted_at DESC LIMIT 1", box_id
     )
+
+    alerts_summary = {"Critical": 0, "High": 0, "Warning": 0, "total": 0}
+    try:
+        sum_rows = await pool.fetch(
+            """
+            SELECT level, COUNT(*) AS cnt
+            FROM alerts
+            WHERE box_id = $1 AND status IN ('Active', 'Acknowledged', 'In progress')
+            GROUP BY level
+            """,
+            box_id,
+        )
+        for sr in sum_rows:
+            lvl = sr["level"]
+            cnt = int(sr["cnt"])
+            alerts_summary[lvl] = cnt
+            alerts_summary["total"] += cnt
+    except Exception:
+        pass
 
     alerts_list = None
     if include_alerts:
@@ -2319,6 +2501,13 @@ async def get_dashboard_latest(
         except Exception:
             history_list = []
 
+    devices_list = None
+    if include_devices:
+        try:
+            devices_list = await get_devices()
+        except Exception:
+            devices_list = []
+
     last_seen_dt = device_row.get("last_seen")
     last_seen_iso = last_seen_dt.isoformat() if last_seen_dt else None
     last_seen_age_sec = round(
@@ -2345,6 +2534,9 @@ async def get_dashboard_latest(
     except Exception:
         pass
 
+    fan_state = _box_fan_states.get(box_id, _box_fan_states["BOX-001"])
+    pm25_val = float(reading_row["pm25"]) if (reading_row and reading_row.get("pm25") is not None) else None
+
     result = {
         "box_id": device_row["box_id"],
         "status": live_status,
@@ -2360,12 +2552,13 @@ async def get_dashboard_latest(
         "environment": {
             "temp": float(reading_row["temp"]) if (reading_row and reading_row.get("temp") is not None) else None,
             "rh":   float(reading_row["rh"])   if (reading_row and reading_row.get("rh") is not None) else None,
-            "pm25": float(reading_row["pm25"]) if (reading_row and reading_row.get("pm25") is not None) else None,
-            "pm10": _box_experiment_extras.get(box_id, {}).get("pm10") if _box_experiment_extras.get(box_id, {}).get("pm10") is not None else (round(float(reading_row["pm25"]) * 1.25, 1) if (reading_row and reading_row.get("pm25") is not None) else None),
+            "pm25": pm25_val,
+            "pm10": _box_experiment_extras.get(box_id, {}).get("pm10") if _box_experiment_extras.get(box_id, {}).get("pm10") is not None else (round(pm25_val * 1.25, 1) if pm25_val is not None else None),
             "tvoc": float(reading_row["tvoc"]) if (reading_row and reading_row.get("tvoc") is not None) else None,
             "eco2": float(reading_row["eco2"]) if (reading_row and reading_row.get("eco2") is not None) else None,
         } if reading_row else None,
-        "fans": _box_fan_states.get(box_id, _box_fan_states["BOX-001"]),
+        "fan": fan_state,
+        "fans": fan_state,
         "sensors": {
             "mq2":     reading_row["mq2"]     if (reading_row and "mq2" in reading_row) else None,
             "mq3":     reading_row["mq3"]     if reading_row else None,
@@ -2379,6 +2572,11 @@ async def get_dashboard_latest(
             "prediction": prediction_row["prediction"],
             "confidence": float(prediction_row["confidence"]),
         } if prediction_row else None,
+        "aqi": _compute_pm25_aqi(pm25_val),
+        "radar_points": _compute_radar_points(reading_row),
+        "compound_distribution": _compute_compound_distribution(reading_row, prediction_row),
+        "probe_statuses": _evaluate_probe_statuses(reading_row),
+        "alerts_summary": alerts_summary,
         "sensor_health": await _sensor_health(pool, box_id, reading_row),
     }
 
@@ -2386,6 +2584,10 @@ async def get_dashboard_latest(
         result["alerts"] = alerts_list
     if include_history:
         result["history"] = history_list
+    if include_devices:
+        result["devices"] = devices_list
+    if include_maintenance:
+        result["maintenance"] = _calculate_maintenance_view()
 
     _dashboard_cache[cache_key] = (now, result)
     return result
@@ -2420,6 +2622,9 @@ class WorkOrderCreateRequest(BaseModel):
     title: str
     checklist: Optional[dict] = {}
     notes: Optional[str] = ""
+    assignee: Optional[str] = None
+    due_date: Optional[str] = None
+    priority: Optional[str] = None
 
 
 # Alert Lifecycle & Kiosk Emergency — Registered via routers/alerts.py (Phase 6.1)
@@ -2643,27 +2848,37 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
         # Confirmation must be consecutive; an AMBIENT/other-gas frame resets it.
         _alcohol_confirmations[(box_id, "ALCOHOL")] = 0
 
-    # 1) Threshold-based alerts (TVOC, PM2.5, eCO2)
+    # 1) Threshold-based alerts (TVOC, PM2.5, eCO2, MQ*, MiCS)
     for field, limits in THRESHOLDS.items():
-        val = reading.get(field)
+        val = reading.get("mics_co" if field == "mics" else field)
         if val is None:
             continue
 
         field_prefix = f"{field.upper()}%"
         key = (box_id, field)
+        is_inverse = limits["critical"] < limits["warn"]
 
-        # Hysteresis / Deadband: เพื่อป้องกัน Sensor Jitter บริเวณขอบเกณฑ์ (เช่น TVOC แกว่ง 199 <-> 201)
-        # จะ Auto-resolve ก็ต่อเมื่อค่าตกลงมาต่ำกว่า recovery_limit (90% ของเกณฑ์ warn หรือ -5 หน่วย)
-        recovery_limit = (limits["warn"] - 5.0) if field == "pm25" else (limits["warn"] * 0.9)
+        if is_inverse:
+            is_crit = val <= limits["critical"]
+            is_warn = val <= limits["warn"]
+            recovery_limit = limits["warn"] + float(limits.get("hyst") or 25.0)
+            is_recovered = val > recovery_limit
+        else:
+            is_crit = val >= limits["critical"]
+            is_warn = val >= limits["warn"]
+            # Hysteresis / Deadband: เพื่อป้องกัน Sensor Jitter บริเวณขอบเกณฑ์ (เช่น TVOC แกว่ง 199 <-> 201)
+            # จะ Auto-resolve ก็ต่อเมื่อค่าตกลงมาต่ำกว่า recovery_limit (90% ของเกณฑ์ warn หรือ -5 หน่วย)
+            recovery_limit = (limits["warn"] - 5.0) if field == "pm25" else (limits["warn"] * 0.9)
+            is_recovered = val < recovery_limit
 
-        if val >= limits["critical"] or val >= limits["warn"]:
+        if is_crit or is_warn:
             # เช็คว่ามี Active Alert ของเรื่องนี้อยู่แล้วหรือไม่
             active_alert = await pool.fetchrow(
                 "SELECT id, level FROM alerts WHERE box_id = $1 AND status = 'Active' AND message LIKE $2 ORDER BY id DESC LIMIT 1",
                 box_id, field_prefix
             )
 
-            level = "Critical" if val >= limits["critical"] else "Warning"
+            level = "Critical" if is_crit else "Warning"
             status_text = "สูงเกินวิกฤต" if level == "Critical" else "สูงเกินปกติ"
             limit_val = limits["critical"] if level == "Critical" else limits["warn"]
             msg = f"{field.upper()} {status_text}: {val} (เกณฑ์ {limit_val})"
@@ -2693,7 +2908,7 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
             )
             _last_alert_time[key] = now
 
-        elif val < recovery_limit:
+        elif is_recovered:
             # เมื่อค่ากลับมาเป็นปกติจริงๆ (ต่ำกว่า recovery deadband) ให้ Auto-resolve alert เดิมที่เป็น Active ทันที
             await pool.execute(
                 "UPDATE alerts SET status = 'Resolved', resolved_at = NOW(), resolved_by = 'Auto-Recovery Engine' WHERE box_id = $1 AND status = 'Active' AND message LIKE $2",
@@ -3122,10 +3337,13 @@ async def _fetch_export_records(box_id: Optional[str] = None, session_id: Option
                 vals.append(box_id)
                 where_clauses.append(f"sr.box_id = ${len(vals)}")
             if date_from:
-                vals.append(date_from)
+                vals.append(date_from.strip())
                 where_clauses.append(f"sr.recorded_at >= ${len(vals)}::timestamptz")
             if date_to:
-                vals.append(date_to)
+                dt_to = date_to.strip()
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt_to):
+                    dt_to = f"{dt_to} 23:59:59.999999"
+                vals.append(dt_to)
                 where_clauses.append(f"sr.recorded_at <= ${len(vals)}::timestamptz")
 
             where_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
@@ -3238,6 +3456,7 @@ app.include_router(
         fetch_export_records=_fetch_export_records,
         record_export_audit=_record_export_audit,
         in_memory_export_audits=_in_memory_export_audits,
+        thresholds_getter=lambda: THRESHOLDS,
     )
 )
 
@@ -3331,6 +3550,18 @@ def _calculate_maintenance_view():
             "trend": trend,
         })
 
+    def _component_health(age_val: int, lifespan: int, warn_hi: int = 40, crit_hi: int = 20) -> dict:
+        hi_val = round(max(0.0, (1.0 - (age_val / lifespan))) * 100)
+        rate = (100.0 - hi_val) / max(age_val, 1)
+        if hi_val <= crit_hi:
+            rul_val = 0
+        elif rate > 0:
+            rul_val = max(0, round((hi_val - crit_hi) / rate))
+        else:
+            rul_val = max(0, lifespan - age_val)
+        status_val = "CRITICAL" if hi_val <= crit_hi else ("WARNING" if hi_val <= warn_hi else "OK")
+        return {"hi": hi_val, "rul": rul_val, "age": age_val, "lifespan": lifespan, "status": status_val}
+
     filter_age = _MAINTENANCE_STATE["filter"]["age"]
     filter_lifespan = 180
     filter_crit_hi = 20
@@ -3343,6 +3574,10 @@ def _calculate_maintenance_view():
     else:
         filter_rul = max(0, filter_lifespan - filter_age)
 
+    hepa_health = _component_health(filter_age, 180)
+    carbon_health = _component_health(filter_age, 120)
+    uv_health = _component_health(filter_age, 365)
+
     return {
         "sensors": sensor_list,
         "filter": {
@@ -3351,6 +3586,14 @@ def _calculate_maintenance_view():
             "age": filter_age,
             "lifespan": filter_lifespan,
             "replaceBy": "30 วัน",
+            "hepa": hepa_health,
+            "carbon": carbon_health,
+            "uv": uv_health,
+            "components": {
+                "hepa": hepa_health,
+                "carbon": carbon_health,
+                "uv": uv_health,
+            },
         },
         "lastUpdate": time.strftime("%Y-%m-%d %H:%M:%S"),
         "systemUptime": 847,

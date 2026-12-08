@@ -15,7 +15,12 @@ from datetime import datetime, timezone
 import json
 import time
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+
+class CalibrateSensorBody(BaseModel):
+    standard: Optional[str] = None
 
 
 def create_maintenance_router(
@@ -58,13 +63,27 @@ def create_maintenance_router(
                         try:
                             item["checklist"] = json.loads(item["checklist"])
                         except Exception:
-                            pass
+                            item["checklist"] = {}
+                    if not isinstance(item.get("checklist"), dict):
+                        item["checklist"] = {}
+                    item["checklist"].setdefault("assignee", None)
+                    item["checklist"].setdefault("due_date", None)
+                    item["checklist"].setdefault("priority", None)
                     items.append(item)
                 return items
             except Exception as e:
                 print(f"[Work Orders Error] {e}")
 
-        return in_memory_work_orders[:limit]
+        normalized = []
+        for wo in in_memory_work_orders[:limit]:
+            item = dict(wo)
+            cl = dict(item.get("checklist") or {}) if isinstance(item.get("checklist"), dict) else {}
+            cl.setdefault("assignee", None)
+            cl.setdefault("due_date", None)
+            cl.setdefault("priority", None)
+            item["checklist"] = cl
+            normalized.append(item)
+        return normalized
 
     @router.post("/api/maintenance/work-orders")
     async def create_work_order(
@@ -77,6 +96,17 @@ def create_maintenance_router(
         username = current_user.get("username", "engineer")
         role = current_user.get("role", "engineer")
         ip = request.client.host if request.client else "unknown"
+
+        checklist_data = dict(body.checklist or {})
+        if getattr(body, "assignee", None) is not None:
+            checklist_data["assignee"] = body.assignee
+        if getattr(body, "due_date", None) is not None:
+            checklist_data["due_date"] = body.due_date
+        if getattr(body, "priority", None) is not None:
+            checklist_data["priority"] = body.priority
+        checklist_data.setdefault("assignee", None)
+        checklist_data.setdefault("due_date", None)
+        checklist_data.setdefault("priority", None)
 
         pool = await get_pool()
         new_id = None
@@ -92,7 +122,7 @@ def create_maintenance_router(
                 body.title,
                 username,
                 role,
-                json.dumps(body.checklist, ensure_ascii=False),
+                json.dumps(checklist_data, ensure_ascii=False),
                 body.notes,
             )
         else:
@@ -105,7 +135,7 @@ def create_maintenance_router(
                 "performed_by": username,
                 "role": role,
                 "status": "COMPLETED",
-                "checklist": body.checklist,
+                "checklist": checklist_data,
                 "notes": body.notes,
                 "completed_at": datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M"),
             })
@@ -119,7 +149,14 @@ def create_maintenance_router(
             status="SUCCESS",
             ip=ip,
         )
-        return {"status": "ok", "work_order_id": new_id, "message": "Work order recorded"}
+        return {
+            "status": "ok",
+            "work_order_id": new_id,
+            "performed_by": username,
+            "checklist": checklist_data,
+            "notes": body.notes,
+            "message": "Work order recorded",
+        }
 
     @router.get("/api/maintenance/real-health")
     async def get_real_hardware_health(box_id: str = "BOX-001"):
@@ -164,11 +201,25 @@ def create_maintenance_router(
     @router.get("/api/maintenance/status")
     async def get_maintenance_status():
         """ดึงสถานะสุขภาพของทุก sensor, RUL, Drift และ Filter"""
+        pool = await get_pool()
+        if pool:
+            try:
+                rows = await pool.fetch("SELECT key, state FROM maintenance_state WHERE key IN ('sensors', 'filter')")
+                for r in rows:
+                    raw = r["state"]
+                    parsed = json.loads(raw) if isinstance(raw, str) else dict(raw)
+                    if r["key"] == "sensors" and isinstance(parsed, dict):
+                        maintenance_state["sensors"].update(parsed)
+                    elif r["key"] == "filter" and isinstance(parsed, dict):
+                        maintenance_state["filter"].update(parsed)
+            except Exception as e:
+                print(f"[Maintenance Status DB Sync Error] {e}")
         return calculate_maintenance_view()
 
     @router.post("/api/maintenance/calibrate/{sensor_id}")
     async def calibrate_sensor(
         sensor_id: str,
+        body: Optional[CalibrateSensorBody] = Body(default=None),
         current_user: dict = Depends(require_roles("admin", "engineer")),
     ):
         """ทำการสอบเทียบ Zero-Air Baseline ให้กับ sensor (สิทธิ์ Admin, Engineer พร้อมบันทึกถาวรลง DB)"""
@@ -177,6 +228,9 @@ def create_maintenance_router(
         maintenance_state["sensors"][sensor_id]["drift"] = 0.015
         maintenance_state["sensors"][sensor_id]["noise"] = 0.02
         maintenance_state["sensors"][sensor_id]["lastCalDaysAgo"] = 0
+        standard_val = body.standard if body and body.standard is not None else None
+        if standard_val is not None:
+            maintenance_state["sensors"][sensor_id]["lastStandard"] = standard_val
 
         pool = await get_pool()
         if pool:
@@ -195,6 +249,7 @@ def create_maintenance_router(
         return {
             "success": True,
             "sensor_id": sensor_id,
+            "standard": standard_val,
             "message": f"Successfully calibrated {sensor_specs[sensor_id]['label']} baseline to zero-air reference",
             "data": calculate_maintenance_view(),
         }

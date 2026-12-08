@@ -12,13 +12,36 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import html
 import io
+import re
 import secrets
+import sys
 import time
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from experiment_excel import build_xlsx_bytes
+
+
+def _get_thresholds(thresholds_getter=None) -> dict:
+    if thresholds_getter is not None:
+        return thresholds_getter()
+    for mod_name in ("main", "__main__"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "THRESHOLDS"):
+            return getattr(mod, "THRESHOLDS")
+    return {
+        "tvoc": {"warn": 200, "critical": 400},
+        "pm25": {"warn": 35, "critical": 75},
+        "eco2": {"warn": 1500, "critical": 2500},
+    }
+
+
+def _normalize_date_to(date_to: str) -> str:
+    s = date_to.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return f"{s} 23:59:59.999999"
+    return s
 
 
 def create_exports_router(
@@ -29,6 +52,7 @@ def create_exports_router(
     fetch_export_records,
     record_export_audit,
     in_memory_export_audits: list,
+    thresholds_getter=None,
 ) -> APIRouter:
     router = APIRouter(tags=["Exports & Analytics"])
 
@@ -330,44 +354,74 @@ def create_exports_router(
     async def get_readings_trends(
         box_id: str = "BOX-001",
         resolution: str = "hourly",
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
         limit: int = 168,
     ):
-        """ดึงข้อมูลสรุปแนวโน้มระยะยาวที่ผ่านการ Downsample (Hourly/Daily Rollups)"""
+        """ดึงข้อมูลสรุปแนวโน้มระยะยาวพร้อม SQL percentile_cont(0.95) และ is_warning เทียบ DB thresholds"""
+        th = _get_thresholds(thresholds_getter)
+        tvoc_warn = float((th.get("tvoc") or {}).get("warn", 200))
+        pm25_warn = float((th.get("pm25") or {}).get("warn", 35))
+        eco2_warn = float((th.get("eco2") or {}).get("warn", 1500))
+
         pool = await get_pool()
         if pool:
             try:
+                where_clauses = ["box_id = $1"]
+                vals = [box_id]
+                if date_from and date_from.strip():
+                    vals.append(date_from.strip())
+                    where_clauses.append(f"recorded_at >= ${len(vals)}::timestamptz")
+                if date_to and date_to.strip():
+                    vals.append(_normalize_date_to(date_to))
+                    where_clauses.append(f"recorded_at <= ${len(vals)}::timestamptz")
+
+                where_str = " AND ".join(where_clauses)
+                vals.append(limit)
+                limit_idx = len(vals)
+
                 if resolution == "daily":
-                    rows = await pool.fetch(
-                        """
-                        SELECT bucket_date::text AS timestamp, sample_count,
-                               tvoc_avg, tvoc_min, tvoc_max,
-                               eco2_avg, eco2_min, eco2_max,
-                               pm25_avg, pm25_min, pm25_max,
-                               temp_avg, rh_avg
-                        FROM sensor_readings_daily
-                        WHERE box_id = $1
-                        ORDER BY bucket_date DESC
-                        LIMIT $2
-                        """,
-                        box_id, limit,
-                    )
+                    bucket_expr = "(recorded_at AT TIME ZONE 'Asia/Bangkok')::date::text"
                 else:
-                    rows = await pool.fetch(
-                        """
-                        SELECT to_char(bucket_start AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI') AS timestamp,
-                               sample_count,
-                               tvoc_avg, tvoc_min, tvoc_max,
-                               eco2_avg, eco2_min, eco2_max,
-                               pm25_avg, pm25_min, pm25_max,
-                               temp_avg, rh_avg
-                        FROM sensor_readings_hourly
-                        WHERE box_id = $1
-                        ORDER BY bucket_start DESC
-                        LIMIT $2
-                        """,
-                        box_id, limit,
+                    bucket_expr = "to_char(date_trunc('hour', recorded_at AT TIME ZONE 'Asia/Bangkok'), 'YYYY-MM-DD HH24:MI')"
+
+                rows = await pool.fetch(
+                    f"""
+                    SELECT {bucket_expr} AS timestamp,
+                           COUNT(*)::int AS sample_count,
+                           ROUND(AVG(tvoc)::numeric, 2)::float AS tvoc_avg,
+                           MIN(tvoc)::float AS tvoc_min,
+                           MAX(tvoc)::float AS tvoc_max,
+                           ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY tvoc))::numeric, 2)::float AS tvoc_p95,
+                           ROUND(AVG(eco2)::numeric, 2)::float AS eco2_avg,
+                           MIN(eco2)::float AS eco2_min,
+                           MAX(eco2)::float AS eco2_max,
+                           ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY eco2))::numeric, 2)::float AS eco2_p95,
+                           ROUND(AVG(pm25)::numeric, 2)::float AS pm25_avg,
+                           MIN(pm25)::float AS pm25_min,
+                           MAX(pm25)::float AS pm25_max,
+                           ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY pm25))::numeric, 2)::float AS pm25_p95,
+                           ROUND(AVG(temp)::numeric, 2)::float AS temp_avg,
+                           ROUND(AVG(rh)::numeric, 2)::float AS rh_avg
+                    FROM sensor_readings
+                    WHERE {where_str}
+                    GROUP BY 1
+                    ORDER BY 1 DESC
+                    LIMIT ${limit_idx}
+                    """,
+                    *vals,
+                )
+                items = []
+                for r in reversed(rows):
+                    d = dict(r)
+                    d["p95"] = d.get("tvoc_p95")
+                    d["is_warning"] = bool(
+                        (d.get("tvoc_max") is not None and float(d["tvoc_max"]) >= tvoc_warn)
+                        or (d.get("pm25_max") is not None and float(d["pm25_max"]) >= pm25_warn)
+                        or (d.get("eco2_max") is not None and float(d["eco2_max"]) >= eco2_warn)
                     )
-                return [dict(r) for r in reversed(rows)]
+                    items.append(d)
+                return items
             except Exception as e:
                 print(f"[Trends Error] {e}")
                 return []
@@ -376,16 +430,25 @@ def create_exports_router(
         mock_trends = []
         for i in range(24, 0, -1):
             ts = (now - timedelta(hours=i)).strftime("%Y-%m-%d %H:00")
+            tvoc_avg = round(45 + (i % 7) * 4.5, 1)
+            tvoc_max = 78.0
+            pm25_avg = 14 + (i % 3) * 2
+            eco2_avg = 412 + (i % 5) * 8
             mock_trends.append({
                 "timestamp": ts,
                 "sample_count": 1200,
-                "tvoc_avg": round(45 + (i % 7) * 4.5, 1),
+                "tvoc_avg": tvoc_avg,
                 "tvoc_min": 35.0,
-                "tvoc_max": 78.0,
-                "eco2_avg": 412 + (i % 5) * 8,
-                "pm25_avg": 14 + (i % 3) * 2,
+                "tvoc_max": tvoc_max,
+                "tvoc_p95": 74.0,
+                "p95": 74.0,
+                "eco2_avg": eco2_avg,
+                "eco2_p95": float(eco2_avg + 20),
+                "pm25_avg": pm25_avg,
+                "pm25_p95": float(pm25_avg + 4),
                 "temp_avg": 31.5,
                 "rh_avg": 66.8,
+                "is_warning": bool(tvoc_max >= tvoc_warn or pm25_avg >= pm25_warn or eco2_avg >= eco2_warn),
             })
         return mock_trends
 

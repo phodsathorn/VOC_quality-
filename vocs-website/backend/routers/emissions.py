@@ -7,6 +7,7 @@ Statutory Emissions Compliance & Stack Reporting endpoints:
 - POST /api/emissions/stack-measurement (admin/engineer)
 - GET /api/reports/yearly-emissions
 """
+from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -20,6 +21,7 @@ class StackMeasurementCreate(BaseModel):
     operating_hours_annual: float
     lab_cert_id: str
     is_accredited_lab: bool
+    year: Optional[int] = None
 
 
 def create_emissions_router(
@@ -122,16 +124,20 @@ def create_emissions_router(
         """บันทึกผลการตรวจวัดปล่องระบายมลพิษจากห้องปฏิบัติการที่ได้รับการรับรอง (ISO 17025 Lab Test)"""
         pool = await get_pool()
         new_id = 1
+        now_utc = datetime.now(timezone.utc)
+        target_year = body.year if body.year is not None else now_utc.year
+        sampled_at = now_utc if target_year == now_utc.year else datetime(target_year, 6, 15, 12, 0, tzinfo=timezone.utc)
         if pool:
             try:
                 new_id = await pool.fetchval(
                     """
                     INSERT INTO stack_measurements
                     (stack_id, sampled_at, pollutant, concentration_mg_m3, verified_flow_m3_h, operating_hours_annual, lab_cert_id, is_accredited_lab)
-                    VALUES ($1, NOW(), $2, $3, $4, $5, $6, $7)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                     RETURNING id
                     """,
                     body.stack_id,
+                    sampled_at,
                     body.pollutant,
                     body.concentration_mg_m3,
                     body.verified_flow_m3_h,
@@ -147,12 +153,12 @@ def create_emissions_router(
             action="RECORD_STACK_MEASUREMENT",
             resource_type="EMISSION_REPORT",
             resource_id=body.stack_id,
-            details={"pollutant": body.pollutant, "concentration": body.concentration_mg_m3, "lab_cert": body.lab_cert_id},
+            details={"pollutant": body.pollutant, "concentration": body.concentration_mg_m3, "lab_cert": body.lab_cert_id, "year": target_year},
             user=current_user,
             status="SUCCESS",
             ip=request.client.host if request.client else "unknown",
         )
-        return {"status": "ok", "measurement_id": new_id, "message": "Certified stack measurement recorded"}
+        return {"status": "ok", "measurement_id": new_id, "year": target_year, "message": "Certified stack measurement recorded"}
 
     @router.get("/api/reports/yearly-emissions")
     async def get_yearly_emissions_report(
@@ -231,7 +237,11 @@ def create_emissions_router(
             )
         )
         conc = float(measurement["concentration_mg_m3"]) if measurement else 0.0
-        flow = float(measurement["verified_flow_m3_h"]) if measurement else 0.0
+        flow = (
+            float(measurement["verified_flow_m3_h"])
+            if measurement
+            else (float(stack_data["flow_rate_m3_h"]) if stack_data and stack_data.get("flow_rate_m3_h") is not None else 0.0)
+        )
         hours = float(measurement["operating_hours_annual"]) if measurement else 0.0
 
         annual_mass_kg = round((conc * flow * hours) / 1_000_000.0, 2)

@@ -10,11 +10,37 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import os
+import sys
+import urllib.error
 import urllib.request
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from pydantic import BaseModel
 
 from line_adapter import reply_line_message, verify_line_signature
+
+
+class LineTestBody(BaseModel):
+    token: Optional[str] = None
+    groupId: Optional[str] = None
+    group_id: Optional[str] = None
+    message: Optional[str] = None
+
+
+def _send_line_push(token: str, to_id: str, text: str) -> None:
+    url = "https://api.line.me/v2/bot/message/push"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {token}",
+    }
+    payload = json.dumps({
+        "to": to_id,
+        "messages": [{"type": "text", "text": text}],
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        if resp.status < 200 or resp.status >= 300:
+            raise RuntimeError(f"LINE API returned HTTP {resp.status}")
 
 
 def _fetch_line_profile_name(line_user_id: str, token: str) -> str:
@@ -260,5 +286,60 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
             if not found:
                 raise HTTPException(status_code=404, detail=f"Subscriber {sub_id} not found")
         return {"status": "ok", "message": f"Subscriber {sub_id} deactivated"}
+
+    @router.post("/api/line/test")
+    async def test_line_notification(
+        body: Optional[LineTestBody] = Body(default=None),
+        current_user: dict = Depends(require_roles("admin", "engineer")),
+    ):
+        """ส่งข้อความทดสอบผ่าน LINE Push API โดยใช้ token+groupId ที่ส่งมาหรือที่บันทึกไว้"""
+        main_mod = sys.modules.get("main") or sys.modules.get("__main__")
+        sys_cfg = getattr(main_mod, "_SYSTEM_CONFIG_STATE", {}) if main_mod else {}
+        saved_line = (sys_cfg.get("lineConfig") or {}) if isinstance(sys_cfg, dict) else {}
+
+        pool = await get_pool()
+        if pool:
+            try:
+                cfg_row = await pool.fetchrow("SELECT state FROM maintenance_state WHERE key = 'system_config'")
+                if cfg_row and cfg_row.get("state"):
+                    raw = cfg_row["state"]
+                    parsed = json.loads(raw) if isinstance(raw, str) else dict(raw)
+                    if isinstance(parsed, dict) and isinstance(parsed.get("lineConfig"), dict):
+                        saved_line = parsed["lineConfig"]
+            except Exception:
+                pass
+
+        raw_token = (body.token or "").strip() if body and body.token else ""
+        if raw_token == "********" or raw_token.startswith("***"):
+            raw_token = ""
+        token = raw_token or str(saved_line.get("token") or "").strip() or os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
+
+        raw_group = ""
+        if body:
+            raw_group = (body.groupId or body.group_id or "").strip()
+        group_id = raw_group or str(saved_line.get("groupId") or "").strip() or os.getenv("LINE_TARGET_GROUP_ID", "").strip()
+
+        if not token or not group_id:
+            raise HTTPException(
+                status_code=400,
+                detail="LINE channel access token and groupId must be configured or provided",
+            )
+
+        msg_text = (body.message.strip() if body and body.message and body.message.strip() else None) or (
+            f"🔔 [VOCs E-Nose] ทดสอบการเชื่อมต่อ LINE Notification สำเร็จ (โดย {current_user.get('username', 'admin')})"
+        )
+        try:
+            await asyncio.to_thread(_send_line_push, token, group_id, msg_text)
+        except urllib.error.HTTPError as e:
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="replace")
+            except Exception:
+                pass
+            raise HTTPException(status_code=502, detail=f"LINE API error ({e.code}): {err_body or e.reason}")
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"LINE delivery failed: {e}")
+
+        return {"status": "ok", "message": "Test LINE message sent successfully"}
 
     return router

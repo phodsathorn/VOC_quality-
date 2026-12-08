@@ -32,6 +32,7 @@ class SessionCreate(BaseModel):
     liquid_volume: Optional[float] = None
     volume_unit: Optional[str] = None
     chamber_volume_l: Optional[float] = None
+    operator: Optional[str] = None
 
 
 class SessionUpdate(BaseModel):
@@ -41,6 +42,13 @@ class SessionUpdate(BaseModel):
     liquid_volume: Optional[float] = None
     volume_unit: Optional[str] = None
     chamber_volume_l: Optional[float] = None
+
+
+class SessionFlagBody(BaseModel):
+    quality_flag: Optional[str] = None
+    flag: Optional[str] = None
+    is_suspect: Optional[bool] = None
+    note: Optional[str] = None
 
 
 def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
@@ -55,12 +63,13 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
         pool = await get_pool()
         if not pool:
             raise HTTPException(status_code=503, detail="Database unavailable")
+        operator_name = (body.operator or "").strip() or current_user.get("username", "operator")
         row = await pool.fetchrow(
             """
             INSERT INTO training_sessions
-            (box_id, label, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING id, label, started_at, target_ppm, liquid_volume, volume_unit, chamber_volume_l
+            (box_id, label, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l, operator, quality_flag)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'OK')
+            RETURNING id, label, started_at, target_ppm, liquid_volume, volume_unit, chamber_volume_l, operator, quality_flag
             """,
             body.box_id,
             body.label.upper(),
@@ -69,11 +78,23 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
             body.liquid_volume,
             body.volume_unit,
             body.chamber_volume_l,
+            operator_name,
+        )
+        started_at_iso = (
+            row["started_at"].isoformat()
+            if hasattr(row["started_at"], "isoformat")
+            else str(row["started_at"])
         )
         return {
+            "id": row["id"],
             "session_id": row["id"],
+            "box_id": body.box_id,
             "label": row["label"],
-            "started_at": str(row["started_at"]),
+            "note": body.note,
+            "operator": row.get("operator") or operator_name,
+            "quality_flag": row.get("quality_flag") or "OK",
+            "started_at": started_at_iso,
+            "ended_at": None,
             "target_ppm": float(row["target_ppm"]) if row["target_ppm"] is not None else None,
             "liquid_volume": float(row["liquid_volume"]) if row["liquid_volume"] is not None else None,
             "volume_unit": row["volume_unit"],
@@ -98,10 +119,11 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
             "SELECT COUNT(*) FROM sensor_readings WHERE session_id = $1", session_id
         )
         return {
+            "id": row["id"],
             "session_id": row["id"],
             "label": row["label"],
-            "started_at": str(row["started_at"]),
-            "ended_at": str(row["ended_at"]),
+            "started_at": row["started_at"].isoformat() if hasattr(row["started_at"], "isoformat") else str(row["started_at"]),
+            "ended_at": row["ended_at"].isoformat() if hasattr(row["ended_at"], "isoformat") else str(row["ended_at"]),
             "total_readings": count,
         }
 
@@ -114,6 +136,7 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
             """
             SELECT ts.id, ts.box_id, ts.label, ts.note, ts.started_at, ts.ended_at,
                    ts.target_ppm, ts.liquid_volume, ts.volume_unit, ts.chamber_volume_l,
+                   ts.operator, COALESCE(ts.quality_flag, 'OK') AS quality_flag,
                    COUNT(sr.id) AS reading_count
             FROM training_sessions ts
             LEFT JOIN sensor_readings sr ON sr.session_id = ts.id
@@ -170,6 +193,53 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
             if res.get(num_key) is not None:
                 res[num_key] = float(res[num_key])
         return res
+
+    async def _set_session_flag(session_id: int, body: SessionFlagBody):
+        pool = await get_pool()
+        if not pool:
+            raise HTTPException(status_code=503, detail="Database unavailable")
+
+        if body.is_suspect is not None:
+            normalized = "SUSPECT" if body.is_suspect else "OK"
+        else:
+            raw_flag = (body.quality_flag or body.flag or "").strip().upper()
+            if raw_flag not in ("OK", "SUSPECT"):
+                raise HTTPException(status_code=400, detail="quality_flag must be 'OK' or 'SUSPECT'")
+            normalized = raw_flag
+
+        row = await pool.fetchrow(
+            "UPDATE training_sessions SET quality_flag = $2 WHERE id = $1 RETURNING id, label, quality_flag",
+            session_id,
+            normalized,
+        )
+        if not row:
+            raise HTTPException(status_code=404, detail="Session not found")
+        q_flag = row.get("quality_flag") or normalized
+        return {
+            "id": row["id"],
+            "session_id": row["id"],
+            "label": row.get("label"),
+            "quality_flag": q_flag,
+            "is_suspect": q_flag == "SUSPECT",
+        }
+
+    @router.patch("/api/training/sessions/{session_id}/flag")
+    async def patch_session_flag(
+        session_id: int,
+        body: SessionFlagBody,
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator")),
+    ):
+        """ตั้งค่าสถานะคุณภาพของ session (OK / SUSPECT)"""
+        return await _set_session_flag(session_id, body)
+
+    @router.post("/api/training/sessions/{session_id}/flag")
+    async def post_session_flag(
+        session_id: int,
+        body: SessionFlagBody,
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator")),
+    ):
+        """ตั้งค่าสถานะคุณภาพของ session (OK / SUSPECT)"""
+        return await _set_session_flag(session_id, body)
 
     @router.delete("/api/training/sessions/{session_id}")
     async def delete_session(
