@@ -43,10 +43,10 @@ export default function DiagnosticsModal({
             </div>
             <div>
               <h2 className="text-[18px] text-[#131b2e] font-semibold">
-                {selectedDevice?.id || 'BOX-001'} {lang === 'TH' ? 'ตรวจวินิจฉัย' : 'Diagnostic'}
+                {lang === 'TH' ? 'ตรวจวินิจฉัยระบบ (Global)' : 'System-Wide Diagnostic'}
               </h2>
               <p className="text-[12px] text-[#505f76]">
-                {t('hardwareSelfDiagTitle', 'Hardware health self-test result')}
+                {t('hardwareSelfDiagTitle', 'Global hardware & sensor health self-test result')}
               </p>
             </div>
           </div>

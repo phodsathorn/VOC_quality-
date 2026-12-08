@@ -2,58 +2,69 @@ import DeviceDrawer from "./devices/DeviceDrawer";
 import DeviceTokenModal from "./devices/DeviceTokenModal";
 import DiagnosticsModal from "./devices/DiagnosticsModal";
 import OtaModal from "./devices/OtaModal";
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Wifi, RotateCcw } from 'lucide-react';
 import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
+import { useLive } from '../context/LiveContext';
 
 export default function Devices() {
   const { t, lang } = useLanguage();
+  const { devices: liveDevices, liveData, refreshLive } = useLive();
 
-  const REAL_SENSORS_BOX001 = [
-    { name: 'MQ-3 (Alcohol / Solvents)', status: 'OK', isFault: false },
-    { name: 'MQ-2 (Combustibles / Smoke)', status: 'OK', isFault: false },
-    { name: 'MQ-135 (Air Quality / Fumes)', status: 'OK', isFault: false },
-    { name: 'MQ-8 (Hydrogen Flammables)', status: 'OK', isFault: false },
-    { name: 'MiCS-6814 CO (Carbon Monoxide)', status: 'OK', isFault: false },
-    { name: 'MiCS-6814 NO2 (Nitrogen Dioxide)', status: 'OK', isFault: false },
-    { name: 'MiCS-6814 NH3 (Ammonia)', status: 'OK', isFault: false },
-    { name: 'CCS811 (Total VOCs)', status: 'OK', isFault: false },
-    { name: 'CCS811 (eCO2)', status: 'OK', isFault: false },
-    { name: 'PMS5003 (PM2.5 Particulate)', status: 'OK', isFault: false },
-    { name: 'DHT22 (Temperature)', status: 'OK', isFault: false },
-    { name: 'DHT22 (Relative Humidity)', status: 'OK', isFault: false },
-  ];
+  const devices = useMemo(() => {
+    if (!Array.isArray(liveDevices)) return [];
+    return liveDevices.map((apiDev) => {
+      const devId = apiDev.id || apiDev.box_id || 'BOX-001';
+      const isOnline = Boolean(
+        apiDev.is_online ?? ((apiDev.status || '').toUpperCase() === 'ONLINE')
+      ) && !apiDev.is_stale;
+      const realRssi = apiDev.wifi_rssi != null ? `${apiDev.wifi_rssi} dBm` : '—';
+      const realHeap = apiDev.free_heap_kb != null ? `${apiDev.free_heap_kb} KB` : '—';
+      const probeList =
+        devId === (liveData?.box_id || 'BOX-001') && Array.isArray(liveData?.probe_statuses)
+          ? liveData.probe_statuses.map((p) => ({
+              name: p.label || p.name || p.id,
+              status: p.status || (p.is_fault ? 'FAULT' : 'OK'),
+              isFault: Boolean(p.is_fault || p.status === 'CRITICAL' || p.status === 'WARNING'),
+            }))
+          : Array.isArray(apiDev.sensors)
+            ? apiDev.sensors
+            : [];
 
-  const [devices, setDevices] = useState([
-    {
-      id: 'BOX-001',
-      type: 'VOC / E-Nose Telemetry Node',
-      typeTh: 'โหนดส่งสัญญาณโทรมาตร E-Nose',
-      location: 'Paint Spray Chamber 1',
-      locationTh: 'ห้องพ่นสีที่ 1',
-      status: 'Offline',
-      isOnline: false,
-      rssi: '— (Offline)',
-      rssiTh: '— (ออฟไลน์)',
-      signalQuality: 'Offline',
-      signalQualityTh: 'ออฟไลน์',
-      ip: '— (Awaiting connection)',
-      ipTh: '— (รอการเชื่อมต่อ)',
-      voltage: '—',
-      firmware: '1.0.2',
-      uptime: '—',
-      lastSeen: '—',
-      lastSeenTh: '—',
-      mqtt: 'Disconnected (Device offline)',
-      mqttTh: 'ขาดการเชื่อมต่อ (อุปกรณ์ออฟไลน์)',
-      freeHeap: '—',
-      sensors: REAL_SENSORS_BOX001,
-    },
-  ]);
+      return {
+        id: devId,
+        type: 'VOC / E-Nose Telemetry Node',
+        typeTh: 'โหนดส่งสัญญาณโทรมาตร E-Nose',
+        location: apiDev.location || '—',
+        locationTh: apiDev.location || '—',
+        status: isOnline ? 'Online' : 'Offline',
+        isOnline,
+        rssi: realRssi,
+        rssiTh: realRssi,
+        signalQuality: apiDev.wifi_rssi != null ? (apiDev.wifi_rssi > -65 ? 'Excellent' : 'Good') : '—',
+        signalQualityTh: apiDev.wifi_rssi != null ? (apiDev.wifi_rssi > -65 ? 'ดีเยี่ยม' : 'ปานกลาง') : '—',
+        ip: apiDev.ip_address || '—',
+        ipTh: apiDev.ip_address || '—',
+        voltage: apiDev.voltage != null ? `${apiDev.voltage} V` : '—',
+        firmware: apiDev.firmware || '—',
+        uptime: apiDev.uptime || '—',
+        lastSeen: apiDev.last_seen || '—',
+        lastSeenTh: apiDev.last_seen || '—',
+        mqtt: isOnline ? 'Connected' : 'Disconnected',
+        mqttTh: isOnline ? 'เชื่อมต่อแล้ว' : 'ขาดการเชื่อมต่อ',
+        freeHeap: realHeap,
+        sensors: probeList,
+      };
+    });
+  }, [liveDevices, liveData]);
 
-  const [selectedDevice, setSelectedDevice] = useState(devices[0]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState(null);
+  const selectedDevice = useMemo(
+    () => devices.find((d) => d.id === selectedDeviceId) || devices[0] || null,
+    [devices, selectedDeviceId]
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [rebootingNode, setRebootingNode] = useState(null);
   const [actionFeedback, setActionFeedback] = useState(null);
@@ -79,85 +90,25 @@ export default function Devices() {
   const [tokenError, setTokenError] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
-  // Load real devices from backend
-  async function fetchDevices() {
-    try {
-      const list = await apiClient.get('/api/devices');
-      if (Array.isArray(list) && list.length > 0) {
-        const mapped = list.map((apiDev) => {
-          const isRecent = apiDev.last_seen === 'Just now';
-          const isOnline = isRecent || (apiDev.status || '').toUpperCase() === 'ONLINE';
-          const realRssi = apiDev.wifi_rssi != null ? `${apiDev.wifi_rssi} dBm` : (isRecent ? '-58 dBm' : '— (Offline)');
-          const realRssiTh = apiDev.wifi_rssi != null ? `${apiDev.wifi_rssi} dBm` : (isRecent ? '-58 dBm' : '— (ออฟไลน์)');
-          const realHeap = apiDev.free_heap_kb != null ? `${apiDev.free_heap_kb} KB` : (isRecent ? '184 KB' : '—');
-          return {
-            id: apiDev.id || 'BOX-001',
-            type: 'VOC / E-Nose Telemetry Node',
-            typeTh: 'โหนดส่งสัญญาณโทรมาตร E-Nose',
-            location: apiDev.location || 'Paint Spray Chamber 1',
-            locationTh: apiDev.location || 'ห้องพ่นสีที่ 1',
-            status: isOnline ? 'Online' : 'Offline',
-            isOnline,
-            rssi: realRssi,
-            rssiTh: realRssiTh,
-            signalQuality: apiDev.wifi_rssi != null ? (apiDev.wifi_rssi > -65 ? 'Excellent' : 'Good') : (isRecent ? 'Excellent' : 'Offline'),
-            signalQualityTh: apiDev.wifi_rssi != null ? (apiDev.wifi_rssi > -65 ? 'ดีเยี่ยม' : 'ปานกลาง') : (isRecent ? 'ดีเยี่ยม' : 'ออฟไลน์'),
-            ip: isRecent ? '192.168.1.104' : '— (Awaiting connection)',
-            ipTh: isRecent ? '192.168.1.104' : '— (รอการเชื่อมต่อ)',
-            voltage: isRecent ? '3.32 V' : '—',
-            firmware: apiDev.firmware || '1.0.2',
-            uptime: apiDev.last_seen ? `${apiDev.last_seen}` : '—',
-            lastSeen: apiDev.last_seen || '—',
-            lastSeenTh: apiDev.last_seen || '—',
-            mqtt: isOnline ? 'Connected (voc-backend-api.onrender.com)' : 'Disconnected (Device offline)',
-            mqttTh: isOnline ? 'เชื่อมต่อแล้ว (voc-backend-api.onrender.com)' : 'ขาดการเชื่อมต่อ (อุปกรณ์ออฟไลน์)',
-            freeHeap: realHeap,
-            sensors: REAL_SENSORS_BOX001,
-          };
-        });
-        setDevices(mapped);
-        setSelectedDevice((prev) => mapped.find((d) => d.id === prev?.id) || mapped[0]);
-      }
-    } catch (err) {
-      console.warn('Devices fetch error:', err);
-    }
-  }
-
-  useEffect(() => {
-    fetchDevices();
-  }, []);
-
-  async function handleReboot(nodeId) {
+  async function handleResetFan(nodeId) {
     setRebootingNode(nodeId);
     setActionFeedback(null);
     try {
-      const token = localStorage.getItem('voc_auth_token') || '';
-      const res = await fetch(`${API}/api/devices/${encodeURIComponent(nodeId)}/fan-boost`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ action: 'FAN_NORMAL', duration_seconds: 30 }),
+      const data = await apiClient.post(`/api/devices/${encodeURIComponent(nodeId)}/fan-boost`, {
+        action: 'FAN_NORMAL',
+        duration_seconds: 30,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setActionFeedback({
-          type: 'error',
-          message: data.detail || (lang === 'TH' ? `ส่งคำสั่งรีเซ็ตไปยัง ${nodeId} ไม่สำเร็จ (${res.status})` : `Failed to queue reset command for ${nodeId} (${res.status})`),
-        });
-      } else {
-        setActionFeedback({
-          type: 'success',
-          message: lang === 'TH'
-            ? `ส่งคำสั่งรีเซ็ตไปยัง ${nodeId} สำเร็จ (Command #${data.command_id || 'queued'})`
-            : `Reset command queued for ${nodeId} (Command #${data.command_id || 'queued'})`,
-        });
-      }
+      setActionFeedback({
+        type: 'success',
+        message: lang === 'TH'
+          ? `ส่งคำสั่งรีเซ็ตพัดลมไปยัง ${nodeId} สำเร็จ (Command #${data?.command_id || 'queued'})`
+          : `Fan reset command queued for ${nodeId} (Command #${data?.command_id || 'queued'})`,
+      });
+      refreshLive();
     } catch (err) {
       setActionFeedback({
         type: 'error',
-        message: err.message || (lang === 'TH' ? 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์' : 'Network error while queuing command'),
+        message: err.message || (lang === 'TH' ? `ส่งคำสั่งรีเซ็ตพัดลมไปยัง ${nodeId} ไม่สำเร็จ` : `Failed to queue fan reset for ${nodeId}`),
       });
     } finally {
       setRebootingNode(null);
@@ -167,11 +118,8 @@ export default function Devices() {
 
   async function fetchOtaHistory() {
     try {
-      const res = await fetch(`${API}/api/ota/history`);
-      if (res.ok) {
-        const data = await res.json();
-        setOtaHistory(Array.isArray(data) ? data : []);
-      }
+      const data = await apiClient.get('/api/ota/history');
+      setOtaHistory(Array.isArray(data) ? data : []);
     } catch (err) {
       console.warn('OTA history fetch notice:', err);
     }
@@ -197,24 +145,11 @@ export default function Devices() {
     setIsUploadingOta(true);
     setOtaError(null);
     try {
-      const token = localStorage.getItem('voc_auth_token') || '';
-      const res = await fetch(`${API}/api/ota/rollback`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ version: targetVer }),
-      });
-      if (res.ok) {
-        setOtaUploadSuccess(true);
-        setOtaUploadResult({ message: `Rollback to v${targetVer} scheduled` });
-        fetchOtaHistory();
-        fetchDevices();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        setOtaError(err.detail || 'Rollback failed');
-      }
+      await apiClient.post('/api/ota/rollback', { version: targetVer });
+      setOtaUploadSuccess(true);
+      setOtaUploadResult({ message: `Rollback to v${targetVer} scheduled` });
+      fetchOtaHistory();
+      refreshLive();
     } catch (err) {
       setOtaError(err.message || 'Rollback request failed');
     } finally {
@@ -268,7 +203,7 @@ export default function Devices() {
         setOtaProgress(100);
         setOtaUploadSuccess(true);
         fetchOtaHistory();
-        setTimeout(fetchDevices, 1500);
+        setTimeout(refreshLive, 1500);
       } else {
         try {
           const err = JSON.parse(xhr.responseText);
@@ -375,7 +310,7 @@ export default function Devices() {
             <div
               key={d.id}
               onClick={() => {
-                setSelectedDevice(d);
+                setSelectedDeviceId(d.id);
                 setDrawerOpen(true);
               }}
               className={`relative bg-white rounded-3xl p-6 shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between h-[300px] border border-[#eaedff] cursor-pointer ${
@@ -429,7 +364,7 @@ export default function Devices() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleReboot(d.id);
+                    handleResetFan(d.id);
                   }}
                   disabled={rebootingNode === d.id}
                   className="px-4 py-1.5 rounded-full bg-[#eaedff] text-[#131b2e] hover:bg-[#dbe1ff] transition-colors text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
@@ -439,7 +374,9 @@ export default function Devices() {
                     className={rebootingNode === d.id ? 'animate-spin text-[#004ac6]' : 'text-[#505f76]'}
                   />
                   <span>
-                    {rebootingNode === d.id ? t('rebooting', 'Rebooting...') : t('reboot', 'Reboot')}
+                    {rebootingNode === d.id
+                      ? (lang === 'TH' ? 'กำลังรีเซ็ตพัดลม...' : 'Resetting fan...')
+                      : (lang === 'TH' ? 'รีเซ็ตพัดลม' : 'Reset Fan')}
                   </span>
                 </button>
               </div>
@@ -454,7 +391,7 @@ export default function Devices() {
         onClose={() => setDrawerOpen(false)}
         selectedDevice={selectedDevice}
         rebootingNode={rebootingNode}
-        handleReboot={handleReboot}
+        handleReboot={handleResetFan}
         startOta={startOta}
         setIsTokenModalOpen={openTokenModal}
         setIsDiagModalOpen={setIsDiagModalOpen}

@@ -6,9 +6,12 @@ import {
 import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
+import { useSettings } from '../context/SettingsContext';
 
 export default function History() {
   const { isThai } = useLanguage();
+  const { thresholds } = useSettings();
+  const tvocWarnThreshold = Number(thresholds?.tvoc?.warn ?? 200);
   const [activeRange, setActiveRange] = useState('7d');
   const [isFullTable, setIsFullTable] = useState(false);
   const [isCustomPopoverOpen, setIsCustomPopoverOpen] = useState(false);
@@ -48,23 +51,40 @@ export default function History() {
       setFetchError(null);
       let resolution = 'hourly';
       let limit = 24;
+      const todayStr = new Date().toISOString().slice(0, 10);
+      let dateFrom = todayStr;
+      let dateTo = todayStr;
       if (activeRange === 'today') {
         resolution = 'hourly';
         limit = 24;
       } else if (activeRange === '7d') {
         resolution = intervalOption === '1 day' ? 'daily' : 'hourly';
         limit = resolution === 'daily' ? 7 : 168;
+        const d = new Date();
+        d.setDate(d.getDate() - 7);
+        dateFrom = d.toISOString().slice(0, 10);
       } else if (activeRange === '30d') {
         resolution = 'daily';
         limit = 30;
+        const d = new Date();
+        d.setDate(d.getDate() - 30);
+        dateFrom = d.toISOString().slice(0, 10);
       } else {
         resolution = intervalOption === '1 day' ? 'daily' : 'hourly';
         limit = resolution === 'daily' ? 30 : 168;
+        dateFrom = customFrom;
+        dateTo = customTo;
       }
 
       try {
         const data = await apiClient.get('/api/readings/trends', {
-          params: { box_id: 'BOX-001', resolution, limit },
+          params: {
+            box_id: 'BOX-001',
+            resolution,
+            limit,
+            ...(dateFrom ? { date_from: dateFrom } : {}),
+            ...(dateTo ? { date_to: dateTo } : {}),
+          },
         });
         if (!active) return;
         const arr = Array.isArray(data) ? data : [];
@@ -91,7 +111,8 @@ export default function History() {
       const tvocMax = Number(r.tvoc_max ?? tvocAvg);
       const pm25Val = Number(r.pm25_max ?? r.pm25_avg ?? 0);
       const eco2Val = Number(r.eco2_avg ?? 0);
-      const isWarning = tvocAvg >= 100 || tvocMax >= 150 || pm25Val >= 37.5;
+      const isWarning = Boolean(r.is_warning);
+      const rawP95 = r.p95 ?? r.tvoc_p95;
       const samples = Number(r.sample_count ?? 0);
       return {
         timestamp: r.timestamp || '—',
@@ -111,7 +132,7 @@ export default function History() {
           ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
           : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
         dot: isWarning ? 'bg-amber-500' : 'bg-emerald-500',
-        p95: `${(tvocAvg + (tvocMax - tvocAvg) * 0.85).toFixed(1)} ppb`,
+        p95: rawP95 != null ? `${Number(rawP95).toFixed(1)} ppb` : '—',
         samples: samples.toLocaleString(),
         isWarning,
       };
@@ -158,7 +179,7 @@ export default function History() {
       window.URL.revokeObjectURL(url);
       showToast(
         format === 'pdf'
-          ? (isThai ? 'ส่งออกรายงาน PDF สำเร็จ ✓' : 'Exported PDF Compliance Report ✓')
+          ? (isThai ? `ส่งออกรายงาน ${ext.toUpperCase()} สำเร็จ ✓` : `Exported ${ext.toUpperCase()} Compliance Report ✓`)
           : (isThai ? 'ส่งออกไฟล์ CSV สำเร็จ ✓' : 'Exported CSV file ✓')
       );
     } catch (err) {
@@ -221,7 +242,7 @@ export default function History() {
       xLabels.push({ x: getX(idx), text: shortTs });
     }
 
-    const thresholdY = getY(100);
+    const thresholdY = getY(tvocWarnThreshold);
     return {
       maxVal,
       tvocPath,
@@ -232,7 +253,7 @@ export default function History() {
       getX,
       getY,
     };
-  }, [dataPoints, selectedMetrics]);
+  }, [dataPoints, selectedMetrics, tvocWarnThreshold]);
 
   return (
     <div className="flex flex-col w-full max-w-7xl mx-auto gap-6 select-none">
@@ -387,7 +408,7 @@ export default function History() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#131b2e] hover:bg-[#eaedff] transition-colors shadow-2xs border border-[#eaedff] text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <FileText size={14} className="text-[#505f76]" />
-            <span>{exportingType === 'pdf' ? (isThai ? 'กำลังส่งออก...' : 'Exporting...') : (isThai ? 'ส่งออก PDF' : 'Export PDF')}</span>
+            <span>{exportingType === 'pdf' ? (isThai ? 'กำลังส่งออก...' : 'Exporting...') : (isThai ? 'ส่งออกรายงาน (HTML/PDF)' : 'Export Report (HTML/PDF)')}</span>
           </button>
         </div>
       </div>
@@ -429,7 +450,9 @@ export default function History() {
             {showThreshold && selectedMetrics.tvoc && (
               <div className="flex items-center gap-2">
                 <span className="w-4 h-0.5 bg-[#ba1a1a]" />
-                <span className="text-xs font-medium text-[#ba1a1a]">{isThai ? 'เกณฑ์เตือน (100 ppb)' : 'Threshold (100 ppb)'}</span>
+                <span className="text-xs font-medium text-[#ba1a1a]">
+                  {isThai ? `เกณฑ์เตือน (${tvocWarnThreshold} ppb)` : `Threshold (${tvocWarnThreshold} ppb)`}
+                </span>
               </div>
             )}
           </div>

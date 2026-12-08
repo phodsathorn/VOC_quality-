@@ -32,7 +32,6 @@ export default function GeneralTab({
             value={lang}
             onChange={(e) => {
               setLang(e.target.value);
-              setHasChanges(true);
             }}
             className="w-full h-10 px-3 rounded-2xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
           >

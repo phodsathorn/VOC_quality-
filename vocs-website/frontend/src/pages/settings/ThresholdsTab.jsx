@@ -5,11 +5,9 @@ import { useLanguage } from '../../context/LanguageContext';
 export default function ThresholdsTab({
   thresholds,
   setThresholds,
-  selectedDevice,
-  setSelectedDevice,
   setHasChanges,
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   const handleThresholdChange = (key, field, value) => {
     setThresholds((prev) => ({
@@ -33,19 +31,9 @@ export default function ThresholdsTab({
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[12px] font-medium text-[#505f76] whitespace-nowrap">
-                {t('deviceLabel', 'Device:')}
+              <span className="px-3 py-1 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[12px] font-semibold">
+                {lang === 'TH' ? 'ค่าเกณฑ์ส่วนกลาง (Global)' : 'Global Thresholds (All Nodes)'}
               </span>
-              <select
-                value={selectedDevice}
-                onChange={(e) => setSelectedDevice(e.target.value)}
-                className="h-9 px-3 py-1 bg-[#f2f3ff] rounded-xl border border-[#eaedff] text-[13px] font-medium text-[#131b2e] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
-              >
-                <option>BOX-001 (ESP32 Main Node)</option>
-                <option>ESP32 Node 01</option>
-                <option>ESP32 Node 02</option>
-                <option>Gateway Hub</option>
-              </select>
             </div>
           </div>
 

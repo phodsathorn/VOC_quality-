@@ -8,6 +8,7 @@ import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useLive } from '../context/LiveContext';
 import { saveBaseline } from '../utils/ppmConverter';
 import ExperimentPaperTables from './ExperimentPaperTables';
 
@@ -29,6 +30,7 @@ function voutToResistance(vout) {
 export default function DataCollection() {
   const { token, user } = useAuth();
   const { t, lang } = useLanguage();
+  const { liveData: liveTelemetry } = useLive();
   const isThai = lang === 'TH';
   const defaultOperatorName = user?.full_name || user?.username || 'Operator';
 
@@ -56,12 +58,12 @@ export default function DataCollection() {
   const [timerSeconds, setTimerSeconds] = useState(0);
   const timerRef = useRef(null);
 
-  const [activeTab, setActiveTab] = useState('live'); // 'live' | 'past' | 'model'
+  const [activeTab, setActiveTab] = useState('live'); // 'live' | 'past'
   const [toastMsg, setToastMsg] = useState(null);
   const [toastIsError, setToastIsError] = useState(false);
 
   // ─── Live Telemetry & 3-Fan State (GPIO 25, GPIO 26, GPIO 4) ───
-  const [liveTelemetry, setLiveTelemetry] = useState(null);
+  const [transientHistory, setTransientHistory] = useState([]);
   const [fans, setFans] = useState(() => {
     try {
       const saved = localStorage.getItem('voc_exp_fans_v1');
@@ -165,63 +167,67 @@ export default function DataCollection() {
     setTimeout(() => setToastMsg(null), 3000);
   }
 
-  // ─── Poll Live Telemetry & 3-Fan State from BOX-001 every 3s ───
-  const fetchLiveTelemetry = useCallback(async () => {
-    try {
-      const res = await fetch(`${API}/api/dashboard/latest?box_id=BOX-001`);
-      if (!res.ok) return;
-      const d = await res.json();
-      setLiveTelemetry(d);
-      // Sync fan state from server ONLY if the user hasn't just manually toggled fans (15s lock)
-      // and preserve active_low polarity setting
-      const msSinceManualToggle = Date.now() - lastManualFanChangeRef.current;
-      if (d.fans && msSinceManualToggle > 15000 && d.fans.updated_at) {
-        setFans((prev) => {
-          const nextFanState = {
-            fan1: Boolean(d.fans.fan1),
-            fan2: Boolean(d.fans.fan2),
-            fan3: Boolean(d.fans.fan3),
-            active_low: d.fans.active_low !== undefined ? Boolean(d.fans.active_low) : (prev.active_low ?? true),
-            preset: d.fans.preset || 'CUSTOM',
-          };
-          try {
-            localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFanState));
-          } catch { /* ignore */ }
-          return nextFanState;
-        });
-      }
-
-      const env = d.environment || {};
-      const sen = d.sensors || {};
-      setPeakData((prev) => {
-        const next = { ...prev };
-        if (sen.mq3 != null && sen.mq3 > next.mq3) next.mq3 = sen.mq3;
-        if (sen.mq135 != null && sen.mq135 > next.mq135) next.mq135 = sen.mq135;
-        if (sen.mq2 != null && sen.mq2 > next.mq2) next.mq2 = sen.mq2;
-        if (sen.mq8 != null && sen.mq8 > next.mq8) next.mq8 = sen.mq8;
-        if (sen.mics_co != null && sen.mics_co > 0) {
-          next.mics_co_min = next.mics_co_min == null ? sen.mics_co : Math.min(next.mics_co_min, sen.mics_co);
-        }
-        if (sen.no2 != null && sen.no2 > next.no2_max) next.no2_max = sen.no2;
-        if (sen.nh3 != null && sen.nh3 > 0) {
-          next.nh3_min = next.nh3_min == null ? sen.nh3 : Math.min(next.nh3_min, sen.nh3);
-        }
-        if (env.tvoc != null && env.tvoc > next.tvoc) next.tvoc = env.tvoc;
-        if (env.eco2 != null && env.eco2 > next.eco2) next.eco2 = env.eco2;
-        if (env.pm25 != null && env.pm25 > next.pm25) next.pm25 = env.pm25;
-        if (env.pm10 != null && env.pm10 > next.pm10) next.pm10 = env.pm10;
-        return next;
-      });
-    } catch (err) {
-      console.warn('Experiment live telemetry fetch notice:', err);
-    }
-  }, []);
-
+  // ─── Sync Live Telemetry & 3-Fan State from LiveContext ───
   useEffect(() => {
-    fetchLiveTelemetry();
-    const interval = setInterval(fetchLiveTelemetry, 3000);
-    return () => clearInterval(interval);
-  }, [fetchLiveTelemetry]);
+    if (!liveTelemetry) return;
+    const d = liveTelemetry;
+    const msSinceManualToggle = Date.now() - lastManualFanChangeRef.current;
+    if (d.fans && msSinceManualToggle > 15000 && d.fans.updated_at) {
+      setFans((prev) => {
+        const nextFanState = {
+          fan1: Boolean(d.fans.fan1),
+          fan2: Boolean(d.fans.fan2),
+          fan3: Boolean(d.fans.fan3),
+          active_low: d.fans.active_low !== undefined ? Boolean(d.fans.active_low) : (prev.active_low ?? true),
+          preset: d.fans.preset || 'CUSTOM',
+        };
+        try {
+          localStorage.setItem('voc_exp_fans_v1', JSON.stringify(nextFanState));
+        } catch { /* ignore */ }
+        return nextFanState;
+      });
+    }
+
+    const env = d.environment || {};
+    const sen = d.sensors || {};
+    setPeakData((prev) => {
+      const next = { ...prev };
+      if (sen.mq3 != null && sen.mq3 > next.mq3) next.mq3 = sen.mq3;
+      if (sen.mq135 != null && sen.mq135 > next.mq135) next.mq135 = sen.mq135;
+      if (sen.mq2 != null && sen.mq2 > next.mq2) next.mq2 = sen.mq2;
+      if (sen.mq8 != null && sen.mq8 > next.mq8) next.mq8 = sen.mq8;
+      if (sen.mics_co != null && sen.mics_co > 0) {
+        next.mics_co_min = next.mics_co_min == null ? sen.mics_co : Math.min(next.mics_co_min, sen.mics_co);
+      }
+      if (sen.no2 != null && sen.no2 > next.no2_max) next.no2_max = sen.no2;
+      if (sen.nh3 != null && sen.nh3 > 0) {
+        next.nh3_min = next.nh3_min == null ? sen.nh3 : Math.min(next.nh3_min, sen.nh3);
+      }
+      if (env.tvoc != null && env.tvoc > next.tvoc) next.tvoc = env.tvoc;
+      if (env.eco2 != null && env.eco2 > next.eco2) next.eco2 = env.eco2;
+      if (env.pm25 != null && env.pm25 > next.pm25) next.pm25 = env.pm25;
+      if (env.pm10 != null && env.pm10 > next.pm10) next.pm10 = env.pm10;
+      return next;
+    });
+
+    const calcRatio = (val, base) => {
+      if (val == null || !base || base <= 0) return 1.0;
+      const rNow = voutToResistance(adcToVout(val));
+      const rBase = voutToResistance(adcToVout(base));
+      return rBase > 0 && rNow > 0 ? Number((rNow / rBase).toFixed(3)) : 1.0;
+    };
+    setTransientHistory((prev) => [
+      ...prev.slice(-59),
+      {
+        mq3: calcRatio(sen.mq3, baselineData.mq3 || 380),
+        mq2: calcRatio(sen.mq2, baselineData.mq2 || 380),
+        mq135: calcRatio(sen.mq135, baselineData.mq135 || 380),
+        mq8: calcRatio(sen.mq8, baselineData.mq8 || 380),
+        mics_co: sen.mics_co != null ? Number((sen.mics_co / 450).toFixed(3)) : 1.0,
+        no2: sen.no2 != null ? Number((sen.no2 / 450).toFixed(3)) : 1.0,
+      },
+    ]);
+  }, [liveTelemetry, baselineData]);
 
   // ─── Control 3 Fans (GPIO 25, GPIO 26, GPIO 4) ───
   async function handleSetThreeFans(nextF1, nextF2, nextF3, presetName = 'CUSTOM', nextActiveLow = fans.active_low ?? true) {
@@ -340,16 +346,21 @@ export default function DataCollection() {
   const loadSessions = useCallback(async () => {
     try {
       const list = await apiClient.get('/api/training/sessions');
-      if (Array.isArray(list) && list.length > 0) {
-        const mapped = list.map((s) => ({
-          id: `SMP-${s.id}`,
-          dbId: s.id,
-          compound: s.label || 'Toluene',
-          compoundTh: s.label || 'โทลูอีน',
-          quality: 'OK',
-          isSuspect: false,
-          profile: 'P-Standard',
-        }));
+      if (Array.isArray(list)) {
+        const mapped = list.map((s) => {
+          const isSuspect = String(s.quality_flag || 'OK').toUpperCase() === 'SUSPECT';
+          const upperLabel = String(s.label || 'UNKNOWN').toUpperCase();
+          return {
+            id: `SMP-${s.id}`,
+            dbId: s.id,
+            compound: upperLabel,
+            compoundTh: upperLabel,
+            quality: isSuspect ? 'Suspect' : 'OK',
+            isSuspect,
+            operator: s.operator || '—',
+            profile: 'P-Standard',
+          };
+        });
         setPastSessions(mapped);
       }
     } catch (err) {
@@ -369,9 +380,10 @@ export default function DataCollection() {
       try {
         const created = await apiClient.post('/api/training/sessions', {
           box_id: 'BOX-001',
-          label: compound,
+          label: String(compound || 'UNKNOWN').toUpperCase(),
           note: note || undefined,
           target_ppm: parseFloat(concentration) || 50,
+          operator: (operator || defaultOperatorName || '').trim() || undefined,
         });
         const createdId = created?.id ?? null;
         setActiveSessionId(createdId);
@@ -415,7 +427,7 @@ export default function DataCollection() {
     if (!target) return;
     const newCompound = prompt(lang === 'TH' ? 'ระบุชื่อสารเคมีใหม่:' : 'Enter new chemical compound:', target.compound);
     if (!newCompound || !newCompound.trim()) return;
-    const trimmed = newCompound.trim();
+    const trimmed = newCompound.trim().toUpperCase();
     try {
       if (target.dbId) {
         await apiClient.patch(`/api/training/sessions/${target.dbId}`, { label: trimmed });
@@ -442,11 +454,28 @@ export default function DataCollection() {
     }
   }
 
-  function handleFlag(id) {
-    setPastSessions((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, quality: s.quality === 'Suspect' ? 'OK' : 'Suspect', isSuspect: !s.isSuspect } : s))
-    );
-    showToast(lang === 'TH' ? 'เปลี่ยนสถานะตรวจสอบแล้ว' : 'Sample flag toggled');
+  async function handleFlag(id) {
+    const target = pastSessions.find((s) => s.id === id);
+    if (!target) return;
+    const nextSuspect = !target.isSuspect;
+    try {
+      if (target.dbId) {
+        await apiClient.patch(`/api/training/sessions/${target.dbId}/flag`, {
+          is_suspect: nextSuspect,
+          quality_flag: nextSuspect ? 'SUSPECT' : 'OK',
+        });
+      }
+      setPastSessions((prev) =>
+        prev.map((s) =>
+          s.id === id
+            ? { ...s, quality: nextSuspect ? 'Suspect' : 'OK', isSuspect: nextSuspect }
+            : s
+        )
+      );
+      showToast(lang === 'TH' ? 'อัปเดตสถานะคุณภาพแล้ว ✓' : 'Sample quality flag updated ✓');
+    } catch (err) {
+      showToast(err.message || (lang === 'TH' ? 'อัปเดตสถานะคุณภาพไม่สำเร็จ' : 'Failed to update quality flag'), true);
+    }
   }
 
   function handleExportCsv() {
@@ -823,7 +852,11 @@ export default function DataCollection() {
 
               <div className="pt-1 flex items-center gap-1.5 text-[11px] text-[#737686] font-medium">
                 <Thermometer size={14} />
-                <span>{t('autoRecordedTempRh', 'Auto-recorded: 28° / 52%')}</span>
+                <span>
+                  {lang === 'TH'
+                    ? `บันทึกอัตโนมัติ: ${liveEnv.temp != null ? `${curTemp}°C` : '—'} / ${liveEnv.rh != null ? `${curRh}%` : '—'}`
+                    : `Auto-recorded: ${liveEnv.temp != null ? `${curTemp}°C` : '—'} / ${liveEnv.rh != null ? `${curRh}%` : '—'}`}
+                </span>
               </div>
             </form>
           </div>
@@ -885,17 +918,6 @@ export default function DataCollection() {
                   }`}
                 >
                   {t('pastSessions', 'Past sessions')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('model')}
-                  className={`px-3 py-1 rounded-xl text-[12px] font-medium transition-all cursor-pointer ${
-                    activeTab === 'model'
-                      ? 'bg-white text-[#004ac6] shadow-xs'
-                      : 'text-[#505f76] hover:text-[#131b2e]'
-                  }`}
-                >
-                  {t('model', 'Model')}
                 </button>
               </div>
 
@@ -996,17 +1018,39 @@ export default function DataCollection() {
                     </text>
                     <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="700" y="232">180s</text>
                     
-                    {/* Curves for 6 sensors */}
-                    <path d="M 45 208 L 120 208 C 160 205 190 40 360 42 C 430 45 520 185 710 204" fill="none" stroke="#2563EB" strokeLinecap="round" strokeWidth="2.5" />
-                    <path d="M 45 206 L 120 206 C 160 200 210 115 360 118 C 440 120 540 195 710 206" fill="none" stroke="#00CC66" strokeLinecap="round" strokeWidth="2" />
-                    <path d="M 45 210 L 120 210 C 160 208 215 142 360 144 C 450 147 560 200 710 209" fill="none" stroke="#00C0FF" strokeLinecap="round" strokeWidth="2" />
-                    <path d="M 45 207 L 120 207 C 160 204 220 85 360 88 C 430 92 530 190 710 205" fill="none" stroke="#FF7E00" strokeLinecap="round" strokeWidth="2" />
-                    <path d="M 45 209 L 120 209 C 160 207 230 166 360 168 C 460 170 580 202 710 208" fill="none" stroke="#8B5CF6" strokeLinecap="round" strokeWidth="2" />
-                    <path d="M 45 208 L 120 208 C 160 206 225 125 360 128 C 455 132 550 198 710 207" fill="none" stroke="#BA1A1A" strokeLinecap="round" strokeWidth="2" />
-                    
-                    {/* Active timestamp indicator line & circle */}
-                    <line stroke="#2563EB" strokeDasharray="2 2" strokeWidth="1.5" x1="256" x2="256" y1="20" y2="210" />
-                    <circle cx="256" cy="46" fill="#2563EB" r="4.5" stroke="#FFFFFF" strokeWidth="2" />
+                    {/* Live Rs/R0 Curves from LiveContext transientHistory */}
+                    {(() => {
+                      if (transientHistory.length < 2) {
+                        return (
+                          <text fill="#64748B" fontFamily="Inter" fontSize="12" textAnchor="middle" x="377" y="120">
+                            {lang === 'TH' ? 'กำลังรอข้อมูลสัญญาณสดจากเซ็นเซอร์...' : 'Waiting for live sensor transient samples...'}
+                          </text>
+                        );
+                      }
+                      const allVals = transientHistory.flatMap((pt) => [pt.mq3, pt.mq2, pt.mq135, pt.mq8, pt.mics_co, pt.no2]);
+                      const minR = Math.min(0.8, ...allVals);
+                      const maxR = Math.max(2.4, ...allVals);
+                      const span = Math.max(0.4, maxR - minR);
+                      const toX = (idx) => 45 + (idx / (transientHistory.length - 1)) * 665;
+                      const toY = (val) => 210 - ((val - minR) / span) * 180;
+                      const buildLivePath = (key) =>
+                        transientHistory
+                          .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(idx).toFixed(1)} ${toY(pt[key]).toFixed(1)}`)
+                          .join(' ');
+                      const lastIdx = transientHistory.length - 1;
+                      return (
+                        <>
+                          <path d={buildLivePath('mq3')} fill="none" stroke="#2563EB" strokeLinecap="round" strokeWidth="2.5" />
+                          <path d={buildLivePath('mq2')} fill="none" stroke="#00CC66" strokeLinecap="round" strokeWidth="2" />
+                          <path d={buildLivePath('mq135')} fill="none" stroke="#00C0FF" strokeLinecap="round" strokeWidth="2" />
+                          <path d={buildLivePath('mq8')} fill="none" stroke="#FF7E00" strokeLinecap="round" strokeWidth="2" />
+                          <path d={buildLivePath('mics_co')} fill="none" stroke="#8B5CF6" strokeLinecap="round" strokeWidth="2" />
+                          <path d={buildLivePath('no2')} fill="none" stroke="#BA1A1A" strokeLinecap="round" strokeWidth="2" />
+                          <line stroke="#2563EB" strokeDasharray="2 2" strokeWidth="1.5" x1={toX(lastIdx)} x2={toX(lastIdx)} y1="20" y2="210" />
+                          <circle cx={toX(lastIdx)} cy={toY(transientHistory[lastIdx].mq3)} fill="#2563EB" r="4.5" stroke="#FFFFFF" strokeWidth="2" />
+                        </>
+                      );
+                    })()}
                   </svg>
                 </div>
 
@@ -1135,109 +1179,6 @@ export default function DataCollection() {
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: MODEL matching Stitch */}
-            {activeTab === 'model' && (
-              <div className="flex flex-col gap-4">
-                <div className="p-3 rounded-2xl bg-[#ffdad6]/40 border border-[#ffdad6] flex items-center gap-2 text-[#93000a] text-[12px]">
-                  <AlertTriangle size={18} className="text-[#ba1a1a]" />
-                  <span className="font-medium">
-                    {t('trainedOnDifferentSensor', 'Trained on a different sensor set')}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-                  <div className="md:col-span-4 bg-[#f2f3ff] p-4 rounded-2xl flex flex-col justify-between gap-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] uppercase tracking-wider font-semibold text-[#505f76]">
-                        {t('model', 'Model')}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#dbe1ff] text-[#00174b] text-[11px] font-mono font-semibold">
-                        v1.3
-                      </span>
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="text-[32px] font-bold text-[#131b2e] leading-tight">94%</span>
-                      <span className="text-[11px] text-[#505f76] font-medium">
-                        {t('validationAccuracy', 'Validation Accuracy')}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[#434655] flex items-center gap-1 font-medium">
-                      <CheckCircle2 size={14} className="text-[#004ac6]" />
-                      <span>5 {t('targetClasses', 'Target Classes')}</span>
-                    </div>
-                  </div>
-
-                  <div className="md:col-span-8 bg-[#f2f3ff] p-4 rounded-2xl flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-[#505f76] uppercase tracking-wider">
-                        {t('confusionMatrix', '5x5 Confusion Matrix')}
-                      </span>
-                      <span className="text-[10px] text-[#737686] font-mono">
-                        {t('predictedVsActual', 'Predicted vs Actual')}
-                      </span>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-center text-[11px] font-mono border-collapse">
-                        <thead>
-                          <tr className="text-[#505f76]">
-                            <th className="p-1.5 text-left font-medium"></th>
-                            <th className="p-1.5 font-semibold text-[#004ac6]">Amb</th>
-                            <th className="p-1.5 font-semibold text-[#004ac6]">Thn</th>
-                            <th className="p-1.5 font-semibold text-[#004ac6]">Ace</th>
-                            <th className="p-1.5 font-semibold text-[#004ac6]">IPA</th>
-                            <th className="p-1.5 font-semibold text-[#004ac6]">Eth</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr className="border-t border-[#eaedff]">
-                            <td className="p-1.5 text-left font-semibold text-[#505f76]">Amb</td>
-                            <td className="p-1.5 bg-[#004ac6]/20 text-[#004ac6] font-bold rounded-lg">98%</td>
-                            <td className="p-1.5 text-[#737686]">1%</td>
-                            <td className="p-1.5 text-[#737686]">0%</td>
-                            <td className="p-1.5 text-[#737686]">1%</td>
-                            <td className="p-1.5 text-[#737686]">0%</td>
-                          </tr>
-                          <tr className="border-t border-[#eaedff]">
-                            <td className="p-1.5 text-left font-semibold text-[#505f76]">Thn</td>
-                            <td className="p-1.5 text-[#737686]">2%</td>
-                            <td className="p-1.5 bg-[#004ac6]/20 text-[#004ac6] font-bold rounded-lg">93%</td>
-                            <td className="p-1.5 text-[#737686]">2%</td>
-                            <td className="p-1.5 text-[#737686]">3%</td>
-                            <td className="p-1.5 text-[#737686]">0%</td>
-                          </tr>
-                          <tr className="border-t border-[#eaedff]">
-                            <td className="p-1.5 text-left font-semibold text-[#505f76]">Ace</td>
-                            <td className="p-1.5 text-[#737686]">0%</td>
-                            <td className="p-1.5 text-[#737686]">1%</td>
-                            <td className="p-1.5 bg-[#004ac6]/20 text-[#004ac6] font-bold rounded-lg">96%</td>
-                            <td className="p-1.5 text-[#737686]">2%</td>
-                            <td className="p-1.5 text-[#737686]">1%</td>
-                          </tr>
-                          <tr className="border-t border-[#eaedff]">
-                            <td className="p-1.5 text-left font-semibold text-[#505f76]">IPA</td>
-                            <td className="p-1.5 text-[#737686]">1%</td>
-                            <td className="p-1.5 text-[#737686]">2%</td>
-                            <td className="p-1.5 text-[#737686]">2%</td>
-                            <td className="p-1.5 bg-[#004ac6]/20 text-[#004ac6] font-bold rounded-lg">92%</td>
-                            <td className="p-1.5 text-[#737686]">3%</td>
-                          </tr>
-                          <tr className="border-t border-[#eaedff]">
-                            <td className="p-1.5 text-left font-semibold text-[#505f76]">Eth</td>
-                            <td className="p-1.5 text-[#737686]">0%</td>
-                            <td className="p-1.5 text-[#737686]">1%</td>
-                            <td className="p-1.5 text-[#737686]">3%</td>
-                            <td className="p-1.5 text-[#737686]">3%</td>
-                            <td className="p-1.5 bg-[#004ac6]/20 text-[#004ac6] font-bold rounded-lg">93%</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
                 </div>
               </div>
             )}

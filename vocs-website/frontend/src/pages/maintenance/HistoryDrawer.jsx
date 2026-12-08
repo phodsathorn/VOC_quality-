@@ -57,17 +57,24 @@ export default function HistoryDrawer({
                   </span>
                 </div>
                 <span className="text-[12px] text-[#505f76]">
-                  {lang === 'TH' ? `ผู้ดำเนินการ: ${wo.assignee}` : `Technician: ${wo.assignee}`}
+                  {lang === 'TH'
+                    ? `ผู้รับผิดชอบ: ${wo.assignee || '—'} • ลงนามโดย: ${wo.signedOffBy || '—'}`
+                    : `Assignee: ${wo.assignee || '—'} • Performed by: ${wo.signedOffBy || '—'}`}
                 </span>
                 <span className="text-[11px] text-[#505f76] font-mono">
-                  {wo.id} • {wo.dueDate}
+                  {wo.id} • {wo.dueDate}{wo.priority ? ` • ${wo.priority}` : ''}
                 </span>
                 {wo.notes && (
                   <span className="text-[11px] text-[#434655]">{wo.notes}</span>
                 )}
                 <button
                   type="button"
-                  onClick={() => handleDownloadCertificate(`${wo.id}_${wo.title}`)}
+                  onClick={() =>
+                    handleDownloadCertificate({
+                      name: `${wo.id}_${wo.title}`,
+                      technician: wo.signedOffBy || wo.assignee,
+                    })
+                  }
                   className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
                 >
                   <Download size={14} />

@@ -30,7 +30,9 @@ export default function WorkOrdersTab({ workOrders }) {
                   <td className="py-4 px-4 font-medium text-[#131b2e] rounded-l-2xl whitespace-nowrap">
                     <div className="flex flex-col">
                       <span className="font-semibold">{wo.title}</span>
-                      <span className="text-[11px] font-mono text-[#505f76]">{wo.id}</span>
+                      <span className="text-[11px] font-mono text-[#505f76]">
+                        {wo.id}{wo.priority ? ` • ${wo.priority}` : ''}
+                      </span>
                     </div>
                   </td>
                   <td className="py-4 px-4 text-[#505f76] whitespace-nowrap">{wo.assignee}</td>

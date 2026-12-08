@@ -37,7 +37,7 @@ export default function Roles() {
         alerts: 'Full',
         history: 'Full',
         devices: 'Full',
-        settings: 'None',
+        settings: 'Full',
       },
     },
     {

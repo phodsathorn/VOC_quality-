@@ -34,12 +34,12 @@ export default function OtaModal({
             </div>
             <div>
               <h2 className="text-[18px] text-[#131b2e] font-semibold">
-                {lang === 'TH' ? 'อัปโหลดเฟิร์มแวร์ใหม่ (Cloud OTA)' : 'Upload Firmware (.bin)'}
+                {lang === 'TH' ? 'อัปโหลดเฟิร์มแวร์ทั้งระบบ (Global OTA)' : 'Global Fleet OTA Firmware (.bin)'}
               </h2>
               <p className="text-[12px] text-[#505f76]">
                 {lang === 'TH'
-                  ? `เป้าหมาย: ${selectedDevice?.id || 'BOX-001'} (เวอร์ชันปัจจุบัน ${selectedDevice?.firmware || '1.0.2'})`
-                  : `Target: ${selectedDevice?.id || 'BOX-001'} (Current ${selectedDevice?.firmware || '1.0.2'})`}
+                  ? `อัปเดตทุกโหนดที่ใช้งาน (เวอร์ชัน ${selectedDevice?.id || 'BOX-001'} ปัจจุบัน: ${selectedDevice?.firmware || '—'})`
+                  : `Applies to all active ESP32 nodes (${selectedDevice?.id || 'BOX-001'} current: ${selectedDevice?.firmware || '—'})`}
               </p>
             </div>
           </div>

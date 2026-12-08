@@ -15,6 +15,7 @@ export default function UsersTab({
   setNewPasswordInput,
   setIsResetPwdModalOpen,
   handleDeactivateUser,
+  handleReactivateUser,
 }) {
   const { t, lang } = useLanguage();
 
@@ -139,17 +140,31 @@ export default function UsersTab({
                           <KeyRound size={14} className="text-[#004ac6]" />
                           <span>{lang === 'TH' ? 'รีเซ็ตรหัสผ่าน' : 'Reset password'}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenUserMenuId(null);
-                            handleDeactivateUser(u);
-                          }}
-                          className="w-full px-3.5 py-1.5 hover:bg-[#fee2e2] text-[#ef4444] text-left cursor-pointer flex items-center gap-2"
-                        >
-                          <Trash2 size={14} className="text-[#ef4444]" />
-                          <span>{lang === 'TH' ? 'ระงับบัญชี' : 'Suspend account'}</span>
-                        </button>
+                        {u.isActive ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenUserMenuId(null);
+                              handleDeactivateUser(u);
+                            }}
+                            className="w-full px-3.5 py-1.5 hover:bg-[#fee2e2] text-[#ef4444] text-left cursor-pointer flex items-center gap-2"
+                          >
+                            <Trash2 size={14} className="text-[#ef4444]" />
+                            <span>{lang === 'TH' ? 'ระงับบัญชี' : 'Suspend account'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenUserMenuId(null);
+                              handleReactivateUser(u);
+                            }}
+                            className="w-full px-3.5 py-1.5 hover:bg-emerald-50 text-emerald-700 text-left cursor-pointer flex items-center gap-2"
+                          >
+                            <UserCheck size={14} className="text-emerald-600" />
+                            <span>{lang === 'TH' ? 'เปิดใช้งานบัญชี' : 'Reactivate account'}</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </td>

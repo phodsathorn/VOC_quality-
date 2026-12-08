@@ -36,83 +36,91 @@ export default function SensorsTab({
             </tr>
           </thead>
           <tbody className="text-[#131b2e] divide-y-0">
-            {sensors.map((s) => {
-              const isExpanded = expandedRow === s.id;
-              return (
-                <tr
-                  key={s.id}
-                  onClick={() => setExpandedRow(isExpanded ? null : s.id)}
-                  className={`group cursor-pointer transition-colors ${
-                    isExpanded ? 'bg-[#f2f3ff]/80' : 'hover:bg-[#f2f3ff]/40'
-                  }`}
-                >
-                  <td className="py-4 px-4 font-medium text-[#131b2e] rounded-l-2xl whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[#505f76] group-hover:text-[#004ac6] transition-colors">
-                        <ChevronRight
-                          size={16}
-                          className={`transition-transform duration-200 ${isExpanded ? 'rotate-90 text-[#004ac6]' : ''}`}
-                        />
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-semibold">{s.name}</span>
-                        <span className="text-[11px] text-[#505f76]">{s.gasType}</span>
+            {sensors.length === 0 ? (
+              <tr>
+                <td colSpan="8" className="py-8 text-center text-[#505f76]">
+                  {t('noData', 'No sensor maintenance data available')}
+                </td>
+              </tr>
+            ) : (
+              sensors.map((s) => {
+                const isExpanded = expandedRow === s.id;
+                return (
+                  <tr
+                    key={s.id}
+                    onClick={() => setExpandedRow(isExpanded ? null : s.id)}
+                    className={`group cursor-pointer transition-colors ${
+                      isExpanded ? 'bg-[#f2f3ff]/80' : 'hover:bg-[#f2f3ff]/40'
+                    }`}
+                  >
+                    <td className="py-4 px-4 font-medium text-[#131b2e] rounded-l-2xl whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#505f76] group-hover:text-[#004ac6] transition-colors">
+                          <ChevronRight
+                            size={16}
+                            className={`transition-transform duration-200 ${isExpanded ? 'rotate-90 text-[#004ac6]' : ''}`}
+                          />
+                        </span>
+                        <div className="flex flex-col">
+                          <span className="font-semibold">{s.name}</span>
+                          <span className="text-[11px] text-[#505f76]">{s.gasType}</span>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="py-4 px-4 font-mono text-xs text-[#505f76] whitespace-nowrap">
-                    {s.serial}
-                  </td>
-                  <td className="py-4 px-4 text-[#505f76] whitespace-nowrap">
-                    {s.last}
-                  </td>
-                  <td className="py-4 px-4 text-[#131b2e] whitespace-nowrap">
-                    {s.technician}
-                  </td>
-                  <td className="py-4 px-4 font-mono text-xs whitespace-nowrap">
-                    <span
-                      className={`font-semibold ${
-                        s.isDueSoon ? 'text-[#943700] font-bold' : 'text-[#004ac6]'
-                      }`}
-                    >
-                      {s.drift}
-                    </span>
-                  </td>
-                  <td className="py-4 px-4 text-[#505f76] whitespace-nowrap">
-                    {s.next}
-                  </td>
-                  <td className="py-4 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadCertificate(s.name)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#004ac6] text-xs font-medium transition-colors cursor-pointer"
-                      title="Download calibration certificate PDF"
-                    >
-                      <FileText size={14} />
-                      <span>PDF</span>
-                    </button>
-                  </td>
-                  <td className="py-4 px-4 text-right rounded-r-2xl whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={() => setCalibModalSensor(s)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border transition-all cursor-pointer ${
-                        s.isDueSoon
-                          ? 'bg-amber-50 text-amber-800 border-amber-200/80 hover:bg-amber-100'
-                          : 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100'
-                      }`}
-                    >
+                    </td>
+                    <td className="py-4 px-4 font-mono text-xs text-[#505f76] whitespace-nowrap">
+                      {s.serial}
+                    </td>
+                    <td className="py-4 px-4 text-[#505f76] whitespace-nowrap">
+                      {s.last}
+                    </td>
+                    <td className="py-4 px-4 text-[#131b2e] whitespace-nowrap">
+                      {s.technician || '—'}
+                    </td>
+                    <td className="py-4 px-4 font-mono text-xs whitespace-nowrap">
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          s.isDueSoon ? 'bg-amber-500' : 'bg-emerald-500'
+                        className={`font-semibold ${
+                          s.isDueSoon ? 'text-[#943700] font-bold' : 'text-[#004ac6]'
                         }`}
-                      />
-                      <span>{s.isDueSoon ? t('dueSoon', 'Due soon') : t('calibrated', 'Calibrated')}</span>
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
+                      >
+                        {s.drift}
+                      </span>
+                    </td>
+                    <td className="py-4 px-4 text-[#505f76] whitespace-nowrap">
+                      {s.next}
+                    </td>
+                    <td className="py-4 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadCertificate(s)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#004ac6] text-xs font-medium transition-colors cursor-pointer"
+                        title="Download calibration certificate"
+                      >
+                        <FileText size={14} />
+                        <span>Cert</span>
+                      </button>
+                    </td>
+                    <td className="py-4 px-4 text-right rounded-r-2xl whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => setCalibModalSensor(s)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border transition-all cursor-pointer ${
+                          s.isDueSoon
+                            ? 'bg-amber-50 text-amber-800 border-amber-200/80 hover:bg-amber-100'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            s.isDueSoon ? 'bg-amber-500' : 'bg-emerald-500'
+                          }`}
+                        />
+                        <span>{s.isDueSoon ? t('dueSoon', 'Due soon') : t('calibrated', 'Calibrated')}</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
@@ -129,7 +137,7 @@ export default function SensorsTab({
                   Calibrated by
                 </span>
                 <span className="text-[#131b2e] font-medium text-[13px] mt-0.5">
-                  {rowItem.technician} (H&amp;S Officer)
+                  {rowItem.technician || '—'}
                 </span>
               </div>
               <div className="flex flex-col">

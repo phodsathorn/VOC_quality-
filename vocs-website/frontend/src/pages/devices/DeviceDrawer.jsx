@@ -146,31 +146,37 @@ export default function DeviceDrawer({
                   ? `ชุดเซ็นเซอร์ที่เชื่อมต่อ (${selectedDevice.sensors?.length || 0})`
                   : `Attached Sensor Array (${selectedDevice.sensors?.length || 0})`}
               </div>
-              {selectedDevice.sensors.map((sensor, idx) => (
-                <div
-                  key={idx}
-                  className={`flex items-center justify-between py-2.5 px-3 rounded-2xl bg-[#f2f3ff] ${
-                    sensor.isFault ? 'border border-[#ba1a1a]/30' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Activity
-                      size={16}
-                      className={sensor.isFault ? 'text-rose-600' : 'text-emerald-600'}
-                    />
-                    <span className="text-[13px] font-semibold text-[#131b2e]">{sensor.name}</span>
-                  </div>
-                  <span
-                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                      sensor.isFault
-                        ? 'bg-rose-50 text-rose-700 border-rose-200/80'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+              {selectedDevice.sensors?.length === 0 ? (
+                <div className="py-6 text-center text-[13px] text-[#505f76] rounded-2xl bg-[#f2f3ff]">
+                  {lang === 'TH' ? 'ไม่มีข้อมูลสถานะเซ็นเซอร์สด' : 'No live sensor status available'}
+                </div>
+              ) : (
+                selectedDevice.sensors.map((sensor, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex items-center justify-between py-2.5 px-3 rounded-2xl bg-[#f2f3ff] ${
+                      sensor.isFault ? 'border border-[#ba1a1a]/30' : ''
                     }`}
                   >
-                    {sensor.status}
-                  </span>
-                </div>
-              ))}
+                    <div className="flex items-center gap-2">
+                      <Activity
+                        size={16}
+                        className={sensor.isFault ? 'text-rose-600' : 'text-emerald-600'}
+                      />
+                      <span className="text-[13px] font-semibold text-[#131b2e]">{sensor.name}</span>
+                    </div>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        sensor.isFault
+                          ? 'bg-rose-50 text-rose-700 border-rose-200/80'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                      }`}
+                    >
+                      {sensor.status}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>
@@ -211,7 +217,9 @@ export default function DeviceDrawer({
                 className={rebootingNode === selectedDevice.id ? 'animate-spin text-[#004ac6]' : 'text-[#505f76]'}
               />
               <span>
-                {rebootingNode === selectedDevice.id ? t('rebooting', 'Rebooting...') : t('reboot', 'Reboot')}
+                {rebootingNode === selectedDevice.id
+                  ? (lang === 'TH' ? 'กำลังรีเซ็ตพัดลม...' : 'Resetting fan...')
+                  : (lang === 'TH' ? 'รีเซ็ตพัดลม' : 'Reset Fan')}
               </span>
             </button>
             <button

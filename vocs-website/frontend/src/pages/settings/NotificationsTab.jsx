@@ -24,7 +24,8 @@ export default function NotificationsTab({
     setTestStatus(null);
     const trimmedToken = (lineConfig.token || '').trim();
     const trimmedGroup = (lineConfig.groupId || '').trim();
-    if (!trimmedToken || trimmedToken.length < 10) {
+    const isMaskedToken = trimmedToken === '********' || trimmedToken.startsWith('***');
+    if (!trimmedToken || (!isMaskedToken && trimmedToken.length < 10)) {
       setTestStatus({
         type: 'error',
         msg: lang === 'TH'
@@ -45,18 +46,20 @@ export default function NotificationsTab({
 
     setTesting(true);
     try {
-      const subs = await apiClient.get('/api/line/subscribers');
-      const count = Array.isArray(subs) ? subs.length : 0;
+      const res = await apiClient.post('/api/line/test', {
+        token: trimmedToken,
+        groupId: trimmedGroup,
+      });
       setTestStatus({
         type: 'ok',
-        msg: lang === 'TH'
-          ? `ตรวจสอบการตั้งค่า LINE สำเร็จ (พบผู้รับที่ผูกบัญชี ${count} ราย) — กดบันทึกเพื่อใช้งานโทเค็นนี้`
-          : `LINE configuration validated (${count} bound subscriber(s) on server). Save settings to apply.`,
+        msg: res?.message || (lang === 'TH'
+          ? 'ส่งข้อความทดสอบไปยัง LINE เรียบร้อยแล้ว ✓'
+          : 'Test LINE message sent successfully ✓'),
       });
     } catch (err) {
       setTestStatus({
         type: 'error',
-        msg: err.message || (lang === 'TH' ? 'ไม่สามารถตรวจสอบสถานะ LINE บนเซิร์ฟเวอร์ได้' : 'Could not verify LINE service on backend.'),
+        msg: err.message || (lang === 'TH' ? 'ไม่สามารถส่งข้อความทดสอบ LINE ได้' : 'Could not send test LINE message.'),
       });
     } finally {
       setTesting(false);
@@ -199,8 +202,10 @@ export default function NotificationsTab({
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-[#eaedff] text-[#505f76] text-[11px] font-semibold uppercase tracking-wider">
-            {t('active', 'Active')}
+          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
+            {telegramConfig.botToken?.trim() && telegramConfig.chatId?.trim()
+              ? (lang === 'TH' ? 'บันทึกไว้ (ยังไม่เชื่อม Sender)' : 'Stored (No active sender)')
+              : (lang === 'TH' ? 'ยังไม่ตั้งค่า' : 'Not configured')}
           </span>
         </div>
 
@@ -252,8 +257,10 @@ export default function NotificationsTab({
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-[#004ac6]/10 text-[#004ac6] text-[11px] font-semibold uppercase tracking-wider">
-            {t('active', 'Enabled')}
+          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
+            {emailConfig.recipients?.trim()
+              ? (lang === 'TH' ? 'บันทึกไว้ (ยังไม่เชื่อม SMTP)' : 'Stored (No SMTP)')
+              : (lang === 'TH' ? 'ยังไม่ตั้งค่า' : 'Not configured')}
           </span>
         </div>
 

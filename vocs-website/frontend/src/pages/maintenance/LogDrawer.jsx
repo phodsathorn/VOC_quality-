@@ -76,12 +76,17 @@ export default function LogDrawer({
               onChange={(e) => setLogSensor(e.target.value)}
               className="w-full bg-[#f2f3ff] text-[#131b2e] rounded-2xl py-3 px-4 text-[14px] font-medium focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
             >
-              <option value="MQ-3 (Alcohol / Thinner)">MQ-3 (Alcohol / Thinner)</option>
-              <option value="MQ-2 (Combustibles / Smoke)">MQ-2 (Combustibles / Smoke)</option>
-              <option value="Mini PID 2 (Total VOCs)">Mini PID 2 (Total VOCs)</option>
-              <option value="SGP40 (VOC Index)">SGP40 (VOC Index)</option>
-              <option value="Intake Pre-Filter">Intake Pre-Filter</option>
-              <option value="Active Carbon Bed">Active Carbon Bed</option>
+              <option value="MQ-2 (Smoke / LPG / Methane)">MQ-2 (Smoke / LPG / Methane)</option>
+              <option value="MQ-3 (Alcohol / Benzene / Thinner)">MQ-3 (Alcohol / Benzene / Thinner)</option>
+              <option value="MQ-8 (Hydrogen H2)">MQ-8 (Hydrogen H2)</option>
+              <option value="MQ-135 (NH3 / Benzene / CO2)">MQ-135 (NH3 / Benzene / CO2)</option>
+              <option value="CCS811 (TVOC / eCO2)">CCS811 (TVOC / eCO2)</option>
+              <option value="MiCS-6814 (CO / NO2 / NH3)">MiCS-6814 (CO / NO2 / NH3)</option>
+              <option value="PMS5003 (PM1.0 / PM2.5 / PM10)">PMS5003 (PM1.0 / PM2.5 / PM10)</option>
+              <option value="DHT22 (Temperature / Humidity)">DHT22 (Temperature / Humidity)</option>
+              <option value="HEPA Filter">HEPA Filter</option>
+              <option value="Carbon Filter">Carbon Filter</option>
+              <option value="UV Lamp">UV Lamp</option>
             </select>
           </div>
 

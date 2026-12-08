@@ -3,6 +3,7 @@ import {
   Sliders, Bell, Users, Clock, Settings as SettingsIcon, Check, AlertCircle
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { useSettings, DEFAULT_CONFIG, SETTINGS_STORAGE_KEY } from '../context/SettingsContext';
 import { Tabs } from '../components/ui';
 import apiClient from '../services/apiClient';
 
@@ -64,25 +65,25 @@ function loadCachedSettings() {
 
 export default function Settings() {
   const { t, lang } = useLanguage();
+  const { config: ctxConfig, refreshSettings, updateSettings } = useSettings();
 
   const [activeTab, setActiveTab] = useState('thresholds');
   const [hasChanges, setHasChanges] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [selectedDevice, setSelectedDevice] = useState('BOX-001 (ESP32 Main Node)');
   const [openUserMenuId, setOpenUserMenuId] = useState(null);
 
   const cached = loadCachedSettings();
 
-  // Tab 1: Thresholds (Real 8 Sensors of BOX-001)
-  const [thresholds, setThresholds] = useState(() => cached?.thresholds || DEFAULT_THRESHOLDS);
+  // Tab 1: Thresholds (Global)
+  const [thresholds, setThresholds] = useState(() => cached?.thresholds || ctxConfig?.thresholds || DEFAULT_THRESHOLDS);
 
   // Tab 2: Notifications
-  const [lineConfig, setLineConfig] = useState(() => cached?.lineConfig || DEFAULT_LINE_CONFIG);
-  const [telegramConfig, setTelegramConfig] = useState(() => cached?.telegramConfig || DEFAULT_TELEGRAM_CONFIG);
-  const [emailConfig, setEmailConfig] = useState(() => cached?.emailConfig || DEFAULT_EMAIL_CONFIG);
+  const [lineConfig, setLineConfig] = useState(() => cached?.lineConfig || ctxConfig?.lineConfig || DEFAULT_LINE_CONFIG);
+  const [telegramConfig, setTelegramConfig] = useState(() => cached?.telegramConfig || ctxConfig?.telegramConfig || DEFAULT_TELEGRAM_CONFIG);
+  const [emailConfig, setEmailConfig] = useState(() => cached?.emailConfig || ctxConfig?.emailConfig || DEFAULT_EMAIL_CONFIG);
 
   // Tab 3: SLA
-  const [sla, setSla] = useState(() => cached?.sla || DEFAULT_SLA);
+  const [sla, setSla] = useState(() => cached?.sla || ctxConfig?.sla || DEFAULT_SLA);
 
   // Tab 4: Users Management
   const [usersList, setUsersList] = useState([]);
@@ -142,7 +143,7 @@ export default function Settings() {
             username: u.username,
             name: u.full_name || u.username,
             initials: (u.full_name || u.username).slice(0, 2).toUpperCase(),
-            email: `${u.username}@plant-ops.local`,
+            email: `@${u.username}${u.site ? ` • ${u.site}` : ''}`,
             role: r.charAt(0).toUpperCase() + r.slice(1),
             roleTh: r === 'admin' ? 'ผู้ดูแลระบบ' : r === 'engineer' ? 'วิศวกร' : r === 'operator' ? 'พนักงาน' : 'ผู้ตรวจสอบ',
             permissions: r === 'admin' ? 'Full Control & Thresholds' : r === 'engineer' ? 'Device Management & Calibrations' : r === 'operator' ? 'Kiosk, Fan & Live Alerts' : 'Read-only & Compliance Audits',
@@ -177,10 +178,8 @@ export default function Settings() {
     };
     setToastError('');
     try {
-      await apiClient.put('/api/settings/config', payload);
-      try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
-      } catch { /* ignore */ }
+      await updateSettings(payload);
+      await refreshSettings();
 
       setSaved(true);
       setHasChanges(false);
@@ -291,6 +290,19 @@ export default function Settings() {
     }
   };
 
+  const handleReactivateUser = async (u) => {
+    setToastError('');
+    try {
+      await apiClient.patch(`/api/users/${u.id}`, { is_active: true });
+      setUserActionSuccess(lang === 'TH' ? 'เปิดใช้งานบัญชีผู้ใช้แล้ว ✓' : 'User reactivated ✓');
+      setTimeout(() => setUserActionSuccess(''), 3500);
+      fetchUsers();
+    } catch (err) {
+      setToastError(err.message || (lang === 'TH' ? 'เปิดใช้งานบัญชีไม่สำเร็จ' : 'Failed to reactivate user'));
+      setTimeout(() => setToastError(''), 4000);
+    }
+  };
+
   const tabOptions = [
     { id: 'thresholds', label: lang === 'TH' ? 'เกณฑ์แจ้งเตือน' : t('thresholds', 'Thresholds'), icon: Sliders },
     { id: 'notifications', label: lang === 'TH' ? 'การแจ้งเตือน' : t('notifications', 'Notifications'), icon: Bell },
@@ -323,8 +335,6 @@ export default function Settings() {
         <ThresholdsTab
           thresholds={thresholds}
           setThresholds={setThresholds}
-          selectedDevice={selectedDevice}
-          setSelectedDevice={setSelectedDevice}
           setHasChanges={setHasChanges}
         />
       )}
@@ -359,6 +369,7 @@ export default function Settings() {
           setNewPasswordInput={setNewPasswordInput}
           setIsResetPwdModalOpen={setIsResetPwdModalOpen}
           handleDeactivateUser={handleDeactivateUser}
+          handleReactivateUser={handleReactivateUser}
         />
       )}
 

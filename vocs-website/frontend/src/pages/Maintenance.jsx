@@ -30,14 +30,14 @@ export default function Maintenance() {
 
   // Add Log form
   const [logType, setLogType] = useState('Zero Calibration');
-  const [logSensor, setLogSensor] = useState('MQ-3 (Alcohol / Thinner)');
+  const [logSensor, setLogSensor] = useState('MQ-3 (Alcohol / Benzene / Thinner)');
   const [logDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [logTechnician] = useState(user?.full_name || 'Process & Calibration Engineer');
+  const currentTechnician = user?.full_name || user?.username || '—';
   const [logNote, setLogNote] = useState('');
 
   // Add Work Order form
   const [woTitle, setWoTitle] = useState('');
-  const [woAssignee, setWoAssignee] = useState('Process & Calibration Engineer');
+  const [woAssignee, setWoAssignee] = useState(user?.full_name || user?.username || '');
   const [woDueDate, setWoDueDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 14);
@@ -55,157 +55,116 @@ export default function Maintenance() {
     setTimeout(() => setToastMsg(null), 3000);
   }
 
-  // 3 Filter Cards
+  // 3 Filter Cards (populated from /api/maintenance/status)
   const [filters, setFilters] = useState([
     {
+      key: 'hepa',
       name: 'HEPA filter',
-      percent: 78,
+      percent: null,
       desc: 'Pre-filtration stage for particulate matter (PM2.5 & powder coat dust)',
-      installed: '2025-08-10',
-      lifespan: '6 months',
+      installed: '—',
+      lifespan: '180 days',
       stage: 'Stage 1 Particulate Pre-filter',
     },
     {
+      key: 'carbon',
       name: 'Carbon filter',
-      percent: 42,
+      percent: null,
       desc: 'Activated carbon adsorption bed for solvent VOCs (Toluene, Xylene)',
-      installed: '2025-06-15',
-      lifespan: '4 months',
+      installed: '—',
+      lifespan: '120 days',
       stage: 'Stage 2 Deep VOC Adsorption Bed',
     },
     {
+      key: 'uv',
       name: 'UV lamp',
-      percent: 65,
+      percent: null,
       desc: 'Photocatalytic oxidation stage 3 for residual VOC breakdown',
-      installed: '2025-07-01',
-      lifespan: '12 months',
+      installed: '—',
+      lifespan: '365 days',
       stage: 'Stage 3 PCO Photocatalytic Reactor',
     },
   ]);
 
-  // 6 Actual Sensor Channels matching Stitch prototype
-  const [sensors, setSensors] = useState([
-    {
-      id: 'mq3',
-      name: 'MQ-3 (Alcohol)',
-      gasType: 'Alcohol / Thinner Solvents',
-      serial: 'SN-9402-VOC',
-      last: 'Oct 12, 2025',
-      technician: 'Process & Calibration Engineer',
-      drift: '+1.2%',
-      spanGas: '50 ppm Ethanol',
-      next: 'Nov 12, 2025',
-      status: 'Calibrated',
-      isDueSoon: false,
-    },
-    {
-      id: 'mq2',
-      name: 'MQ-2 (Combustibles)',
-      gasType: 'Combustibles / LPG / Propane',
-      serial: 'SN-8814-MOS',
-      last: 'Sep 28, 2025',
-      technician: 'System Administrator',
-      drift: '+4.8%',
-      spanGas: '1000 ppm Propane',
-      next: 'Oct 28, 2025',
-      status: 'Due soon',
-      isDueSoon: true,
-    },
-    {
-      id: 'mq135',
-      name: 'MQ-135 (Fumes)',
-      gasType: 'Benzene / Solvent Fumes',
-      serial: 'SN-3109-OPT',
-      last: 'Oct 05, 2025',
-      technician: 'Process & Calibration Engineer',
-      drift: '+0.6%',
-      spanGas: '100 ppm Isobutylene',
-      next: 'Nov 05, 2025',
-      status: 'Calibrated',
-      isDueSoon: false,
-    },
-    {
-      id: 'mq8',
-      name: 'MQ-8 (H2)',
-      gasType: 'Hydrogen Flammables',
-      serial: 'SN-5520-PIT',
-      last: 'Aug 15, 2025',
-      technician: 'System Administrator',
-      drift: '-1.1%',
-      spanGas: '500 ppm Hydrogen',
-      next: 'Nov 15, 2025',
-      status: 'Calibrated',
-      isDueSoon: false,
-    },
-    {
-      id: 'mics5524',
-      backendId: 'mics',
-      name: 'MiCS-5524 (CO)',
-      gasType: 'Carbon Monoxide MEMS',
-      serial: 'SN-6210-CO',
-      last: 'Sep 14, 2025',
-      technician: 'Process & Calibration Engineer',
-      drift: '+2.4%',
-      spanGas: '50 ppm Carbon Monoxide',
-      next: 'Nov 14, 2025',
-      status: 'Calibrated',
-      isDueSoon: false,
-    },
-    {
-      id: 'mics6814',
-      backendId: 'mics',
-      name: 'MiCS-6814 (NO2)',
-      gasType: 'Nitrogen Dioxide Multi-MEMS',
-      serial: 'SN-7730-NO2',
-      last: 'Oct 18, 2025',
-      technician: 'Process & Calibration Engineer',
-      drift: '+0.9%',
-      spanGas: '10 ppm Nitrogen Dioxide',
-      next: 'Nov 18, 2025',
-      status: 'Calibrated',
-      isDueSoon: false,
-    },
-  ]);
+  const [sensors, setSensors] = useState([]);
 
-  // Work Orders List
-  const [workOrders, setWorkOrders] = useState([
-    {
-      id: 'WO-2025-089',
-      title: 'HEPA Pre-filter Cartridge Replacement',
-      assignee: 'Process & Calibration Engineer',
-      dueDate: 'Oct 29, 2025',
-      status: 'In Progress',
-      statusColor: 'bg-sky-50 text-sky-700 border border-sky-200/80',
-      signedOffBy: 'Pending',
-    },
-    {
-      id: 'WO-2025-092',
-      title: 'Zero-Point Drift Recalibration MQ-2',
-      assignee: 'Process & Calibration Engineer',
-      dueDate: 'Oct 28, 2025',
-      status: 'Due soon',
-      statusColor: 'bg-amber-50 text-amber-800 border border-amber-200/80',
-      signedOffBy: 'Pending',
-    },
-    {
-      id: 'WO-2025-078',
-      title: 'UV Sterilization Chamber Lamp Clean',
-      assignee: 'Line Operator',
-      dueDate: 'Oct 21, 2025',
-      status: 'Completed',
-      statusColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-      signedOffBy: 'Process & Calibration Engineer',
-    },
-    {
-      id: 'WO-2025-084',
-      title: 'Activated Carbon Sieve Refresh',
-      assignee: 'Process & Calibration Engineer',
-      dueDate: 'Oct 15, 2025',
-      status: 'Completed',
-      statusColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-      signedOffBy: 'Safety & Compliance Auditor',
-    },
-  ]);
+  const [workOrders, setWorkOrders] = useState([]);
+
+  function mapSensorsFromBackend(sensorList) {
+    if (!Array.isArray(sensorList)) return [];
+    return sensorList.map((s) => {
+      const driftPct = typeof s.drift === 'number' ? `${(s.drift * 100).toFixed(1)}%` : (s.drift ?? '—');
+      const isDueSoon = Boolean(
+        s.calOverdue || (typeof s.hi === 'number' && typeof s.warnHI === 'number' && s.hi <= s.warnHI)
+      );
+      return {
+        id: s.id,
+        backendId: s.id,
+        name: s.label || s.id,
+        gasType: Array.isArray(s.measurands) ? s.measurands.join(', ') : (s.type || '—'),
+        serial: s.pin || s.type || '—',
+        last: s.lastCal || '—',
+        technician: s.lastCalibratedBy || s.technician || '—',
+        drift: driftPct,
+        spanGas: s.lastStandard || s.notes || '—',
+        lastStandard: s.lastStandard || null,
+        next: s.nextCal || '—',
+        status: isDueSoon ? 'Due soon' : 'Calibrated',
+        isDueSoon,
+        hi: s.hi,
+        rul: s.rul,
+      };
+    });
+  }
+
+  function applyMaintenanceStatus(st) {
+    if (!st) return;
+    if (st.filter) {
+      const f = st.filter;
+      const hepaHi = f.hepa?.hi ?? f.components?.hepa?.hi ?? f.hi ?? null;
+      const carbonHi = f.carbon?.hi ?? f.components?.carbon?.hi ?? f.hi ?? null;
+      const uvHi = f.uv?.hi ?? f.components?.uv?.hi ?? f.hi ?? null;
+      setFilters((prev) => [
+        {
+          ...prev[0],
+          percent: hepaHi !== null ? Math.round(hepaHi) : null,
+          lifespan: f.hepa?.lifespan ? `${f.hepa.lifespan} days` : prev[0].lifespan,
+        },
+        {
+          ...prev[1],
+          percent: carbonHi !== null ? Math.round(carbonHi) : null,
+          lifespan: f.carbon?.lifespan ? `${f.carbon.lifespan} days` : prev[1].lifespan,
+        },
+        {
+          ...prev[2],
+          percent: uvHi !== null ? Math.round(uvHi) : null,
+          lifespan: f.uv?.lifespan ? `${f.uv.lifespan} days` : prev[2].lifespan,
+        },
+      ]);
+    }
+    if (Array.isArray(st.sensors)) {
+      setSensors(mapSensorsFromBackend(st.sensors));
+    }
+  }
+
+  function mapWorkOrder(wo) {
+    const cl = wo.checklist && typeof wo.checklist === 'object' ? wo.checklist : {};
+    const assignee = cl.assignee || cl.technician || wo.performed_by || '—';
+    const dueDate = cl.due_date || cl.date || wo.completed_at || wo.created_at || '—';
+    const priority = cl.priority || null;
+    const isCompleted = wo.status === 'COMPLETED' || wo.status === 'Completed';
+    return {
+      id: wo.id ? (typeof wo.id === 'string' && wo.id.startsWith('WO-') ? wo.id : `WO-${String(wo.id).padStart(4, '0')}`) : 'WO-0001',
+      title: wo.title || 'General Maintenance Task',
+      assignee,
+      dueDate,
+      priority,
+      status: isCompleted ? 'Completed' : (wo.status || 'In Progress'),
+      statusColor: isCompleted ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-sky-50 text-sky-700 border border-sky-200/80',
+      signedOffBy: wo.performed_by || '—',
+      notes: wo.notes || '',
+    };
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -213,28 +172,15 @@ export default function Maintenance() {
       try {
         const [st, woList] = await Promise.all([
           apiClient.get('/api/maintenance/status').catch(() => null),
-          apiClient.get('/api/maintenance/work-orders?limit=10').catch(() => null),
+          apiClient.get('/api/maintenance/work-orders?limit=20').catch(() => null),
         ]);
 
-        if (st && st.filter && isMounted) {
-          const health = Math.round(st.filter.healthIndex || 78);
-          setFilters((prev) => [
-            { ...prev[0], percent: health > 80 ? health : 78 },
-            { ...prev[1], percent: Math.round(health * 0.54) },
-            { ...prev[2], percent: Math.round(health * 0.83) },
-          ]);
+        if (st && isMounted) {
+          applyMaintenanceStatus(st);
         }
 
-        if (Array.isArray(woList) && woList.length > 0 && isMounted) {
-          setWorkOrders(woList.map((wo) => ({
-            id: wo.id ? (typeof wo.id === 'string' && wo.id.startsWith('WO-') ? wo.id : `WO-2025-${String(wo.id).padStart(3, '0')}`) : 'WO-2025-001',
-            title: wo.title || 'General Maintenance Task',
-            assignee: wo.performed_by || 'Process & Calibration Engineer',
-            dueDate: wo.completed_at || wo.created_at || 'Scheduled',
-            status: wo.status === 'COMPLETED' ? 'Completed' : (wo.status || 'In Progress'),
-            statusColor: wo.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-sky-50 text-sky-700 border border-sky-200/80',
-            signedOffBy: wo.performed_by || 'Verified Engineer',
-          })));
+        if (Array.isArray(woList) && isMounted) {
+          setWorkOrders(woList.map(mapWorkOrder));
         }
       } catch (err) {
         console.warn('Maintenance live fetch notice:', err);
@@ -252,19 +198,17 @@ export default function Maintenance() {
         box_id: 'BOX-001',
         task_type: logType,
         title: `${logType} — ${logSensor}`,
-        checklist: { date: logDate, technician: logTechnician, sensor: logSensor },
+        checklist: { date: logDate, technician: currentTechnician, sensor: logSensor },
         notes: logNote || 'Scheduled calibration logged via Maintenance Console',
       });
-      const newWo = {
-        id: res?.work_order_id ? `WO-${String(res.work_order_id).padStart(4, '0')}` : `WO-${Date.now().toString().slice(-4)}`,
+      const newWo = mapWorkOrder({
+        id: res?.work_order_id,
         title: `${logType} — ${logSensor}`,
-        assignee: logTechnician,
-        dueDate: logDate,
-        status: 'Completed',
-        statusColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-        signedOffBy: logTechnician,
-        notes: logNote || 'Scheduled calibration logged via Maintenance Console',
-      };
+        performed_by: res?.performed_by || currentTechnician,
+        status: 'COMPLETED',
+        checklist: res?.checklist || { date: logDate, technician: currentTechnician, sensor: logSensor },
+        notes: res?.notes || logNote || 'Scheduled calibration logged via Maintenance Console',
+      });
       setWorkOrders((prev) => [newWo, ...prev]);
       setLogNote('');
       setIsAddLogOpen(false);
@@ -285,16 +229,14 @@ export default function Maintenance() {
         checklist: { due_date: woDueDate, assignee: woAssignee, priority: woPriority },
         notes: woNote || `Work order assigned to ${woAssignee} due on ${woDueDate}`,
       });
-      const newWo = {
-        id: res?.work_order_id ? `WO-${String(res.work_order_id).padStart(4, '0')}` : `WO-${Date.now().toString().slice(-4)}`,
+      const newWo = mapWorkOrder({
+        id: res?.work_order_id,
         title: woTitle.trim(),
-        assignee: woAssignee,
-        dueDate: woDueDate,
-        status: 'Completed',
-        statusColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-        signedOffBy: woAssignee,
-        notes: woNote || `Work order assigned to ${woAssignee} due on ${woDueDate}`,
-      };
+        performed_by: res?.performed_by || currentTechnician,
+        status: 'COMPLETED',
+        checklist: res?.checklist || { due_date: woDueDate, assignee: woAssignee, priority: woPriority },
+        notes: res?.notes || woNote || `Work order assigned to ${woAssignee} due on ${woDueDate}`,
+      });
       setWorkOrders((prev) => [newWo, ...prev]);
       setIsWorkOrderDrawerOpen(false);
       setWoTitle('');
@@ -309,16 +251,36 @@ export default function Maintenance() {
     if (!calibModalSensor) return;
     const sensorId = calibModalSensor.backendId || calibModalSensor.id;
     try {
-      await apiClient.post(`/api/maintenance/calibrate/${encodeURIComponent(sensorId)}`, {
+      const res = await apiClient.post(`/api/maintenance/calibrate/${encodeURIComponent(sensorId)}`, {
         standard: calibStandard,
       });
-      setSensors((prev) =>
-        prev.map((s) =>
-          s.name === calibModalSensor.name
-            ? { ...s, last: new Date().toISOString().slice(0, 10), next: 'in 90 days', status: 'Calibrated', isDueSoon: false, drift: '+0.0%' }
-            : s
-        )
-      );
+      if (res?.data?.sensors) {
+        setSensors(
+          mapSensorsFromBackend(res.data.sensors).map((s) =>
+            s.id === sensorId
+              ? { ...s, technician: currentTechnician, lastStandard: res.standard || calibStandard }
+              : s
+          )
+        );
+      } else {
+        setSensors((prev) =>
+          prev.map((s) =>
+            s.id === calibModalSensor.id
+              ? {
+                  ...s,
+                  last: new Date().toISOString().slice(0, 10),
+                  next: 'in 90 days',
+                  status: 'Calibrated',
+                  isDueSoon: false,
+                  drift: '0.0%',
+                  technician: currentTechnician,
+                  lastStandard: calibStandard,
+                  spanGas: calibStandard,
+                }
+              : s
+          )
+        );
+      }
       showToast(`Sensor ${calibModalSensor.name} calibrated successfully ✓`);
       setCalibModalSensor(null);
     } catch (err) {
@@ -326,7 +288,13 @@ export default function Maintenance() {
     }
   }
 
-  function handleDownloadCertificate(sensorName) {
+  function handleDownloadCertificate(sensorOrName) {
+    const isObj = sensorOrName && typeof sensorOrName === 'object';
+    const sensorName = isObj ? sensorOrName.name : String(sensorOrName || 'Sensor');
+    const certTechnician = (isObj && sensorOrName.technician && sensorOrName.technician !== '—')
+      ? sensorOrName.technician
+      : currentTechnician;
+    const certStandard = (isObj && sensorOrName.lastStandard) ? sensorOrName.lastStandard : calibStandard;
     const issuedAt = new Date().toISOString().slice(0, 10);
     const certHtml = `<!DOCTYPE html>
 <html lang="en">
@@ -349,8 +317,8 @@ export default function Maintenance() {
   <table>
     <tr><td>Sensor / Record</td><td>${sensorName}</td></tr>
     <tr><td>Device Node</td><td>BOX-001 (Paint Spray Chamber 1)</td></tr>
-    <tr><td>Reference Standard</td><td>${calibStandard}</td></tr>
-    <tr><td>Calibration Technician</td><td>${logTechnician}</td></tr>
+    <tr><td>Reference Standard</td><td>${certStandard}</td></tr>
+    <tr><td>Calibration Technician</td><td>${certTechnician}</td></tr>
     <tr><td>Issued Date</td><td>${issuedAt}</td></tr>
     <tr><td>Verification Status</td><td><span class="badge">PASS / CALIBRATED</span></td></tr>
   </table>
@@ -427,12 +395,12 @@ export default function Maintenance() {
                 {f.name === 'HEPA filter' ? t('hepaFilter', 'HEPA filter') : f.name === 'Carbon filter' ? t('carbonFilter', 'Carbon filter') : t('uvLamp', 'UV lamp')}
               </span>
               <span className="text-[56px] font-bold text-[#131b2e] leading-none tabular-nums tracking-tight">
-                {f.percent}%
+                {f.percent !== null && f.percent !== undefined ? `${f.percent}%` : '—'}
               </span>
               <div className="w-full bg-[#e2e7ff] rounded-full h-1.5 overflow-hidden">
                 <div
                   className="bg-[#004ac6] h-1.5 rounded-full transition-all duration-500"
-                  style={{ width: `${f.percent}%` }}
+                  style={{ width: `${f.percent ?? 0}%` }}
                 />
               </div>
             </div>
