@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
+import { SettingsProvider } from './context/SettingsContext';
+import { LiveProvider } from './context/LiveContext';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardSkeleton from './components/DashboardSkeleton';
@@ -20,7 +22,6 @@ const Kiosk = lazy(() => import('./pages/Kiosk'));
 const EmissionsReport = lazy(() => import('./pages/EmissionsReport'));
 const AirQualityGuide = lazy(() => import('./pages/AirQualityGuide'));
 const Roles = lazy(() => import('./pages/Roles'));
-const SystemStates = lazy(() => import('./pages/SystemStates'));
 
 // RBAC Guard Component สำหรับป้องกันเส้นทาง URL โดยตรง
 function RoleProtectedRoute({ allowedRoles, children, fallback = "/" }) {
@@ -56,11 +57,6 @@ function AppContent() {
           <Route path="/roles" element={
             <RoleProtectedRoute allowedRoles={['admin', 'engineer']}>
               <Roles />
-            </RoleProtectedRoute>
-          } />
-          <Route path="/system-states" element={
-            <RoleProtectedRoute allowedRoles={['admin', 'engineer']}>
-              <SystemStates />
             </RoleProtectedRoute>
           } />
 
@@ -125,7 +121,11 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <LanguageProvider>
-          <AppContent />
+          <SettingsProvider>
+            <LiveProvider>
+              <AppContent />
+            </LiveProvider>
+          </SettingsProvider>
         </LanguageProvider>
       </AuthProvider>
     </BrowserRouter>

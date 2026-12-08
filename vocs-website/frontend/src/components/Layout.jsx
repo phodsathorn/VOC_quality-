@@ -2,16 +2,16 @@ import { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Box, Database, Wind, BookOpen, CalendarDays,
-  Settings, Bell, Wrench, Monitor, Factory, ShieldCheck, Layers,
+  Settings, Bell, Wrench, Monitor, Factory, ShieldCheck,
   AlertTriangle, ShieldAlert, Info, X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useLive } from '../context/LiveContext';
 import {
   isSoundEnabled, triggerAlertSound
 } from '../utils/soundAlert';
 import { formatOfflineAlertMessage } from '../utils/offlineAlertFormat';
-import apiClient from '../services/apiClient';
 
 import SidebarNav from './layout/SidebarNav';
 import HeaderBar from './layout/HeaderBar';
@@ -21,14 +21,13 @@ export default function Layout({ children }) {
   const location = useLocation();
   const { user, logout } = useAuth();
   const { lang } = useLanguage();
+  const { alerts, isDeviceOnline, loading: liveLoading, lastUpdated } = useLive();
   const [soundActive, setSoundActive] = useState(() => isSoundEnabled());
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
   const [criticalBannerAlert, setCriticalBannerAlert] = useState(null);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   const [toastAlert, setToastAlert] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isDeviceOnline, setIsDeviceOnline] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(() => new Date());
 
   const seenAlertIds = useRef(new Set());
   const isFirstRun = useRef(true);
@@ -54,108 +53,63 @@ export default function Layout({ children }) {
     const handleSoundToggle = (e) => {
       setSoundActive(e.detail.enabled);
     };
-    const handleAlertsUpdated = () => {
-      checkAlertsRef.current?.();
-    };
-    const handleDeviceStatus = (e) => {
-      if (typeof e.detail?.isOnline === 'boolean') {
-        setIsDeviceOnline(e.detail.isOnline);
-      }
-    };
     window.addEventListener('voc_sound_toggle', handleSoundToggle);
-    window.addEventListener('voc_alerts_updated', handleAlertsUpdated);
-    window.addEventListener('voc:device-status', handleDeviceStatus);
     return () => {
       window.removeEventListener('voc_sound_toggle', handleSoundToggle);
-      window.removeEventListener('voc_alerts_updated', handleAlertsUpdated);
-      window.removeEventListener('voc:device-status', handleDeviceStatus);
     };
   }, []);
 
-  const checkAlertsRef = useRef(null);
-
-  // Background Poller ตรวจสอบ Alert ใหม่และเล่นเสียงแจ้งเตือน
+  // Derive unread count, banner alert, and new-alert toast/sound from shared LiveContext stream
   useEffect(() => {
-    let timerId;
-    async function checkAlerts() {
-      try {
-        const [alertsData, latestData, devs] = await Promise.all([
-          apiClient.get('/api/alerts?limit=15').catch(() => null),
-          apiClient.get('/api/dashboard/latest?box_id=BOX-001').catch(() => null),
-          apiClient.get('/api/devices').catch(() => null),
-        ]);
+    if (liveLoading || !Array.isArray(alerts)) return;
 
-        if (latestData && typeof latestData === 'object') {
-          const online = latestData.is_online ?? ((latestData.status || '').toUpperCase() === 'ONLINE');
-          const stale = latestData.is_stale ?? !online;
-          setIsDeviceOnline(Boolean(online && !stale));
-        } else if (Array.isArray(devs)) {
-          const hasOnline = devs.some((d) => {
-            const online = d.is_online ?? ((d.status || '').toUpperCase() === 'ONLINE');
-            return Boolean(online && !d.is_stale);
-          });
-          setIsDeviceOnline(hasOnline);
-        }
+    const activeList = alerts.filter((a) => {
+      const s = String(a.status || '').toLowerCase();
+      return s === 'active' || s === 'open';
+    });
 
-        if (Array.isArray(alertsData)) {
-          const activeList = alertsData.filter((a) => a.status === 'Active');
-
-          const maxActiveId = activeList.reduce((mx, a) => Math.max(mx, Number(a.id) || 0), 0);
-          try {
-            localStorage.setItem('voc_latest_active_alert_id', String(maxActiveId));
-            if (locationPathRef.current === '/alerts') {
-              localStorage.setItem('voc_last_read_alert_id', String(maxActiveId));
-              setUnreadAlertsCount(0);
-            } else {
-              const lastReadId = Number(localStorage.getItem('voc_last_read_alert_id') || 0);
-              const unread = activeList.filter((a) => (Number(a.id) || 0) > lastReadId).length;
-              setUnreadAlertsCount(unread);
-            }
-          } catch {
-            setUnreadAlertsCount(activeList.length);
-          }
-
-          // Update critical alert banner
-          if (activeList.length > 0) {
-            const topCritical =
-              activeList.find((a) => a.level === 'Critical') ||
-              activeList.find((a) => a.level === 'High') ||
-              activeList[0];
-            setCriticalBannerAlert(topCritical);
-          } else {
-            setCriticalBannerAlert(null);
-          }
-
-          // ตรวจจับ Alert ใหม่เพื่อเล่นเสียง
-          if (isFirstRun.current) {
-            alertsData.forEach((a) => seenAlertIds.current.add(a.id));
-            isFirstRun.current = false;
-          } else {
-            const newActiveAlerts = activeList.filter((a) => !seenAlertIds.current.has(a.id));
-            if (newActiveAlerts.length > 0) {
-              const highestAlert =
-                newActiveAlerts.find((a) => a.level === 'Critical') ||
-                newActiveAlerts.find((a) => a.level === 'High') ||
-                newActiveAlerts[0];
-
-              triggerAlertSound(highestAlert.level);
-              setToastAlert(highestAlert);
-              newActiveAlerts.forEach((a) => seenAlertIds.current.add(a.id));
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Alert poller notice:', err);
-      } finally {
-        setLastUpdated(new Date());
+    const maxActiveId = activeList.reduce((mx, a) => Math.max(mx, Number(a.id) || 0), 0);
+    try {
+      localStorage.setItem('voc_latest_active_alert_id', String(maxActiveId));
+      if (locationPathRef.current === '/alerts') {
+        localStorage.setItem('voc_last_read_alert_id', String(maxActiveId));
+        setUnreadAlertsCount(0);
+      } else {
+        const lastReadId = Number(localStorage.getItem('voc_last_read_alert_id') || 0);
+        const unread = activeList.filter((a) => (Number(a.id) || 0) > lastReadId).length;
+        setUnreadAlertsCount(unread);
       }
+    } catch {
+      setUnreadAlertsCount(activeList.length);
     }
 
-    checkAlertsRef.current = checkAlerts;
-    checkAlerts();
-    timerId = setInterval(checkAlerts, 3000);
-    return () => clearInterval(timerId);
-  }, []);
+    if (activeList.length > 0) {
+      const topCritical =
+        activeList.find((a) => a.level === 'Critical') ||
+        activeList.find((a) => a.level === 'High') ||
+        activeList[0];
+      setCriticalBannerAlert(topCritical);
+    } else {
+      setCriticalBannerAlert(null);
+    }
+
+    if (isFirstRun.current) {
+      alerts.forEach((a) => seenAlertIds.current.add(a.id));
+      isFirstRun.current = false;
+    } else {
+      const newActiveAlerts = activeList.filter((a) => !seenAlertIds.current.has(a.id));
+      if (newActiveAlerts.length > 0) {
+        const highestAlert =
+          newActiveAlerts.find((a) => a.level === 'Critical') ||
+          newActiveAlerts.find((a) => a.level === 'High') ||
+          newActiveAlerts[0];
+
+        triggerAlertSound(highestAlert.level);
+        setToastAlert(highestAlert);
+        newActiveAlerts.forEach((a) => seenAlertIds.current.add(a.id));
+      }
+    }
+  }, [alerts, liveLoading]);
 
   // Toast Auto-dismiss
   useEffect(() => {
@@ -181,7 +135,6 @@ export default function Layout({ children }) {
     { key: 'emissions', name: 'Emissions', path: '/emissions', icon: Factory, roles: ['admin', 'engineer', 'operator', 'viewer'], isMore: true },
     { key: 'userGuide', name: 'User Guide', path: '/guide', icon: BookOpen, roles: ['admin', 'engineer', 'operator', 'viewer'], isMore: true },
     { key: 'roles', name: 'Roles & Policy', path: '/roles', icon: ShieldCheck, roles: ['admin', 'engineer'], isMore: true },
-    { key: 'systemStates', name: 'System States', path: '/system-states', icon: Layers, roles: ['admin', 'engineer'], isMore: true },
   ];
 
   const navItems = allNavItems.filter((item) => item.roles.includes(userRole));
