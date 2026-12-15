@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Radio, X } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { getUnitMode, setUnitMode } from '../../utils/ppmConverter';
 
 export default function TelemetryDrawer({
   isOpen,
@@ -12,6 +13,12 @@ export default function TelemetryDrawer({
   boxId,
 }) {
   const { t, isThai } = useLanguage();
+  const [unitMode, setLocalUnitMode] = useState(() => getUnitMode());
+
+  const handleUnitChange = (nextMode) => {
+    setLocalUnitMode(nextMode);
+    setUnitMode(nextMode);
+  };
 
   if (!isOpen) return null;
 
@@ -52,10 +59,33 @@ export default function TelemetryDrawer({
 
           {/* Drawer Body / Table Content */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-medium">
-                {t('realtimeProbeReadings')}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="inline-flex items-center rounded-xl bg-[#f2f3ff] p-1 border border-[#eaedff]" role="group" aria-label={isThai ? 'หน่วยแสดงผลเซนเซอร์' : 'Sensor display unit'}>
+                <button
+                  type="button"
+                  aria-pressed={unitMode === 'ppm'}
+                  onClick={() => handleUnitChange('ppm')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                    unitMode === 'ppm'
+                      ? 'bg-white text-[#004ac6] shadow-xs'
+                      : 'text-[#505f76] hover:text-[#131b2e]'
+                  }`}
+                >
+                  {isThai ? 'อ่านง่าย (ppm)' : 'Easy view (ppm)'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={unitMode === 'raw'}
+                  onClick={() => handleUnitChange('raw')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                    unitMode === 'raw'
+                      ? 'bg-white text-[#004ac6] shadow-xs'
+                      : 'text-[#505f76] hover:text-[#131b2e]'
+                  }`}
+                >
+                  {isThai ? 'ค่าดิบ (ADC / mV)' : 'Raw (ADC / mV)'}
+                </button>
+              </div>
               {hasFault ? (
                 <div className="flex items-center gap-1.5 text-[11px] text-red-700 font-medium">
                   <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
@@ -95,8 +125,19 @@ export default function TelemetryDrawer({
                         </div>
                       </td>
                       <td className="py-2.5 px-2.5 text-[#131b2e] text-xs font-medium leading-snug">{probe.target}</td>
-                      <td className="py-2.5 px-2.5 text-right font-medium tabular-nums whitespace-nowrap">{probe.val}</td>
-                      <td className="py-2.5 px-2.5 text-right text-[#505f76] tabular-nums whitespace-nowrap">{probe.thresh}</td>
+                      <td className="py-2.5 px-2.5 text-right font-medium tabular-nums whitespace-nowrap">
+                        {unitMode === 'ppm' && probe.ppmVal ? (
+                          <div className="flex flex-col items-end leading-tight">
+                            <span className="font-semibold text-[#131b2e]">{probe.ppmVal}</span>
+                            <span className="text-[10px] text-[#505f76] font-normal">{probe.val}</span>
+                          </div>
+                        ) : (
+                          probe.val
+                        )}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right text-[#505f76] tabular-nums whitespace-nowrap">
+                        {unitMode === 'ppm' && probe.ppmThresh ? probe.ppmThresh : probe.thresh}
+                      </td>
                       <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
@@ -132,7 +173,7 @@ export default function TelemetryDrawer({
                   reading?.recorded_at
                     ? new Date(reading.recorded_at).toLocaleTimeString()
                     : (isThai ? 'ไม่มีข้อมูล' : 'No data')
-                } · ${isThai ? 'ผ่านเกตเวย์ Modbus TCP' : 'via Modbus TCP gateway'}`}
+                } · ${isThai ? 'ผ่าน ESP32 Wi-Fi (HTTPS)' : 'via ESP32 Wi-Fi (HTTPS)'}`}
               </p>
             </div>
           </div>

@@ -16,6 +16,8 @@ export function buildProbe({
   minValid = null,
   maxValid = null,
   isThai = false,
+  ppmVal = null,
+  ppmThresh = null,
 }) {
   const hasValue =
     raw != null && Number.isFinite(Number(raw)) && !(id === 'PMS5003' && Number(raw) < 0);
@@ -37,5 +39,18 @@ export function buildProbe({
         ? (isThai ? 'เฝ้าระวัง' : 'Warning')
         : (isThai ? 'ปกติ' : 'Normal');
 
-  return { id, name, target, val: formatted, thresh, status, isFault, isWarning, hasValue, type };
+  return {
+    id,
+    name,
+    target,
+    val: formatted,
+    thresh,
+    ppmVal: hasValue && !isFault ? ppmVal : null,
+    ppmThresh,
+    status,
+    isFault,
+    isWarning,
+    hasValue,
+    type,
+  };
 }

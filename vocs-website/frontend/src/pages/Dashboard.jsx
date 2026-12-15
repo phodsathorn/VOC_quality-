@@ -14,6 +14,7 @@ import {
   isOpenAlertStatus,
 } from '../utils/offlineAlertFormat';
 import { buildProbe } from '../utils/probeStatus';
+import { convertAllToPpm, formatPpm } from '../utils/ppmConverter';
 
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
 import SolventRadarModal from './dashboard/SolventRadarModal';
@@ -263,9 +264,26 @@ export default function Dashboard() {
   const no2Limits = getLimit('no2', 2750, 2980);
   const nh3Limits = getLimit('nh3', 1000, 520);
 
+  // Estimated ppm conversion for all 7 analog gas channels (MQ-2/3/8/135 & MiCS-6814 CO/NO2/NH3)
+  const ppmEstimates = useMemo(
+    () =>
+      convertAllToPpm({
+        mq2: reading.mq2,
+        mq3: reading.mq3,
+        mq8: reading.mq8,
+        mq135: reading.mq135,
+        mics_co: reading.mics_co,
+        no2: reading.no2,
+        nh3: reading.nh3,
+      }),
+    [reading.mq2, reading.mq3, reading.mq8, reading.mq135, reading.mics_co, reading.no2, reading.nh3]
+  );
+
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
   const allProbes = useMemo(() => {
     const makeProbe = (opts) => buildProbe({ ...opts, isThai });
+    const fmtEstPpm = (key) =>
+      ppmEstimates?.[key]?.ppm != null ? `~${formatPpm(ppmEstimates[key].ppm)} ppm` : null;
 
     return [
       makeProbe({
@@ -303,6 +321,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 4090,
         type: 'MOS Gas',
+        ppmVal: fmtEstPpm('mq135'),
+        ppmThresh: '50 ppm',
       }),
       makeProbe({
         id: 'MQ-3',
@@ -315,6 +335,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 4090,
         type: 'MOS Gas',
+        ppmVal: fmtEstPpm('mq3'),
+        ppmThresh: '200 ppm',
       }),
       makeProbe({
         id: 'MQ-2',
@@ -327,6 +349,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 4090,
         type: 'MOS Gas',
+        ppmVal: fmtEstPpm('mq2'),
+        ppmThresh: '1,000 ppm',
       }),
       makeProbe({
         id: 'MQ-8',
@@ -339,6 +363,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 4090,
         type: 'MOS Gas',
+        ppmVal: fmtEstPpm('mq8'),
+        ppmThresh: '300 ppm',
       }),
       makeProbe({
         id: 'MiCS-6814 (CO)',
@@ -351,6 +377,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 3300,
         type: 'Multi-MEMS',
+        ppmVal: fmtEstPpm('mics_co'),
+        ppmThresh: '25 ppm',
       }),
       makeProbe({
         id: 'MiCS-6814 (NO₂)',
@@ -363,6 +391,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 3300,
         type: 'Multi-MEMS',
+        ppmVal: fmtEstPpm('no2'),
+        ppmThresh: '0.25 ppm',
       }),
       makeProbe({
         id: 'MiCS-6814 (NH₃)',
@@ -375,6 +405,8 @@ export default function Dashboard() {
         minValid: 5,
         maxValid: 3300,
         type: 'Multi-MEMS',
+        ppmVal: fmtEstPpm('nh3'),
+        ppmThresh: '25 ppm',
       }),
       makeProbe({
         id: 'PMS5003',
@@ -424,7 +456,7 @@ export default function Dashboard() {
     pm25Limits.warn, pm25Limits.crit, mq135Limits.warn, mq135Limits.crit,
     mq3Limits.warn, mq3Limits.crit, mq2Limits.warn, mq2Limits.crit,
     mq8Limits.warn, mq8Limits.crit, micsCoLimits.warn, micsCoLimits.crit,
-    no2Limits.warn, no2Limits.crit, nh3Limits.warn, nh3Limits.crit,
+    no2Limits.warn, no2Limits.crit, nh3Limits.warn, nh3Limits.crit, ppmEstimates,
   ]);
 
   const hasWarning = allProbes.some((p) => p.isWarning);
@@ -700,7 +732,7 @@ export default function Dashboard() {
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[13px] font-semibold text-[#505f76] uppercase tracking-wider">
-                {t('exhaustFan', 'Exhaust Fan')} (3 CH)
+                {isThai ? 'ระบบพัดลมระบายอากาศ' : 'VENTILATION FANS'}
               </span>
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
@@ -712,7 +744,7 @@ export default function Dashboard() {
             </div>
             <span className="text-[11px] text-[#505f76]">
               {canControlFans
-                ? (isThai ? 'คลิกปุ่มด้านล่างเพื่อเปิด/ปิดพัดลมแต่ละตัว' : 'Click pills below to toggle each fan')
+                ? (isThai ? 'แตะปุ่มด้านล่างเพื่อเปิด-ปิดพัดลมแต่ละตัว' : 'Tap below to control each ventilation fan')
                 : (isThai ? 'โหมดอ่านอย่างเดียว (ไม่มีสิทธิ์ควบคุมพัดลม)' : 'Read-only view (fan control restricted)')}
             </span>
           </div>
@@ -731,16 +763,35 @@ export default function Dashboard() {
             <p className="text-[11px] text-[#ba1a1a] font-medium leading-tight">{fanError}</p>
           )}
 
-          {/* Bottom Interactive 3-Fan Toggle Pills */}
+          {/* Bottom Interactive 3-Fan Toggle Pills (Plain-language labels for general users; pin info in tooltip) */}
           <div className="grid grid-cols-3 gap-1.5 pt-1">
             {[
-              { key: 'fan1', shortLabel: 'IN1', pin: 'G25', label: 'IN1 (G25)', active: fansState.fan1 },
-              { key: 'fan2', shortLabel: 'IN2', pin: 'G26', label: 'IN2 (G26)', active: fansState.fan2 },
-              { key: 'fan3', shortLabel: 'IN3', pin: 'G4', label: 'IN3 (G4)', active: fansState.fan3 },
+              {
+                key: 'fan1',
+                shortLabel: isThai ? 'ดูดเข้า' : 'Intake',
+                subLabel: isThai ? 'เข้าห้องวัด' : 'Transfer',
+                techLabel: 'IN1 · GPIO 25',
+                active: fansState.fan1,
+              },
+              {
+                key: 'fan2',
+                shortLabel: isThai ? 'ระบายออก' : 'Exhaust',
+                subLabel: isThai ? 'เป่าทิ้ง' : 'Vent out',
+                techLabel: 'IN2 · GPIO 26',
+                active: fansState.fan2,
+              },
+              {
+                key: 'fan3',
+                shortLabel: isThai ? 'กวนอากาศ' : 'Circulate',
+                subLabel: isThai ? 'กล่องสาร' : 'Chamber 1',
+                techLabel: 'IN3 · GPIO 4',
+                active: fansState.fan3,
+              },
             ].map((f) => (
               <button
                 key={f.key}
                 type="button"
+                aria-pressed={Boolean(f.active)}
                 disabled={!canControlFans || fanBusy}
                 onClick={() => handleQuickToggleFan(f.key)}
                 className={`px-1.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all flex flex-col items-center justify-center gap-0.5 ${
@@ -752,15 +803,15 @@ export default function Dashboard() {
                 }`}
                 title={
                   canControlFans
-                    ? (isThai ? `คลิกเพื่อสลับสถานะ ${f.label}` : `Click to toggle ${f.label}`)
-                    : (isThai ? `${f.label} (อ่านอย่างเดียว)` : `${f.label} (read-only)`)
+                    ? (isThai ? `คลิกเพื่อเปิด-ปิด พัดลม${f.shortLabel} (${f.techLabel})` : `Toggle ${f.shortLabel} fan (${f.techLabel})`)
+                    : (isThai ? `พัดลม${f.shortLabel} (${f.techLabel}) — อ่านอย่างเดียว` : `${f.shortLabel} fan (${f.techLabel}) — read-only`)
                 }
               >
                 <span className="flex items-center gap-1 leading-tight">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${f.active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
                   <span>{f.shortLabel}</span>
                 </span>
-                <span className="text-[9.5px] opacity-75 leading-tight">{f.pin}</span>
+                <span className="text-[9.5px] opacity-75 leading-tight">{f.subLabel}</span>
               </button>
             ))}
           </div>

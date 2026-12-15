@@ -290,13 +290,13 @@ export const MICS_CURVES = {
 // ═══════════════════════════════════════════════════════════
 // ค่าเหล่านี้มาจากค่าเฉลี่ยตอนเครื่องทำงานในอากาศบริสุทธิ์
 export const DEFAULT_R0 = {
-  mq2:     550,     // ADC (0–4095)
-  mq3:     570,     // ADC (0–4095)
-  mq8:     1080,    // ADC (0–4095)
-  mq135:   670,     // ADC (0–4095)
-  mics_co: 2600,    // mV  (Pull-up 100kΩ -> 3.3V ในอากาศสะอาด)
-  no2:     890,     // mV  (Pull-up 10kΩ  -> 3.3V ในอากาศสะอาด)
-  nh3:     2500,    // mV  (Pull-up 100kΩ -> 3.3V ในอากาศสะอาด)
+  mq2:     400,     // ADC (BOX-001 clean air, RL_eff=952Ω)
+  mq3:     435,     // ADC (BOX-001 clean air, RL_eff=6061Ω)
+  mq8:     900,     // ADC (BOX-001 clean air, RL_eff=943Ω)
+  mq135:   430,     // ADC (BOX-001 clean air, RL_eff=943Ω)
+  mics_co: 2896,    // mV  (Pull-up 100kΩ -> 3.24V ในอากาศสะอาด BOX-001)
+  no2:     2408,    // mV  (Pull-up 10kΩ  -> 3.24V ในอากาศสะอาด BOX-001)
+  nh3:     1794,    // mV  (Pull-up 100kΩ -> 3.24V ในอากาศสะอาด BOX-001)
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -330,9 +330,9 @@ export function resetBaseline() {
 // ═══════════════════════════════════════════════════════════
 export function getUnitMode() {
   try {
-    return localStorage.getItem(UNIT_MODE_KEY) || 'raw';
+    return localStorage.getItem(UNIT_MODE_KEY) || 'ppm';
   } catch {
-    return 'raw';
+    return 'ppm';
   }
 }
 
