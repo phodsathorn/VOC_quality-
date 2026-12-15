@@ -252,14 +252,16 @@ export default function Dashboard() {
     [data?.probe_statuses, settingsThresholds]
   );
 
-  const tvocLimits = getLimit('tvoc', 200, 400);
-  const eco2Limits = getLimit('eco2', 1500, 2500);
-  const pm25Limits = getLimit('pm25', 35, 75);
-  const mq135Limits = getLimit('mq135', 1200, 2000);
-  const mq3Limits = getLimit('mq3', 1200, 2000);
-  const mq2Limits = getLimit('mq2', 1200, 2000);
-  const mq8Limits = getLimit('mq8', 1000, 1800);
-  const micsLimits = getLimit('mics', 450, 300);
+  const tvocLimits = getLimit('tvoc', 220, 660);
+  const eco2Limits = getLimit('eco2', 1000, 2000);
+  const pm25Limits = getLimit('pm25', 37.5, 75);
+  const mq135Limits = getLimit('mq135', 900, 1450);
+  const mq3Limits = getLimit('mq3', 1000, 1700);
+  const mq2Limits = getLimit('mq2', 1050, 1650);
+  const mq8Limits = getLimit('mq8', 1350, 2000);
+  const micsCoLimits = getLimit('mics', 2250, 1600);
+  const no2Limits = getLimit('no2', 2750, 2980);
+  const nh3Limits = getLimit('nh3', 1000, 520);
 
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
   const allProbes = useMemo(() => {
@@ -344,8 +346,8 @@ export default function Dashboard() {
         target: isThai ? 'คาร์บอนมอนอกไซด์ (CO)' : 'Carbon Monoxide (CO)',
         raw: reading.mics_co,
         unit: 'mV',
-        warn: micsLimits.warn,
-        crit: micsLimits.crit,
+        warn: micsCoLimits.warn,
+        crit: micsCoLimits.crit,
         minValid: 5,
         maxValid: 3300,
         type: 'Multi-MEMS',
@@ -356,8 +358,8 @@ export default function Dashboard() {
         target: isThai ? 'ไนโตรเจนไดออกไซด์ (NO₂)' : 'Nitrogen Dioxide (NO₂)',
         raw: reading.no2,
         unit: 'mV',
-        warn: micsLimits.warn,
-        crit: micsLimits.crit,
+        warn: no2Limits.warn,
+        crit: no2Limits.crit,
         minValid: 5,
         maxValid: 3300,
         type: 'Multi-MEMS',
@@ -368,8 +370,8 @@ export default function Dashboard() {
         target: isThai ? 'แอมโมเนีย (NH₃)' : 'Ammonia (NH₃)',
         raw: reading.nh3,
         unit: 'mV',
-        warn: micsLimits.warn,
-        crit: micsLimits.crit,
+        warn: nh3Limits.warn,
+        crit: nh3Limits.crit,
         minValid: 5,
         maxValid: 3300,
         type: 'Multi-MEMS',
@@ -421,7 +423,8 @@ export default function Dashboard() {
     tvocLimits.warn, tvocLimits.crit, eco2Limits.warn, eco2Limits.crit,
     pm25Limits.warn, pm25Limits.crit, mq135Limits.warn, mq135Limits.crit,
     mq3Limits.warn, mq3Limits.crit, mq2Limits.warn, mq2Limits.crit,
-    mq8Limits.warn, mq8Limits.crit, micsLimits.warn, micsLimits.crit,
+    mq8Limits.warn, mq8Limits.crit, micsCoLimits.warn, micsCoLimits.crit,
+    no2Limits.warn, no2Limits.crit, nh3Limits.warn, nh3Limits.crit,
   ]);
 
   const hasWarning = allProbes.some((p) => p.isWarning);

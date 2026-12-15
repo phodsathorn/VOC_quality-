@@ -35,3 +35,25 @@
 - **Backend Automated Tests (`vocs-website/backend`):** `./venv/bin/python -m unittest discover -s tests` → **ผ่าน `55 / 55`**
 - **Frontend Tests / Lint / Build (`vocs-website/frontend`):** `npm run test` (**`27 / 27` ผ่าน**), `oxlint` (**`0 errors`**), `vite build` (**`✓ built`**)
 - **Hardware Flash:** คอมไพล์และแฟลช `voc_esp32.ino` ลง ESP32 (`/dev/cu.usbserial-0001`, `PartitionScheme=min_spiffs`) สำเร็จ (`64%` Flash, `17%` RAM)
+
+---
+
+## อัปเดตเวลา 23:58 ICT — การคำนวณและปรับเทียบเกณฑ์แจ้งเตือน (Thresholds) ทั้ง 12 ช่องตาม Datasheet จริงและฟิสิกส์วงจร `BOX-001`
+
+### สาเหตุที่หน้าเว็บขึ้น `Warning` สีเหลืองบน `MiCS-6814` ในอากาศสะอาด
+- วงจร `MiCS-6814` แบบ Pull-up `3.3V` (`100 kΩ / 10 kΩ / 100 kΩ`, `V_DD = 3.24 V`, `ADS1115 R_in = 6.0 MΩ`) ให้แรงดันอากาศสะอาดสูงตามฟิสิกส์ ($V_s = V_{\text{DD}} \frac{R_s \parallel R_{\text{in}}}{R_p + (R_s \parallel R_{\text{in}})}$): `CO ≈ 2,896 mV` ($R_0 \approx 979\text{ k}\Omega$), `NO₂ ≈ 2,408 mV` ($R_0 \approx 29.1\text{ k}\Omega$), `NH₃ ≈ 1,794 mV` ($R_0 \approx 126.7\text{ k}\Omega$)
+- เดิมเกณฑ์ใน Backend/Frontend รวม `MiCS-6814` ไว้เป็นคีย์เดียว (`mics`) และใช้เกณฑ์เก่าก่อนเปลี่ยนวงจร ซึ่งขัดกับทิศทางฟิสิกส์จริงเพราะ `CO` และ `NH₃` เป็น **Reducing Gas (Active-Low: เจอแก๊ส → `mV` ลดลง)** ส่วน `NO₂` เป็น **Oxidizing Gas (Active-High: เจอแก๊ส → `mV` เพิ่มขึ้น)**
+
+### ตารางเกณฑ์ที่คำนวณใหม่จาก Datasheet ผู้ผลิตและมาตรฐานความปลอดภัย (อัปเดตใน `main.py`, `SettingsContext.jsx`, `Settings.jsx`, `Dashboard.jsx`)
+| ช่องเซนเซอร์ | ขั้วการตอบสนอง | เกณฑ์ Warning | เกณฑ์ Critical | แหล่งอ้างอิง Datasheet / มาตรฐาน |
+|---|---|---:|---:|---|
+| **`CCS811` TVOC** | Active-High (`≥`) | `220 ppb` | `660 ppb` | German UBA / WHO IAQ Level 2→3 / Level 4 |
+| **`CCS811` eCO₂** | Active-High (`≥`) | `1,000 ppm` | `2,000 ppm` | ASHRAE 62.1 / EN 16798 IAQ |
+| **`PMS5003` PM2.5** | Active-High (`≥`) | `37.5 µg/m³` | `75 µg/m³` | Thailand PCD 24-hr Standard |
+| **`MQ-2`** (`RL_eff = 952.3 Ω`) | Active-High (`≥`) | `1,050 ADC` | `1,650 ADC` | Hanwei MQ-2 (`Rs/R0 = 0.30 / 0.15` ≈ 1,000 / 3,000 ppm LPG) |
+| **`MQ-3`** (`RL_eff = 6,060.6 Ω`) | Active-High (`≥`) | `1,000 ADC` | `1,700 ADC` | Hanwei MQ-3 (`Rs/R0 = 0.35 / 0.15` ≈ 200 / 750 ppm Alcohol) |
+| **`MQ-8`** (`RL_eff = 943.0 Ω`) | Active-High (`≥`) | `1,350 ADC` | `2,000 ADC` | Hanwei MQ-8 (`Rs/R0 = 0.50 / 0.25` ≈ 300 / 1,000 ppm H₂) |
+| **`MQ-135`** (`RL_eff = 943.0 Ω`) | Active-High (`≥`) | `900 ADC` | `1,450 ADC` | Hanwei MQ-135 (`Rs/R0 = 0.40 / 0.20` ≈ 50 / 200 ppm NH₃/VOC) |
+| **`MiCS-6814` CO** (`100 kΩ` PU) | **Active-Low (`≤`)** | **`2,250 mV`** | **`1,600 mV`** | SGX MiCS-6814 RED (`Rs/R0 = 0.25 / 0.10` ≈ 25–35 / 100 ppm CO ACGIH/NIOSH) |
+| **`MiCS-6814` NO₂** (`10 kΩ` PU) | **Active-High (`≥`)** | **`2,750 mV`** | **`2,980 mV`** | SGX MiCS-6814 OX (`Rs/R0 = 2.0 / 4.0` ≈ 0.25 / 1.0 ppm NO₂) |
+| **`MiCS-6814` NH₃** (`100 kΩ` PU) | **Active-Low (`≤`)** | **`1,000 mV`** | **`520 mV`** | SGX MiCS-6814 NH₃ (`Rs/R0 = 0.35 / 0.15` ≈ 25 / 100 ppm NH₃ ACGIH TLV) |

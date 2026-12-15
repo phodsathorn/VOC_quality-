@@ -170,26 +170,30 @@ _in_memory_work_orders = []
 # THRESHOLDS & PERSISTENT SYSTEM CONFIGURATION (แก้ไขและจำค่าถาวรใน DB)
 # ==================================================================
 THRESHOLDS = {
-    "tvoc":  {"warn": 200,  "critical": 400,  "duration": 15, "hyst": 20},   # ppb (CCS811)
-    "pm25":  {"warn": 35,   "critical": 75,   "duration": 10, "hyst": 5},    # ug/m3 (PMS5003)
-    "eco2":  {"warn": 1500, "critical": 2500, "duration": 20, "hyst": 100},  # ppm (CCS811)
-    "mq3":   {"warn": 1200, "critical": 2000, "duration": 15, "hyst": 50},   # ADC counts (Alcohol/Solvent)
-    "mq135": {"warn": 1200, "critical": 2000, "duration": 15, "hyst": 50},   # ADC counts (NH3/VOC)
-    "mq2":   {"warn": 1200, "critical": 2000, "duration": 10, "hyst": 50},   # ADC counts (Combustibles/Smoke)
-    "mq8":   {"warn": 1000, "critical": 1800, "duration": 15, "hyst": 40},   # ADC counts (Hydrogen)
-    "mics":  {"warn": 450,  "critical": 300,  "duration": 15, "hyst": 25},   # mV (MiCS-6814, lower = higher gas)
+    "tvoc":  {"warn": 220,  "critical": 660,  "duration": 15, "hyst": 20},   # ppb (CCS811 — UBA/WHO IAQ Level 2->3 / Level 4)
+    "pm25":  {"warn": 37.5, "critical": 75,   "duration": 10, "hyst": 5},    # ug/m3 (PMS5003 — Thailand PCD 24-hr standard)
+    "eco2":  {"warn": 1000, "critical": 2000, "duration": 20, "hyst": 100},  # ppm (CCS811 — ASHRAE 62.1 IAQ)
+    "mq3":   {"warn": 1000, "critical": 1700, "duration": 15, "hyst": 50},   # ADC (Hanwei MQ-3, RL=8.0k||25k, Rs/R0=0.35/0.15)
+    "mq135": {"warn": 900,  "critical": 1450, "duration": 15, "hyst": 50},   # ADC (Hanwei MQ-135, RL=0.98k||25k, Rs/R0=0.40/0.20)
+    "mq2":   {"warn": 1050, "critical": 1650, "duration": 10, "hyst": 50},   # ADC (Hanwei MQ-2, RL=0.99k||25k, Rs/R0=0.30/0.15)
+    "mq8":   {"warn": 1350, "critical": 2000, "duration": 15, "hyst": 40},   # ADC (Hanwei MQ-8, RL=0.98k||25k, Rs/R0=0.50/0.25)
+    "mics":  {"warn": 2250, "critical": 1600, "duration": 15, "hyst": 50},   # mV (MiCS-6814 CO RED 100k PU, Active-Low: Rs/R0=0.25/0.10)
+    "no2":   {"warn": 2750, "critical": 2980, "duration": 15, "hyst": 40},   # mV (MiCS-6814 NO2 OX 10k PU, Active-High: Rs/R0=2.0/4.0)
+    "nh3":   {"warn": 1000, "critical": 520,  "duration": 15, "hyst": 40},   # mV (MiCS-6814 NH3 100k PU, Active-Low: Rs/R0=0.35/0.15)
 }
 
 _SYSTEM_CONFIG_STATE: dict = {
     "thresholds": {
-        "mq3":   {"name": "1. MQ-3 (GPIO 36)",    "sub": "Alcohol & Solvent",   "warn": 1200, "crit": 2000, "duration": 15, "hyst": 50, "unit": "ADC"},
-        "mq135": {"name": "2. MQ-135 (GPIO 39)",  "sub": "Ammonia & VOC Air",   "warn": 1200, "crit": 2000, "duration": 15, "hyst": 50, "unit": "ADC"},
-        "mq2":   {"name": "3. MQ-2 (GPIO 33)",    "sub": "Combustible & Smoke", "warn": 1200, "crit": 2000, "duration": 10, "hyst": 50, "unit": "ADC"},
-        "mq8":   {"name": "4. MQ-8 (GPIO 34)",    "sub": "Hydrogen Gas (H2)",   "warn": 1000, "crit": 1800, "duration": 15, "hyst": 40, "unit": "ADC"},
-        "tvoc":  {"name": "5. CCS811 TVOC (I2C)", "sub": "Total VOC",           "warn": 200,  "crit": 400,  "duration": 15, "hyst": 20, "unit": "ppb"},
-        "eco2":  {"name": "6. CCS811 eCO2 (I2C)", "sub": "Equivalent CO2",      "warn": 1500, "crit": 2500, "duration": 20, "hyst": 100,"unit": "ppm"},
-        "pm25":  {"name": "7. PMS5003 PM2.5",     "sub": "Fine Particulate",    "warn": 35,   "crit": 75,   "duration": 10, "hyst": 5,  "unit": "µg/m³"},
-        "mics":  {"name": "8. MiCS-6814 (ADS1115)","sub": "CO / NO2 / NH3",     "warn": 450,  "crit": 300,  "duration": 15, "hyst": 25, "unit": "mV"},
+        "mq3":   {"name": "1. MQ-3 (GPIO 36)",        "sub": "Alcohol & Solvent",            "warn": 1000, "crit": 1700, "duration": 15, "hyst": 50,  "unit": "ADC"},
+        "mq135": {"name": "2. MQ-135 (GPIO 39)",      "sub": "Ammonia & VOC Air",            "warn": 900,  "crit": 1450, "duration": 15, "hyst": 50,  "unit": "ADC"},
+        "mq2":   {"name": "3. MQ-2 (GPIO 33)",        "sub": "Combustible & Smoke",          "warn": 1050, "crit": 1650, "duration": 10, "hyst": 50,  "unit": "ADC"},
+        "mq8":   {"name": "4. MQ-8 (GPIO 34)",        "sub": "Hydrogen Gas (H2)",            "warn": 1350, "crit": 2000, "duration": 15, "hyst": 40,  "unit": "ADC"},
+        "tvoc":  {"name": "5. CCS811 TVOC (I2C)",     "sub": "Total VOC (UBA/WHO)",          "warn": 220,  "crit": 660,  "duration": 15, "hyst": 20,  "unit": "ppb"},
+        "eco2":  {"name": "6. CCS811 eCO2 (I2C)",     "sub": "Equivalent CO2 (ASHRAE)",      "warn": 1000, "crit": 2000, "duration": 20, "hyst": 100, "unit": "ppm"},
+        "pm25":  {"name": "7. PMS5003 PM2.5",         "sub": "Fine Particulate (PCD 24h)",   "warn": 37.5, "crit": 75,   "duration": 10, "hyst": 5,   "unit": "µg/m³"},
+        "mics":  {"name": "8a. MiCS-6814 CO (A0)",    "sub": "CO Reducing (100k PU, ≤mV)",   "warn": 2250, "crit": 1600, "duration": 15, "hyst": 50,  "unit": "mV"},
+        "no2":   {"name": "8b. MiCS-6814 NO2 (A1)",   "sub": "NO2 Oxidizing (10k PU, ≥mV)",  "warn": 2750, "crit": 2980, "duration": 15, "hyst": 40,  "unit": "mV"},
+        "nh3":   {"name": "8c. MiCS-6814 NH3 (A2)",   "sub": "NH3 Reducing (100k PU, ≤mV)",  "warn": 1000, "crit": 520,  "duration": 15, "hyst": 40,  "unit": "mV"},
     },
     "lineConfig": {
         "token": os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip(),

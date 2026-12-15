@@ -5,14 +5,16 @@ import apiClient from '../services/apiClient';
 export const SETTINGS_STORAGE_KEY = 'voc_system_settings_v2';
 
 export const DEFAULT_THRESHOLDS = {
-  mq3:   { name: '1. MQ-3 (GPIO 36)',      sub: 'Alcohol & Solvent',   warn: 1200, crit: 2000, duration: 15, hyst: 50,  unit: 'ADC' },
-  mq135: { name: '2. MQ-135 (GPIO 39)',    sub: 'Ammonia & VOC Air',   warn: 1200, crit: 2000, duration: 15, hyst: 50,  unit: 'ADC' },
-  mq2:   { name: '3. MQ-2 (GPIO 33)',      sub: 'Combustible & Smoke', warn: 1200, crit: 2000, duration: 10, hyst: 50,  unit: 'ADC' },
-  mq8:   { name: '4. MQ-8 (GPIO 34)',      sub: 'Hydrogen Gas (H2)',   warn: 1000, crit: 1800, duration: 15, hyst: 40,  unit: 'ADC' },
-  tvoc:  { name: '5. CCS811 TVOC (I2C)',   sub: 'Total VOC',           warn: 200,  crit: 400,  duration: 15, hyst: 20,  unit: 'ppb' },
-  eco2:  { name: '6. CCS811 eCO2 (I2C)',   sub: 'Equivalent CO2',      warn: 1500, crit: 2500, duration: 20, hyst: 100, unit: 'ppm' },
-  pm25:  { name: '7. PMS5003 PM2.5',       sub: 'Fine Particulate',    warn: 35,   crit: 75,   duration: 10, hyst: 5,   unit: 'µg/m³' },
-  mics:  { name: '8. MiCS-6814 (ADS1115)', sub: 'CO / NO2 / NH3',      warn: 450,  crit: 300,  duration: 15, hyst: 25,  unit: 'mV' },
+  mq3:   { name: '1. MQ-3 (GPIO 36)',      sub: 'Alcohol & Solvent',          warn: 1000, crit: 1700, duration: 15, hyst: 50,  unit: 'ADC' },
+  mq135: { name: '2. MQ-135 (GPIO 39)',    sub: 'Ammonia & VOC Air',          warn: 900,  crit: 1450, duration: 15, hyst: 50,  unit: 'ADC' },
+  mq2:   { name: '3. MQ-2 (GPIO 33)',      sub: 'Combustible & Smoke',        warn: 1050, crit: 1650, duration: 10, hyst: 50,  unit: 'ADC' },
+  mq8:   { name: '4. MQ-8 (GPIO 34)',      sub: 'Hydrogen Gas (H2)',          warn: 1350, crit: 2000, duration: 15, hyst: 40,  unit: 'ADC' },
+  tvoc:  { name: '5. CCS811 TVOC (I2C)',   sub: 'Total VOC (UBA/WHO)',        warn: 220,  crit: 660,  duration: 15, hyst: 20,  unit: 'ppb' },
+  eco2:  { name: '6. CCS811 eCO2 (I2C)',   sub: 'Equivalent CO2 (ASHRAE)',    warn: 1000, crit: 2000, duration: 20, hyst: 100, unit: 'ppm' },
+  pm25:  { name: '7. PMS5003 PM2.5',       sub: 'Fine Particulate (PCD 24h)', warn: 37.5, crit: 75,   duration: 10, hyst: 5,   unit: 'µg/m³' },
+  mics:  { name: '8a. MiCS-6814 CO (A0)',  sub: 'CO Reducing (100k PU, ≤mV)', warn: 2250, crit: 1600, duration: 15, hyst: 50,  unit: 'mV' },
+  no2:   { name: '8b. MiCS-6814 NO2 (A1)', sub: 'NO2 Oxidizing (10k PU, ≥mV)',warn: 2750, crit: 2980, duration: 15, hyst: 40,  unit: 'mV' },
+  nh3:   { name: '8c. MiCS-6814 NH3 (A2)', sub: 'NH3 Reducing (100k PU, ≤mV)',warn: 1000, crit: 520,  duration: 15, hyst: 40,  unit: 'mV' },
 };
 
 export const DEFAULT_LINE_CONFIG = {
