@@ -30,11 +30,171 @@ const BASELINE_KEY  = 'voc_r0_baseline';
 const UNIT_MODE_KEY = 'voc_enose_unit';
 
 // ═══════════════════════════════════════════════════════════
-// ค่าคงที่ของวงจร
+// ค่าคงที่ของวงจรจริง (Circuit Design v2: Voltage Divider 10kΩ / 15kΩ + ADS1115)
 // ═══════════════════════════════════════════════════════════
-const VC = 5.0;         // แรงดันเลี้ยงโมดูล MQ (5V)
-const VREF = 3.3;       // แรงดันอ้างอิง ADC ของ ESP32
-const ADC_MAX = 4095;   // 12-bit ADC
+export const VC = 5.0;                       // แรงดันเลี้ยงโมดูล MQ (5.0V)
+export const VREF = 3.3;                     // แรงดันอ้างอิงเต็มสเกลของ ESP32 ADC (3.3V)
+export const ADC_MAX = 4095;                 // 12-bit ADC
+export const MQ_DIVIDER_R1_OHM = 10000;      // ตัวต้านทานแบ่งแรงดันด้านบน 10 kΩ
+export const MQ_DIVIDER_R2_OHM = 15000;      // ตัวต้านทานแบ่งแรงดันลงกราวด์ 15 kΩ
+export const MQ_DIVIDER_GAIN =
+  MQ_DIVIDER_R2_OHM / (MQ_DIVIDER_R1_OHM + MQ_DIVIDER_R2_OHM); // 15 / 25 = 0.6
+export const MQ_BOARD_RL_OHM = 10000;        // ค่ามาตรฐานทั่วไปเมื่อยังไม่ระบุช่อง (10 kΩ)
+export const MQ_DIVIDER_TOTAL_OHM = MQ_DIVIDER_R1_OHM + MQ_DIVIDER_R2_OHM; // 25 kΩ
+export const MQ_EFFECTIVE_RL_OHM =
+  (MQ_BOARD_RL_OHM * MQ_DIVIDER_TOTAL_OHM) /
+  (MQ_BOARD_RL_OHM + MQ_DIVIDER_TOTAL_OHM); // 10k || 25k ≈ 7,142.86 Ω
+
+// ค่าความต้านทานโหลดบนบอร์ดโมดูลจริง (วัดด้วยมัลติมิเตอร์คร่อมขา AOUT ↔ GND ขณะถอดลอยวันที่ 2026-12-14)
+export const MQ_BOARD_RL_OHMS = {
+  mq3: 8000,   // MQ-3: วัดจริง 8.00 kΩ -> RL_eff ≈ 6,060.61 Ω
+  mq2: 990,    // MQ-2: วัดจริง 0.99 kΩ (SMD 102) -> RL_eff ≈ 952.29 Ω
+  mq8: 980,    // MQ-8: วัดจริง 0.98 kΩ (SMD 102) -> RL_eff ≈ 943.03 Ω
+  mq135: 980,  // MQ-135: วัดจริง 0.98 kΩ (SMD 102) -> RL_eff ≈ 943.03 Ω
+};
+
+export function resolveMqChannelKey(channelOrLabel) {
+  if (!channelOrLabel || typeof channelOrLabel !== 'string') return null;
+  const s = channelOrLabel.toLowerCase();
+  if (s.includes('135')) return 'mq135';
+  if (s.includes('mq3') || s.includes('mq-3')) return 'mq3';
+  if (s.includes('mq2') || s.includes('mq-2')) return 'mq2';
+  if (s.includes('mq8') || s.includes('mq-8')) return 'mq8';
+  return null;
+}
+
+export function getMqEffectiveRlOhm(channelOrRlEff = MQ_EFFECTIVE_RL_OHM) {
+  if (typeof channelOrRlEff === 'string') {
+    const key = resolveMqChannelKey(channelOrRlEff);
+    const rlBoard = key ? MQ_BOARD_RL_OHMS[key] : MQ_BOARD_RL_OHM;
+    return (rlBoard * MQ_DIVIDER_TOTAL_OHM) / (rlBoard + MQ_DIVIDER_TOTAL_OHM);
+  }
+  const num = Number(channelOrRlEff);
+  return Number.isFinite(num) && num > 0 ? num : MQ_EFFECTIVE_RL_OHM;
+}
+
+export const MQ_EFFECTIVE_RL_OHMS = {
+  mq3: getMqEffectiveRlOhm('mq3'),
+  mq2: getMqEffectiveRlOhm('mq2'),
+  mq8: getMqEffectiveRlOhm('mq8'),
+  mq135: getMqEffectiveRlOhm('mq135'),
+};
+
+// ค่าตัวต้านทาน Pull-up มาตรฐานของ CJMCU-6814 (ต่อขึ้น 3.3V เข้า ADS1115)
+export const MICS_PULLUP_OHMS = {
+  mics_co: 100000, // 100 kΩ (A0)
+  no2: 10000,      // 10 kΩ  (A1 — ให้ V0 ≈ 890 mV ขณะอุ่นฮีตเตอร์)
+  nh3: 100000,     // 100 kΩ (A2)
+};
+export const ADS1115_RIN_GAIN_ONE_OHM = 6000000;      // 6.0 MΩ ที่ GAIN_ONE (±4.096V)
+export const ADS1115_RIN_TWOTHIRDS_OHM = 10000000;    // 10.0 MΩ ที่ GAIN_TWOTHIRDS (±6.144V)
+export const DEFAULT_MICS_VDD_MV = 3300;              // แรงดันไฟเลี้ยง Pull-up เริ่มต้น (อ่านสดจาก A3 ได้)
+
+/**
+ * แปลงค่า ADC (0–4095) เป็นแรงดันที่ขา ESP32 ADC (0–3.30V)
+ */
+export function mqAdcToVadc(adc) {
+  if (adc == null || adc <= 0) return 0;
+  return Math.min((Number(adc) / ADC_MAX) * VREF, VREF);
+}
+
+/**
+ * แปลงค่า ADC (0–4095) ย้อนกลับผ่านวงจรแบ่งแรงดัน 10kΩ/15kΩ (gain = 0.6)
+ * ให้เป็นแรงดันจริงที่ขา AOUT ของโมดูล MQ (0–4.99V)
+ */
+export function mqAdcToVaout(adc) {
+  const vAdc = mqAdcToVadc(adc);
+  if (vAdc <= 0) return 0;
+  return Math.min(vAdc / MQ_DIVIDER_GAIN, VC - 0.01);
+}
+
+/**
+ * คำนวณความต้านทานเซนเซอร์ MQ (Rs, หน่วย Ω) จากแรงดันจริงที่ขา AOUT
+ * โดยคิดความต้านทานโหลดสมมูล RL_eff = RL_board || (R1 + R2) ≈ 7,142.86 Ω
+ */
+export function mqVaoutToRs(vAout, rlEffOrChannel = MQ_EFFECTIVE_RL_OHM) {
+  if (!vAout || vAout <= 0.01) return 0;
+  const rlEff = getMqEffectiveRlOhm(rlEffOrChannel);
+  const clamped = Math.min(Number(vAout), VC - 0.01);
+  return rlEff * ((VC - clamped) / clamped);
+}
+
+/**
+ * คำนวณความต้านทานเซนเซอร์ MQ (Rs, หน่วย Ω) จากค่า ADC โดยตรง
+ */
+export function mqAdcToRs(adc, channelKey = MQ_EFFECTIVE_RL_OHM) {
+  const vAout = mqAdcToVaout(adc);
+  return mqVaoutToRs(vAout, channelKey);
+}
+
+/**
+ * คำนวณความต้านทานจริงของ MiCS-6814 (Rs, หน่วย Ω) จากแรงดัน mV ที่อ่านผ่าน ADS1115
+ * โดยชดเชยความต้านทานขาเข้า (R_in) ของ ADS1115 และรองรับแรงดัน V_DD แบบ Ratiometric (ขา A3):
+ *   1 / Rs = (V_DD - V_s) / (R_p * V_s) - (1 / R_in)
+ */
+export function micsMvToRs(
+  mv,
+  channelKey = 'mics_co',
+  {
+    vddMv = DEFAULT_MICS_VDD_MV,
+    rpOhm,
+    rinOhm = ADS1115_RIN_GAIN_ONE_OHM,
+  } = {}
+) {
+  if (mv == null || mv <= 0) return null;
+  const effVdd = vddMv && vddMv >= 2500 && vddMv <= 3600 ? Number(vddMv) : DEFAULT_MICS_VDD_MV;
+  const effRp = rpOhm && rpOhm > 0 ? Number(rpOhm) : (MICS_PULLUP_OHMS[channelKey] || 100000);
+  const vs = Math.min(Math.max(Number(mv), 1), effVdd - 5);
+  const gEq = (effVdd - vs) / (effRp * vs);
+  const gIn = rinOhm && rinOhm > 0 ? 1 / Number(rinOhm) : 0;
+  const gSensor = Math.max(gEq - gIn, 1e-9); // จำกัดเพดานสูงสุด 1 GΩ ป้องกันหารศูนย์
+  return 1 / gSensor;
+}
+
+/**
+ * คำนวณอัตราส่วนความต้านทานจริง Rs / R0 ของ MiCS-6814 ที่หักผล R_in ของ ADS1115 แล้ว
+ */
+export function micsMvToRsR0(mv, r0Mv, channelKey = 'mics_co', options = {}) {
+  const rs = micsMvToRs(mv, channelKey, options);
+  const r0 = micsMvToRs(r0Mv, channelKey, options);
+  if (!rs || !r0 || r0 <= 0) return null;
+  return rs / r0;
+}
+
+/**
+ * คำนวณความเข้มข้นคาดหวังเชิงทฤษฎีในระบบกล่องทดลอง (Ideal Gas Law & Mass Balance)
+ * สำหรับใช้เป็นค่า Ground Truth (y) ในการเทรน Multi-Output Regression
+ */
+export const CHEMICAL_PROPERTIES = {
+  Alcohol: { name: 'Ethanol (70%)', rhoGPerMl: 0.885, purity: 0.70, mwGPerMol: 46.07 },
+  Thinner: { name: 'Toluene-eq Thinner', rhoGPerMl: 0.867, purity: 1.00, mwGPerMol: 92.14 },
+  Ammonia: { name: 'Ammonia (10%)', rhoGPerMl: 0.960, purity: 0.10, mwGPerMol: 17.03 },
+};
+
+export function computeExpectedHeadspacePpm({
+  compoundKey,
+  liquidVolumeUl,
+  chamberVolumeL = 20.0,
+  tempC = 25.0,
+  pressureAtm = 1.0,
+}) {
+  const prop = CHEMICAL_PROPERTIES[compoundKey];
+  if (!prop || !liquidVolumeUl || liquidVolumeUl <= 0 || !chamberVolumeL || chamberVolumeL <= 0) {
+    return { massMg: 0, mgPerM3: 0, ppmV: 0 };
+  }
+  const R_GAS = 0.082057; // L·atm/(mol·K)
+  const tempK = Number(tempC) + 273.15;
+  const massMg = Number(liquidVolumeUl) * prop.rhoGPerMl * prop.purity;
+  const mgPerM3 = (massMg / Number(chamberVolumeL)) * 1000.0;
+  const ppmV =
+    ((massMg * R_GAS * tempK) / (prop.mwGPerMol * Number(chamberVolumeL) * Number(pressureAtm))) *
+    1000.0;
+  return {
+    massMg: Math.round(massMg * 1000) / 1000,
+    mgPerM3: Math.round(mgPerM3 * 100) / 100,
+    ppmV: Math.round(ppmV * 100) / 100,
+  };
+}
 
 // ═══════════════════════════════════════════════════════════
 // Datasheet Power Law Curve Parameters
@@ -134,9 +294,9 @@ export const DEFAULT_R0 = {
   mq3:     570,     // ADC (0–4095)
   mq8:     1080,    // ADC (0–4095)
   mq135:   670,     // ADC (0–4095)
-  mics_co: 280,     // mV  (0–3300)
-  no2:     190,     // mV  (0–3300)
-  nh3:     280,     // mV  (0–3300)
+  mics_co: 2600,    // mV  (Pull-up 100kΩ -> 3.3V ในอากาศสะอาด)
+  no2:     890,     // mV  (Pull-up 10kΩ  -> 3.3V ในอากาศสะอาด)
+  nh3:     2500,    // mV  (Pull-up 100kΩ -> 3.3V ในอากาศสะอาด)
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -197,15 +357,15 @@ export function setUnitMode(mode) {
 function mqAdcToRsR0(adc, r0Adc, cleanRatio) {
   if (!adc || adc <= 0 || !r0Adc || r0Adc <= 0) return null;
 
-  // แปลง ADC เป็น Vout (0–3.3V)
-  const vout = Math.min((adc / ADC_MAX) * VREF, 3.29);
-  const voutR0 = Math.min((r0Adc / ADC_MAX) * VREF, 3.29);
+  // แปลง ADC ย้อนผ่านตัวแบ่งแรงดัน 10kΩ/15kΩ เป็นแรงดันจริงที่ขา AOUT (0–4.99V)
+  const vAout = mqAdcToVaout(adc);
+  const vAoutR0 = mqAdcToVaout(r0Adc);
 
-  if (vout <= 0.05 || voutR0 <= 0.05) return null;
+  if (vAout <= 0.05 || vAoutR0 <= 0.05) return null;
 
-  // Rs / RL = (VC / Vout) - 1
-  const rsOverRl = (VC / vout) - 1;
-  const r0OverRl = (VC / voutR0) - 1;
+  // Rs / RL_eff = (VC - V_AOUT) / V_AOUT (พจน์ RL_eff ตัดกัน 100%)
+  const rsOverRl = (VC - vAout) / vAout;
+  const r0OverRl = (VC - vAoutR0) / vAoutR0;
 
   if (r0OverRl <= 0) return null;
 
@@ -247,22 +407,22 @@ function mqRsR0ToPpm(ratio, curve) {
  * @param {number} r0Mv - ค่า mV ตอน Clean Air
  * @param {Object} curve - พารามิเตอร์ของแต่ละ Channel
  */
-function micsMvToPpm(mv, r0Mv, curve) {
+function micsMvToPpm(mv, r0Mv, curve, channelKey = 'mics_co', vddMv = DEFAULT_MICS_VDD_MV) {
   if (!mv || mv <= 0 || !r0Mv || r0Mv <= 0) return 0;
 
+  const ratio = micsMvToRsR0(mv, r0Mv, channelKey, { vddMv });
+  if (!ratio || ratio <= 0) return 0;
+
   if (curve.channel === 'NO₂') {
-    // NO2 เป็นก๊าซออกซิไดซ์: ความต้านทานเพิ่ม -> แรงดันเพิ่มเมื่อตรวจพบก๊าซ
-    if (mv <= r0Mv) return 0; // อากาศสะอาด (หรือไม่มีก๊าซ NO2)
-    const ratio = mv / r0Mv;
-    let ppm = curve.a * Math.pow(ratio, curve.b);
-    return Math.min(Math.max(ppm, 0), curve.maxPpm);
-  } else {
-    // CO และ NH3 เป็นก๊าซรีดิวซ์: ความต้านทานลด -> แรงดันขาออกลดลงเมื่อตรวจพบก๊าซ
-    if (mv >= r0Mv) return 0; // อากาศสะอาด
-    const ratio = mv / r0Mv;
-    let ppm = curve.a * Math.pow(ratio, curve.b);
+    // NO2 เป็นก๊าซออกซิไดซ์: ความต้านทานเพิ่ม (Rs/R0 > 1) เมื่อตรวจพบก๊าซ
+    if (ratio <= 1.0) return 0;
+    const ppm = curve.a * Math.pow(ratio, curve.b);
     return Math.min(Math.max(ppm, 0), curve.maxPpm);
   }
+  // CO และ NH3 เป็นก๊าซรีดิวซ์: ความต้านทานลด (Rs/R0 < 1) เมื่อตรวจพบก๊าซ
+  if (ratio >= 1.0) return 0;
+  const ppm = curve.a * Math.pow(ratio, curve.b);
+  return Math.min(Math.max(ppm, 0), curve.maxPpm);
 }
 
 /**
@@ -313,17 +473,20 @@ export function convertAllToPpm(sensors, r0Override) {
     };
   }
 
-  // MiCS-6814
+  // MiCS-6814 (รองรับแรงดันไฟอ้างอิง mics_vdd จากช่อง ADS1115 A3 แบบ Ratiometric)
+  const vddMv = sensors.mics_vdd || r0.mics_vdd || DEFAULT_MICS_VDD_MV;
   for (const key of ['mics_co', 'no2', 'nh3']) {
     const mv = sensors[key];
     const curve = MICS_CURVES[key];
     const r0Val = r0[key] || DEFAULT_R0[key];
 
-    const ppm = micsMvToPpm(mv, r0Val, curve);
+    const ratio = micsMvToRsR0(mv, r0Val, key, { vddMv });
+    const ppm = micsMvToPpm(mv, r0Val, curve, key, vddMv);
 
     result[key] = {
       raw: mv,
       ppm: ppm != null ? Math.round(ppm * 100) / 100 : 0,
+      ratio: ratio != null ? Math.round(ratio * 1000) / 1000 : null,
       refGas: curve.refGas,
       gasLabelTh: curve.gasLabelTh,
       unit: curve.unit,

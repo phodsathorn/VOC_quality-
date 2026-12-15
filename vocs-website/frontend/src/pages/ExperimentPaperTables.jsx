@@ -2,39 +2,35 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { Download, FileSpreadsheet, PlusCircle, Sparkles, CheckCircle2, Table as TableIcon, RotateCcw } from 'lucide-react';
 import { API } from '../config';
 import apiClient from '../services/apiClient';
-
-const RL_OHMS = 10000;
-const VC_VOLTS = 5.0;
-const VREF_VOLTS = 3.3;
-const ADC_MAX = 4095;
+import { mqAdcToVaout, mqVaoutToRs } from '../utils/ppmConverter';
 
 function adcToVout(adc) {
   if (!adc || adc <= 0) return 0.01;
-  return Number(Math.min((adc / ADC_MAX) * VREF_VOLTS, 3.29).toFixed(3));
+  return Number(mqAdcToVaout(adc).toFixed(3));
 }
 
-function voutToRs(vout) {
+function voutToRs(vout, channelOrLabel) {
   if (!vout || vout <= 0.01) return 0;
-  return Number((RL_OHMS * ((VC_VOLTS - vout) / vout)).toFixed(1));
+  return Number(mqVaoutToRs(vout, channelOrLabel).toFixed(1));
 }
 
-const DEFAULT_SINGLE_RUNS = [
+const EMPTY_SINGLE_RUNS = [
   {
     runId: 'Run 1',
     substanceTh: 'สีฝุ่น (Powder Dust)',
     substanceEn: 'Powder Coating Dust',
     dose: '0.5 กรัม',
     doseEn: '0.5 g',
-    aiPred: 'DUST / AMBIENT',
+    aiPred: '—',
     sensors: [
-      { id: '1. MQ-3', base: 380, peak: 392, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
-      { id: '2. MQ-135', base: 420, peak: 445, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 3.6 },
-      { id: '3. MQ-2', base: 350, peak: 368, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 9.83 },
-      { id: '4. MQ-8', base: 310, peak: 315, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 70.0 },
-      { id: '5. MiCS-6814', base: 'NH3:980 / CO:1120 / NO2:185', peak: 'NH3:975 / CO:1115 / NO2:188', unit: 'mV', t90: '-', t10: '-', ratioStr: '1.00 / 1.00 / 1.02' },
-      { id: '6. CCS811', base: 'TVOC:18 / eCO2:412', peak: 'TVOC:32 ppb / eCO2:425 ppm', unit: 'ppb / ppm', t90: '25', t10: '2.5', ratioStr: '-' },
-      { id: '7. PMS5003', base: 'PM2.5:8 / PM10:11', peak: 'PM2.5: 185 / PM10: 260', unit: 'µg/m³', t90: '14', t10: '4.2', ratioStr: '-' },
-      { id: '8. DHT22', base: '25.0°C / 55.0%', peak: '25.1°C / 54.8%', unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
+      { id: '2. MQ-135', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 3.6 },
+      { id: '3. MQ-2', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 9.83 },
+      { id: '4. MQ-8', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 70.0 },
+      { id: '5. MiCS-6814', base: null, peak: null, unit: 'mV', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '6. CCS811', base: null, peak: null, unit: 'ppb / ppm', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '7. PMS5003', base: null, peak: null, unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '8. DHT22', base: null, peak: null, unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
     ],
   },
   {
@@ -43,16 +39,16 @@ const DEFAULT_SINGLE_RUNS = [
     substanceEn: 'Alcohol 70%',
     dose: '0.3 ml (~6 หยด)',
     doseEn: '0.3 ml (~6 drops)',
-    aiPred: 'ALCOHOL (96.4%)',
+    aiPred: '—',
     sensors: [
-      { id: '1. MQ-3', base: 380, peak: 2450, unit: 'ADC counts', t90: '18', t10: '6.5', cleanRatio: 60.0 },
-      { id: '2. MQ-135', base: 420, peak: 1180, unit: 'ADC counts', t90: '24', t10: '7.0', cleanRatio: 3.6 },
-      { id: '3. MQ-2', base: 350, peak: 1320, unit: 'ADC counts', t90: '22', t10: '6.8', cleanRatio: 9.83 },
-      { id: '4. MQ-8', base: 310, peak: 410, unit: 'ADC counts', t90: '35', t10: '4.0', cleanRatio: 70.0 },
-      { id: '5. MiCS-6814', base: 'NH3:980 / CO:1120 / NO2:185', peak: 'NH3:820 / CO:740 / NO2:192', unit: 'mV', t90: '20', t10: '6.0', ratioStr: '0.84 / 0.66 / 1.04' },
-      { id: '6. CCS811', base: 'TVOC:18 / eCO2:412', peak: 'TVOC:640 ppb / eCO2:1150 ppm', unit: 'ppb / ppm', t90: '16', t10: '5.8', ratioStr: '-' },
-      { id: '7. PMS5003', base: 'PM2.5:8 / PM10:11', peak: 'PM2.5: 10 / PM10: 13', unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
-      { id: '8. DHT22', base: '25.1°C / 55.0%', peak: '25.3°C / 56.2%', unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
+      { id: '2. MQ-135', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 3.6 },
+      { id: '3. MQ-2', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 9.83 },
+      { id: '4. MQ-8', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 70.0 },
+      { id: '5. MiCS-6814', base: null, peak: null, unit: 'mV', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '6. CCS811', base: null, peak: null, unit: 'ppb / ppm', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '7. PMS5003', base: null, peak: null, unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '8. DHT22', base: null, peak: null, unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
     ],
   },
   {
@@ -61,16 +57,16 @@ const DEFAULT_SINGLE_RUNS = [
     substanceEn: 'Industrial Thinner',
     dose: '0.15 ml (~3 หยด)',
     doseEn: '0.15 ml (~3 drops)',
-    aiPred: 'THINNER (94.8%)',
+    aiPred: '—',
     sensors: [
-      { id: '1. MQ-3', base: 380, peak: 1980, unit: 'ADC counts', t90: '22', t10: '9.5', cleanRatio: 60.0 },
-      { id: '2. MQ-135', base: 420, peak: 2150, unit: 'ADC counts', t90: '19', t10: '10.2', cleanRatio: 3.6 },
-      { id: '3. MQ-2', base: 350, peak: 2280, unit: 'ADC counts', t90: '17', t10: '9.8', cleanRatio: 9.83 },
-      { id: '4. MQ-8', base: 310, peak: 520, unit: 'ADC counts', t90: '30', t10: '6.5', cleanRatio: 70.0 },
-      { id: '5. MiCS-6814', base: 'NH3:980 / CO:1120 / NO2:185', peak: 'NH3:710 / CO:620 / NO2:205', unit: 'mV', t90: '21', t10: '9.0', ratioStr: '0.72 / 0.55 / 1.11' },
-      { id: '6. CCS811', base: 'TVOC:19 / eCO2:415', peak: 'TVOC:980 ppb / eCO2:1680 ppm', unit: 'ppb / ppm', t90: '15', t10: '8.8', ratioStr: '-' },
-      { id: '7. PMS5003', base: 'PM2.5:9 / PM10:12', peak: 'PM2.5: 12 / PM10: 16', unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
-      { id: '8. DHT22', base: '25.2°C / 55.2%', peak: '25.5°C / 54.5%', unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
+      { id: '2. MQ-135', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 3.6 },
+      { id: '3. MQ-2', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 9.83 },
+      { id: '4. MQ-8', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 70.0 },
+      { id: '5. MiCS-6814', base: null, peak: null, unit: 'mV', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '6. CCS811', base: null, peak: null, unit: 'ppb / ppm', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '7. PMS5003', base: null, peak: null, unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '8. DHT22', base: null, peak: null, unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
     ],
   },
   {
@@ -79,19 +75,23 @@ const DEFAULT_SINGLE_RUNS = [
     substanceEn: 'Diluted Ammonia 10%',
     dose: '0.15 ml (~3 หยด)',
     doseEn: '0.15 ml (~3 drops)',
-    aiPred: 'AMMONIA (93.2%)',
+    aiPred: '—',
     sensors: [
-      { id: '1. MQ-3', base: 380, peak: 890, unit: 'ADC counts', t90: '28', t10: '7.5', cleanRatio: 60.0 },
-      { id: '2. MQ-135', base: 420, peak: 2390, unit: 'ADC counts', t90: '16', t10: '8.4', cleanRatio: 3.6 },
-      { id: '3. MQ-2', base: 350, peak: 940, unit: 'ADC counts', t90: '26', t10: '7.2', cleanRatio: 9.83 },
-      { id: '4. MQ-8', base: 310, peak: 460, unit: 'ADC counts', t90: '32', t10: '5.5', cleanRatio: 70.0 },
-      { id: '5. MiCS-6814', base: 'NH3:980 / CO:1120 / NO2:185', peak: 'NH3:340 / CO:890 / NO2:195', unit: 'mV', t90: '14', t10: '8.0', ratioStr: '0.35 / 0.79 / 1.05' },
-      { id: '6. CCS811', base: 'TVOC:18 / eCO2:412', peak: 'TVOC:520 ppb / eCO2:980 ppm', unit: 'ppb / ppm', t90: '18', t10: '7.4', ratioStr: '-' },
-      { id: '7. PMS5003', base: 'PM2.5:8 / PM10:11', peak: 'PM2.5: 9 / PM10: 12', unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
-      { id: '8. DHT22', base: '25.2°C / 55.5%', peak: '25.4°C / 57.0%', unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
+      { id: '2. MQ-135', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 3.6 },
+      { id: '3. MQ-2', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 9.83 },
+      { id: '4. MQ-8', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 70.0 },
+      { id: '5. MiCS-6814', base: null, peak: null, unit: 'mV', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '6. CCS811', base: null, peak: null, unit: 'ppb / ppm', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '7. PMS5003', base: null, peak: null, unit: 'µg/m³', t90: '-', t10: '-', ratioStr: '-' },
+      { id: '8. DHT22', base: null, peak: null, unit: '°C / %RH', t90: '-', t10: '-', ratioStr: '-' },
     ],
   },
 ];
+
+function fmtVal(v, suffix = '') {
+  return v != null && v !== '' ? `${v}${suffix}` : '—';
+}
 
 export default function ExperimentPaperTables({
   isThai,
@@ -110,67 +110,22 @@ export default function ExperimentPaperTables({
     try { return localStorage.getItem('voc_paper_selected_run') || 'Run 2'; } catch { return 'Run 2'; }
   });
 
-  // ─── ตารางที่ 2: ข้อมูลสารเดี่ยว 4 ชนิด (จำค่าไว้ใน localStorage & Backend DB) ───
+  // ─── ตารางที่ 2: ข้อมูลสารเดี่ยว 4 ชนิด (โหลดจาก Backend DB / localStorage; ไม่มีค่า mock) ───
   const [singleRuns, setSingleRuns] = useState(() => {
     try {
-      const saved = localStorage.getItem('voc_paper_single_runs_v1');
+      const saved = localStorage.getItem('voc_paper_single_runs_v2');
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
-    return DEFAULT_SINGLE_RUNS;
+    return EMPTY_SINGLE_RUNS;
   });
 
-  // ─── ตารางที่ 3: สารผสมจำลองโรงงาน ───
-  const [mixRuns] = useState([
-    {
-      mixId: 'Mix 1',
-      nameTh: 'สีฝุ่น + ทินเนอร์ (ฝุ่น + ตัวทำละลาย)',
-      nameEn: 'Powder Dust + Thinner (Dust + Solvent)',
-      dose: 'สีฝุ่น 0.5 g + ทินเนอร์ 0.1 ml',
-      doseEn: 'Powder Dust 0.5 g + Thinner 0.1 ml',
-      pms: 'PM2.5 = 172 µg/m³, PM10 = 245 µg/m³',
-      ccs: 'TVOC = 820 ppb, eCO2 = 1490 ppm',
-      mqs: 'MQ-135 = 1960, MQ-2 = 2090, MQ-3 = 1780, MQ-8 = 490 counts',
-      mics: 'CO = 650 mV, NO2 = 201 mV, NH3 = 735 mV',
-      dht: 'T = 25.4 °C, RH = 54.6 %',
-      compare: 'พุ่งพร้อมกันทั้งฝุ่นและก๊าซ (Dual Peak) แยกแยะได้',
-      compareEn: 'Simultaneous dust & gas dual peak clearly separable',
-      alert: 'CRITICAL + เปิดรีเลย์พัดลม 3 ตัวอัตโนมัติ',
-      alertEn: 'CRITICAL + Auto 3-Fan Relay Purge',
-    },
-    {
-      mixId: 'Mix 2',
-      nameTh: 'ทินเนอร์ + แอลกอฮอล์ (ตัวทำละลายผสม)',
-      nameEn: 'Thinner + Alcohol (Mixed Solvents)',
-      dose: 'ทินเนอร์ 0.1 ml + แอลกอฮอล์ 0.2 ml',
-      doseEn: 'Thinner 0.1 ml + Alcohol 0.2 ml',
-      pms: 'PM2.5 = 11 µg/m³, PM10 = 15 µg/m³',
-      ccs: 'TVOC = 1120 ppb, eCO2 = 1890 ppm',
-      mqs: 'MQ-135 = 2240, MQ-2 = 2350, MQ-3 = 2580, MQ-8 = 540 counts',
-      mics: 'CO = 590 mV, NO2 = 208 mV, NH3 = 690 mV',
-      dht: 'T = 25.6 °C, RH = 55.8 %',
-      compare: 'สัญญาณทับซ้อน (Synergistic Peak) ทั้ง MQ-3 และ MQ-2/135 พุ่งสูงคู่กัน',
-      compareEn: 'Synergistic peak across MQ-3 and MQ-2/135 channels',
-      alert: 'CRITICAL + เปิดรีเลย์พัดลม 3 ตัวอัตโนมัติ',
-      alertEn: 'CRITICAL + Auto 3-Fan Relay Purge',
-    },
-  ]);
-
-  // ─── ตารางที่ 4 & 4.1: เมทริกซ์ตรวจสอบการคืนตัวของเซนเซอร์ทั้ง 8 ตัว ───
-  const [gateMatrix] = useState([
-    { idx: 1, name: 'MQ-3 (Alcohol)', unit: 'ADC counts', t0: 380, r1: 382, r2: 391, r3: '394 (+3m Purge)', r4: 388, limit: '361 – 399 (±5%)', limitEn: '361 – 399 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 2, name: 'MQ-135 (NH3/VOC)', unit: 'ADC counts', t0: 420, r1: 422, r2: 429, r3: '436 (+3m Purge)', r4: 434, limit: '399 – 441 (±5%)', limitEn: '399 – 441 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 3, name: 'MQ-2 (Combustibles)', unit: 'ADC counts', t0: 350, r1: 352, r2: 358, r3: '363 (+3m Purge)', r4: 356, limit: '333 – 367 (±5%)', limitEn: '333 – 367 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 4, name: 'MQ-8 (Hydrogen)', unit: 'ADC counts', t0: 310, r1: 311, r2: 314, r3: '316 (+3m Purge)', r4: 313, limit: '295 – 325 (±5%)', limitEn: '295 – 325 (±5%)', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 5, name: 'MiCS-6814 (NH3/CO/NO2)', unit: 'mV', t0: '980 / 1120 / 185', r1: '978 / 1118 / 185', r2: '972 / 1108 / 186', r3: '968 / 1105 / 187', r4: '965 / 1112 / 186', limit: '±5% ของ V0', limitEn: '±5% of V0', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 6, name: 'CCS811 (TVOC / eCO2)', unit: 'ppb / ppm', t0: '18 / 412', r1: '20 / 415', r2: '28 / 428', r3: '34 / 435', r4: '26 / 422', limit: 'TVOC < 50 ppb', limitEn: 'TVOC < 50 ppb', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 7, name: 'PMS5003 (PM2.5 / PM10)', unit: 'µg/m³', t0: '8 / 11', r1: '11 / 14', r2: '9 / 12', r3: '10 / 13', r4: '9 / 12', limit: 'PM2.5 < 15 µg/m³', limitEn: 'PM2.5 < 15 µg/m³', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-    { idx: 8, name: 'DHT22 (Temp / RH)', unit: '°C / %RH', t0: '25.0 / 55.0', r1: '25.1 / 54.8', r2: '25.2 / 55.2', r3: '25.3 / 54.9', r4: '25.2 / 55.4', limit: 'T ±1.5°C, RH ±5%', limitEn: 'T ±1.5°C, RH ±5%', status: 'ผ่านเกณฑ์ (PASS)', statusEn: 'PASS' },
-  ]);
+  // ─── ตารางที่ 3: สารผสมจำลองโรงงาน (โหลดจาก Backend DB เท่านั้น) ───
+  const [mixRuns, setMixRuns] = useState([]);
 
   // ─── ตารางที่ 5: ชุดข้อมูล Time-Series พร้อมเทรนโมเดล AI (ML Training Dataset) ───
   const [customMlFrames, setCustomMlFrames] = useState(() => {
     try {
-      const saved = localStorage.getItem('voc_paper_ml_frames_v1');
+      const saved = localStorage.getItem('voc_paper_ml_frames_v2');
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
     return [];
@@ -179,12 +134,12 @@ export default function ExperimentPaperTables({
   // Track whether localStorage already had persisted data BEFORE mount effects run
   const hadLocalRunsRef = useRef(
     (() => {
-      try { return Boolean(localStorage.getItem('voc_paper_single_runs_v1')); } catch { return false; }
+      try { return Boolean(localStorage.getItem('voc_paper_single_runs_v2')); } catch { return false; }
     })()
   );
   const hadLocalFramesRef = useRef(
     (() => {
-      try { return Boolean(localStorage.getItem('voc_paper_ml_frames_v1')); } catch { return false; }
+      try { return Boolean(localStorage.getItem('voc_paper_ml_frames_v2')); } catch { return false; }
     })()
   );
   const hasHydratedRef = useRef(false);
@@ -200,12 +155,12 @@ export default function ExperimentPaperTables({
 
   useEffect(() => {
     if (!hasHydratedRef.current) return;
-    try { localStorage.setItem('voc_paper_single_runs_v1', JSON.stringify(singleRuns)); } catch { /* ignore */ }
+    try { localStorage.setItem('voc_paper_single_runs_v2', JSON.stringify(singleRuns)); } catch { /* ignore */ }
   }, [singleRuns]);
 
   useEffect(() => {
     if (!hasHydratedRef.current) return;
-    try { localStorage.setItem('voc_paper_ml_frames_v1', JSON.stringify(customMlFrames)); } catch { /* ignore */ }
+    try { localStorage.setItem('voc_paper_ml_frames_v2', JSON.stringify(customMlFrames)); } catch { /* ignore */ }
   }, [customMlFrames]);
 
   // Load persisted state from Backend DB on mount (before localStorage write effects fire)
@@ -213,16 +168,16 @@ export default function ExperimentPaperTables({
     let mounted = true;
     async function loadFromBackend() {
       try {
-        const res = await fetch(`${API}/api/experiment/persisted-state`);
-        if (res.ok && mounted) {
-          const data = await res.json();
-          if (data?.state) {
-            if (Array.isArray(data.state.singleRuns) && data.state.singleRuns.length > 0 && !hadLocalRunsRef.current) {
-              setSingleRuns(data.state.singleRuns);
-            }
-            if (Array.isArray(data.state.customMlFrames) && !hadLocalFramesRef.current) {
-              setCustomMlFrames(data.state.customMlFrames);
-            }
+        const data = await apiClient.get('/api/experiment/persisted-state');
+        if (mounted && data?.state) {
+          if (Array.isArray(data.state.singleRuns) && data.state.singleRuns.length > 0 && !hadLocalRunsRef.current) {
+            setSingleRuns(data.state.singleRuns);
+          }
+          if (Array.isArray(data.state.mixRuns)) {
+            setMixRuns(data.state.mixRuns);
+          }
+          if (Array.isArray(data.state.customMlFrames) && !hadLocalFramesRef.current) {
+            setCustomMlFrames(data.state.customMlFrames);
           }
         }
       } catch { /* ignore */ } finally {
@@ -238,148 +193,204 @@ export default function ExperimentPaperTables({
   async function syncExperimentTablesToBackend(nextRuns, nextFrames) {
     try {
       await apiClient.put('/api/experiment/persisted-state', {
+        baselineData,
         singleRuns: nextRuns,
         customMlFrames: nextFrames,
+        mixRuns,
         updatedAt: new Date().toISOString(),
       });
     } catch { /* ignore */ }
   }
 
   function handleResetDefaultTables() {
-    setSingleRuns(DEFAULT_SINGLE_RUNS);
+    setSingleRuns(EMPTY_SINGLE_RUNS);
     setCustomMlFrames([]);
     try {
-      localStorage.removeItem('voc_paper_single_runs_v1');
-      localStorage.removeItem('voc_paper_ml_frames_v1');
+      localStorage.removeItem('voc_paper_single_runs_v2');
+      localStorage.removeItem('voc_paper_ml_frames_v2');
     } catch { /* ignore */ }
-    syncExperimentTablesToBackend(DEFAULT_SINGLE_RUNS, []);
+    syncExperimentTablesToBackend(EMPTY_SINGLE_RUNS, []);
     if (onToast) {
-      onToast(isThai ? 'รีเซ็ตตารางบันทึกผลการทดลองกลับเป็นค่าเริ่มต้นเรียบร้อยแล้ว ✓' : 'Reset experiment tables to defaults ✓');
+      onToast(isThai ? 'ล้างข้อมูลตารางบันทึกผลการทดลองเรียบร้อยแล้ว ✓' : 'Cleared experiment tables ✓');
     }
   }
 
-  const defaultMlRows = useMemo(() => {
-    const scenarios = [
-      ['Run1_Dust', 'POWDER_DUST', 392, 445, 368, 315, 1115, 188, 975, 32, 425, 185, 260],
-      ['Run2_Alcohol', 'ALCOHOL', 2450, 1180, 1320, 410, 740, 192, 820, 640, 1150, 10, 13],
-      ['Run3_Thinner', 'THINNER', 1980, 2150, 2280, 520, 620, 205, 710, 980, 1680, 12, 16],
-      ['Run4_Ammonia', 'AMMONIA', 890, 2390, 940, 460, 890, 195, 340, 520, 980, 9, 12],
-      ['Run0_Ambient', 'AMBIENT', 380, 420, 350, 310, 1120, 185, 980, 18, 412, 8, 11],
+  // ─── ตารางที่ 4 & 4.1: คำนวณเมทริกซ์ตรวจสอบการคืนตัวจาก Baseline + Runs จริง ───
+  const gateMatrix = useMemo(() => {
+    const getRunSensorPeak = (runIdx, sensorIdx) => {
+      const val = singleRuns[runIdx]?.sensors?.[sensorIdx]?.peak;
+      return val != null && val !== '' && val !== '—' ? val : '—';
+    };
+    const buildMqRow = (idx, name, key, sensorIdx) => {
+      const t0 = baselineData?.[key];
+      const hasT0 = t0 != null && Number.isFinite(Number(t0)) && Number(t0) > 0;
+      const limitStr = hasT0
+        ? `${Math.round(Number(t0) * 0.95)} – ${Math.round(Number(t0) * 1.05)} (±5%)`
+        : '±5% of t0';
+      const r1 = getRunSensorPeak(0, sensorIdx);
+      const r2 = getRunSensorPeak(1, sensorIdx);
+      const r3 = getRunSensorPeak(2, sensorIdx);
+      const r4 = getRunSensorPeak(3, sensorIdx);
+      const hasAnyRun = [r1, r2, r3, r4].some((v) => v !== '—');
+      return {
+        idx,
+        name,
+        unit: 'ADC counts',
+        t0: hasT0 ? Number(t0) : '—',
+        r1,
+        r2,
+        r3,
+        r4,
+        limit: limitStr,
+        limitEn: limitStr,
+        hasData: hasT0 && hasAnyRun,
+        status: hasT0 && hasAnyRun ? 'บันทึกแล้ว (Recorded)' : 'รอเก็บค่าจริง',
+        statusEn: hasT0 && hasAnyRun ? 'Recorded' : 'Pending',
+      };
+    };
+
+    const micsT0 = baselineData?.nh3 != null || baselineData?.mics_co != null || baselineData?.no2 != null
+      ? `${fmtVal(baselineData?.nh3)} / ${fmtVal(baselineData?.mics_co)} / ${fmtVal(baselineData?.no2)}`
+      : '—';
+    const ccsT0 = baselineData?.tvoc != null || baselineData?.eco2 != null
+      ? `${fmtVal(baselineData?.tvoc)} / ${fmtVal(baselineData?.eco2)}`
+      : '—';
+    const pmsT0 = baselineData?.pm25 != null || baselineData?.pm10 != null
+      ? `${fmtVal(baselineData?.pm25)} / ${fmtVal(baselineData?.pm10)}`
+      : '—';
+    const dhtT0 = baselineData?.temp != null || baselineData?.rh != null
+      ? `${fmtVal(baselineData?.temp)} / ${fmtVal(baselineData?.rh)}`
+      : '—';
+
+    return [
+      buildMqRow(1, 'MQ-3 (Alcohol)', 'mq3', 0),
+      buildMqRow(2, 'MQ-135 (NH3/VOC)', 'mq135', 1),
+      buildMqRow(3, 'MQ-2 (Combustibles)', 'mq2', 2),
+      buildMqRow(4, 'MQ-8 (Hydrogen)', 'mq8', 3),
+      {
+        idx: 5,
+        name: 'MiCS-6814 (NH3/CO/NO2)',
+        unit: 'mV',
+        t0: micsT0,
+        r1: getRunSensorPeak(0, 4),
+        r2: getRunSensorPeak(1, 4),
+        r3: getRunSensorPeak(2, 4),
+        r4: getRunSensorPeak(3, 4),
+        limit: '±5% ของ V0',
+        limitEn: '±5% of V0',
+        hasData: micsT0 !== '—',
+        status: micsT0 !== '—' ? 'มี Baseline' : 'รอเก็บค่าจริง',
+        statusEn: micsT0 !== '—' ? 'Baseline Set' : 'Pending',
+      },
+      {
+        idx: 6,
+        name: 'CCS811 (TVOC / eCO2)',
+        unit: 'ppb / ppm',
+        t0: ccsT0,
+        r1: getRunSensorPeak(0, 5),
+        r2: getRunSensorPeak(1, 5),
+        r3: getRunSensorPeak(2, 5),
+        r4: getRunSensorPeak(3, 5),
+        limit: 'TVOC < 50 ppb',
+        limitEn: 'TVOC < 50 ppb',
+        hasData: ccsT0 !== '—',
+        status: ccsT0 !== '—' ? 'มี Baseline' : 'รอเก็บค่าจริง',
+        statusEn: ccsT0 !== '—' ? 'Baseline Set' : 'Pending',
+      },
+      {
+        idx: 7,
+        name: 'PMS5003 (PM2.5 / PM10)',
+        unit: 'µg/m³',
+        t0: pmsT0,
+        r1: getRunSensorPeak(0, 6),
+        r2: getRunSensorPeak(1, 6),
+        r3: getRunSensorPeak(2, 6),
+        r4: getRunSensorPeak(3, 6),
+        limit: 'PM2.5 < 15 µg/m³',
+        limitEn: 'PM2.5 < 15 µg/m³',
+        hasData: pmsT0 !== '—',
+        status: pmsT0 !== '—' ? 'มี Baseline' : 'รอเก็บค่าจริง',
+        statusEn: pmsT0 !== '—' ? 'Baseline Set' : 'Pending',
+      },
+      {
+        idx: 8,
+        name: 'DHT22 (Temp / RH)',
+        unit: '°C / %RH',
+        t0: dhtT0,
+        r1: getRunSensorPeak(0, 7),
+        r2: getRunSensorPeak(1, 7),
+        r3: getRunSensorPeak(2, 7),
+        r4: getRunSensorPeak(3, 7),
+        limit: 'T ±1.5°C, RH ±5%',
+        limitEn: 'T ±1.5°C, RH ±5%',
+        hasData: dhtT0 !== '—',
+        status: dhtT0 !== '—' ? 'มี Baseline' : 'รอเก็บค่าจริง',
+        statusEn: dhtT0 !== '—' ? 'Baseline Set' : 'Pending',
+      },
     ];
-    const rClean3 = voutToRs(adcToVout(380));
-    const rClean135 = voutToRs(adcToVout(420));
-    const rClean2 = voutToRs(adcToVout(350));
-    const rClean8 = voutToRs(adcToVout(310));
-    const rows = [];
-    let counter = 1;
-    for (const [runCode, label, pmq3, pmq135, pmq2, pmq8, pco, pno2, pnh3, ptvoc, peco2, ppm25, ppm10] of scenarios) {
-      for (const sec of [0, 90, 240, 420, 540, 720, 960, 1200, 1440]) {
-        const stage = sec < 180 ? '1_BASELINE' : sec < 600 ? '2_EXPOSURE' : sec < 1320 ? '3_PURGE' : '4_GATE_CHECK';
-        const factor = label === 'AMBIENT' ? 0 : sec < 180 ? 0 : sec < 600 ? Math.min(1, 1 - Math.exp(-(sec - 180) / 90)) : sec < 1320 ? Math.exp(-(sec - 600) / 180) : 0.01;
-        const mq3 = Math.round(380 + (pmq3 - 380) * factor);
-        const mq135 = Math.round(420 + (pmq135 - 420) * factor);
-        const mq2 = Math.round(350 + (pmq2 - 350) * factor);
-        const mq8 = Math.round(310 + (pmq8 - 310) * factor);
-        const co = Math.round(1120 + (pco - 1120) * factor);
-        const no2 = Math.round(185 + (pno2 - 185) * factor);
-        const nh3 = Math.round(980 + (pnh3 - 980) * factor);
-        const tvoc = Number((18 + (ptvoc - 18) * factor).toFixed(1));
-        const eco2 = Number((412 + (peco2 - 412) * factor).toFixed(1));
-        const pm25 = Number((8 + (ppm25 - 8) * factor).toFixed(1));
-        const pm10 = Number((11 + (ppm10 - 11) * factor).toFixed(1));
-        const temp = Number((25.0 + 0.3 * factor).toFixed(2));
-        const rh = Number((55.0 + 0.8 * factor).toFixed(2));
-        const v3 = adcToVout(mq3);
-        const v135 = adcToVout(mq135);
-        const v2 = adcToVout(mq2);
-        const v8 = adcToVout(mq8);
-        const rs3 = voutToRs(v3);
-        const rs135 = voutToRs(v135);
-        const rs2 = voutToRs(v2);
-        const rs8 = voutToRs(v8);
-        rows.push({
-          sample_id: `SMP-${String(counter++).padStart(4, '0')}`,
-          timestamp: `2026-11-23T10:${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}+07:00`,
-          run_id: runCode,
-          label,
-          stage,
-          elapsed_sec: sec,
-          temp,
-          rh,
-          pm25,
-          pm10,
-          tvoc,
-          eco2,
-          mq2,
-          mq3,
-          mq135,
-          mq8,
-          mics_co: co,
-          no2,
-          nh3,
-          mq3_vout: v3,
-          mq135_vout: v135,
-          mq2_vout: v2,
-          mq8_vout: v8,
-          mq3_rs_rclean: Number((rs3 / rClean3).toFixed(4)),
-          mq135_rs_rclean: Number((rs135 / rClean135).toFixed(4)),
-          mq2_rs_rclean: Number((rs2 / rClean2).toFixed(4)),
-          mq8_rs_rclean: Number((rs8 / rClean8).toFixed(4)),
-          mq3_rs_r0: Number(((rs3 / rClean3) * 60.0).toFixed(2)),
-          mq135_rs_r0: Number(((rs135 / rClean135) * 3.6).toFixed(2)),
-          mq2_rs_r0: Number(((rs2 / rClean2) * 9.83).toFixed(2)),
-          mq8_rs_r0: Number(((rs8 / rClean8) * 70.0).toFixed(2)),
-          fan1_gpio25: stage === '2_EXPOSURE' || stage === '3_PURGE' ? 1 : 0,
-          fan2_gpio26: stage === '3_PURGE' ? 1 : 0,
-          fan3_gpio4: stage === '2_EXPOSURE' || stage === '3_PURGE' ? 1 : 0,
-        });
-      }
-    }
-    return [...customMlFrames, ...rows];
-  }, [customMlFrames]);
+  }, [baselineData, singleRuns]);
+
+  const mlRows = customMlFrames;
 
   // ─── บันทึกค่าสดปัจจุบันลงใน Run ที่เลือก (ตารางที่ 2) ───
   function handleRecordLiveToRun() {
+    const hasAnyLive =
+      liveSen?.mq3 != null ||
+      liveSen?.mq135 != null ||
+      liveSen?.mq2 != null ||
+      liveSen?.mq8 != null ||
+      liveEnv?.tvoc != null ||
+      liveEnv?.pm25 != null;
+    if (!hasAnyLive) {
+      if (onToast) {
+        onToast(
+          isThai ? 'ยังไม่มีข้อมูลสดจากเซนเซอร์สำหรับบันทึก' : 'No live sensor data available to record',
+          true
+        );
+      }
+      return;
+    }
+
     setSingleRuns((prev) => {
       const next = prev.map((r) => {
         if (r.runId !== selectedRunToRecord) return r;
-        const p3 = Math.max(peakData.mq3 || 0, liveSen.mq3 || baselineData.mq3 || 380);
-        const p135 = Math.max(peakData.mq135 || 0, liveSen.mq135 || baselineData.mq135 || 420);
-        const p2 = Math.max(peakData.mq2 || 0, liveSen.mq2 || baselineData.mq2 || 350);
-        const p8 = Math.max(peakData.mq8 || 0, liveSen.mq8 || baselineData.mq8 || 310);
-        const pTvoc = Math.max(peakData.tvoc || 0, liveEnv.tvoc || 18);
-        const pEco2 = Math.max(peakData.eco2 || 0, liveEnv.eco2 || 412);
-        const pPm25 = Math.max(peakData.pm25 || 0, liveEnv.pm25 || 8);
-        const pPm10 = Math.max(peakData.pm10 || 0, liveEnv.pm10 || 11);
-        const nh3Val = peakData.nh3_min || liveSen.nh3 || baselineData.nh3 || 980;
-        const coVal = peakData.mics_co_min || liveSen.mics_co || baselineData.mics_co || 1120;
-        const no2Val = Math.max(peakData.no2_max || 0, liveSen.no2 || baselineData.no2 || 185);
+        const p3 = peakData?.mq3 ?? liveSen?.mq3 ?? baselineData?.mq3 ?? null;
+        const p135 = peakData?.mq135 ?? liveSen?.mq135 ?? baselineData?.mq135 ?? null;
+        const p2 = peakData?.mq2 ?? liveSen?.mq2 ?? baselineData?.mq2 ?? null;
+        const p8 = peakData?.mq8 ?? liveSen?.mq8 ?? baselineData?.mq8 ?? null;
+        const pTvoc = peakData?.tvoc ?? liveEnv?.tvoc ?? null;
+        const pEco2 = peakData?.eco2 ?? liveEnv?.eco2 ?? null;
+        const pPm25 = peakData?.pm25 ?? liveEnv?.pm25 ?? null;
+        const pPm10 = peakData?.pm10 ?? liveEnv?.pm10 ?? null;
+        const nh3Val = peakData?.nh3_min ?? liveSen?.nh3 ?? baselineData?.nh3 ?? null;
+        const coVal = peakData?.mics_co_min ?? liveSen?.mics_co ?? baselineData?.mics_co ?? null;
+        const no2Val = peakData?.no2_max ?? liveSen?.no2 ?? baselineData?.no2 ?? null;
         return {
           ...r,
           sensors: [
-            { ...r.sensors[0], base: baselineData.mq3, peak: p3 },
-            { ...r.sensors[1], base: baselineData.mq135, peak: p135 },
-            { ...r.sensors[2], base: baselineData.mq2, peak: p2 },
-            { ...r.sensors[3], base: baselineData.mq8, peak: p8 },
+            { ...r.sensors[0], base: baselineData?.mq3 ?? null, peak: p3 },
+            { ...r.sensors[1], base: baselineData?.mq135 ?? null, peak: p135 },
+            { ...r.sensors[2], base: baselineData?.mq2 ?? null, peak: p2 },
+            { ...r.sensors[3], base: baselineData?.mq8 ?? null, peak: p8 },
             {
               ...r.sensors[4],
-              base: `NH3:${baselineData.nh3} / CO:${baselineData.mics_co} / NO2:${baselineData.no2}`,
-              peak: `NH3:${nh3Val} / CO:${coVal} / NO2:${no2Val}`,
+              base: `NH3:${fmtVal(baselineData?.nh3)} / CO:${fmtVal(baselineData?.mics_co)} / NO2:${fmtVal(baselineData?.no2)}`,
+              peak: `NH3:${fmtVal(nh3Val)} / CO:${fmtVal(coVal)} / NO2:${fmtVal(no2Val)}`,
             },
             {
               ...r.sensors[5],
-              base: `TVOC:${baselineData.tvoc} / eCO2:${baselineData.eco2}`,
-              peak: `TVOC:${Math.round(pTvoc)} ppb / eCO2:${Math.round(pEco2)} ppm`,
+              base: `TVOC:${fmtVal(baselineData?.tvoc)} / eCO2:${fmtVal(baselineData?.eco2)}`,
+              peak: `TVOC:${pTvoc != null ? Math.round(pTvoc) : '—'} ppb / eCO2:${pEco2 != null ? Math.round(pEco2) : '—'} ppm`,
             },
             {
               ...r.sensors[6],
-              base: `PM2.5:${baselineData.pm25} / PM10:${baselineData.pm10}`,
-              peak: `PM2.5: ${Math.round(pPm25)} / PM10: ${Math.round(pPm10)}`,
+              base: `PM2.5:${fmtVal(baselineData?.pm25)} / PM10:${fmtVal(baselineData?.pm10)}`,
+              peak: `PM2.5: ${pPm25 != null ? Math.round(pPm25) : '—'} / PM10: ${pPm10 != null ? Math.round(pPm10) : '—'}`,
             },
             {
               ...r.sensors[7],
-              base: `${baselineData.temp}°C / ${baselineData.rh}%`,
-              peak: `${liveEnv.temp != null ? liveEnv.temp.toFixed(1) : '25.2'}°C / ${liveEnv.rh != null ? liveEnv.rh.toFixed(1) : '55.0'}%`,
+              base: `${fmtVal(baselineData?.temp)}°C / ${fmtVal(baselineData?.rh)}%`,
+              peak: `${liveEnv?.temp != null ? Number(liveEnv.temp).toFixed(1) : '—'}°C / ${liveEnv?.rh != null ? Number(liveEnv.rh).toFixed(1) : '—'}%`,
             },
           ],
         };
@@ -394,58 +405,75 @@ export default function ExperimentPaperTables({
 
   // ─── เพิ่มเฟรมข้อมูลสดเข้าตาราง ML Dataset ───
   function handleCaptureLiveMlFrame() {
-    const mq3 = liveSen.mq3 ?? baselineData.mq3 ?? 380;
-    const mq135 = liveSen.mq135 ?? baselineData.mq135 ?? 420;
-    const mq2 = liveSen.mq2 ?? baselineData.mq2 ?? 350;
-    const mq8 = liveSen.mq8 ?? baselineData.mq8 ?? 310;
-    const v3 = adcToVout(mq3);
-    const v135 = adcToVout(mq135);
-    const v2 = adcToVout(mq2);
-    const v8 = adcToVout(mq8);
-    const rs3 = voutToRs(v3);
-    const rs135 = voutToRs(v135);
-    const rs2 = voutToRs(v2);
-    const rs8 = voutToRs(v8);
-    const rClean3 = voutToRs(adcToVout(baselineData.mq3 || 380));
-    const rClean135 = voutToRs(adcToVout(baselineData.mq135 || 420));
-    const rClean2 = voutToRs(adcToVout(baselineData.mq2 || 350));
-    const rClean8 = voutToRs(adcToVout(baselineData.mq8 || 310));
+    const hasAnyLive =
+      liveSen?.mq3 != null ||
+      liveSen?.mq135 != null ||
+      liveSen?.mq2 != null ||
+      liveSen?.mq8 != null ||
+      liveEnv?.tvoc != null ||
+      liveEnv?.pm25 != null;
+    if (!hasAnyLive) {
+      if (onToast) {
+        onToast(
+          isThai ? 'ยังไม่มีข้อมูลสดจากเซนเซอร์สำหรับเพิ่มเฟรม ML' : 'No live sensor data available for ML frame',
+          true
+        );
+      }
+      return;
+    }
+
+    const mq3 = liveSen?.mq3 ?? null;
+    const mq135 = liveSen?.mq135 ?? null;
+    const mq2 = liveSen?.mq2 ?? null;
+    const mq8 = liveSen?.mq8 ?? null;
+    const v3 = mq3 != null ? adcToVout(mq3) : null;
+    const v135 = mq135 != null ? adcToVout(mq135) : null;
+    const v2 = mq2 != null ? adcToVout(mq2) : null;
+    const v8 = mq8 != null ? adcToVout(mq8) : null;
+    const rs3 = v3 != null ? voutToRs(v3, 'mq3') : null;
+    const rs135 = v135 != null ? voutToRs(v135, 'mq135') : null;
+    const rs2 = v2 != null ? voutToRs(v2, 'mq2') : null;
+    const rs8 = v8 != null ? voutToRs(v8, 'mq8') : null;
+    const rClean3 = baselineData?.mq3 > 0 ? voutToRs(adcToVout(baselineData.mq3), 'mq3') : null;
+    const rClean135 = baselineData?.mq135 > 0 ? voutToRs(adcToVout(baselineData.mq135), 'mq135') : null;
+    const rClean2 = baselineData?.mq2 > 0 ? voutToRs(adcToVout(baselineData.mq2), 'mq2') : null;
+    const rClean8 = baselineData?.mq8 > 0 ? voutToRs(adcToVout(baselineData.mq8), 'mq8') : null;
 
     const newRow = {
       sample_id: `LIVE-${String(customMlFrames.length + 1).padStart(3, '0')}`,
       timestamp: new Date().toISOString(),
       run_id: selectedRunToRecord.replace(' ', ''),
       label: selectedRunToRecord === 'Run 1' ? 'POWDER_DUST' : selectedRunToRecord === 'Run 2' ? 'ALCOHOL' : selectedRunToRecord === 'Run 3' ? 'THINNER' : 'AMMONIA',
-      stage: fans.fan1 && fans.fan2 ? '3_PURGE' : fans.fan1 ? '2_EXPOSURE' : '1_BASELINE',
+      stage: fans?.fan1 && fans?.fan2 ? '3_PURGE' : fans?.fan1 ? '2_EXPOSURE' : '1_BASELINE',
       elapsed_sec: 0,
-      temp: liveEnv.temp ?? 25.0,
-      rh: liveEnv.rh ?? 55.0,
-      pm25: liveEnv.pm25 ?? 8.0,
-      pm10: liveEnv.pm10 ?? 11.0,
-      tvoc: liveEnv.tvoc ?? 18.0,
-      eco2: liveEnv.eco2 ?? 412.0,
+      temp: liveEnv?.temp ?? null,
+      rh: liveEnv?.rh ?? null,
+      pm25: liveEnv?.pm25 ?? null,
+      pm10: liveEnv?.pm10 ?? null,
+      tvoc: liveEnv?.tvoc ?? null,
+      eco2: liveEnv?.eco2 ?? null,
       mq2,
       mq3,
       mq135,
       mq8,
-      mics_co: liveSen.mics_co ?? baselineData.mics_co ?? 1120,
-      no2: liveSen.no2 ?? baselineData.no2 ?? 185,
-      nh3: liveSen.nh3 ?? baselineData.nh3 ?? 980,
+      mics_co: liveSen?.mics_co ?? null,
+      no2: liveSen?.no2 ?? null,
+      nh3: liveSen?.nh3 ?? null,
       mq3_vout: v3,
       mq135_vout: v135,
       mq2_vout: v2,
       mq8_vout: v8,
-      mq3_rs_rclean: Number((rs3 / rClean3).toFixed(4)),
-      mq135_rs_rclean: Number((rs135 / rClean135).toFixed(4)),
-      mq2_rs_rclean: Number((rs2 / rClean2).toFixed(4)),
-      mq8_rs_rclean: Number((rs8 / rClean8).toFixed(4)),
-      mq3_rs_r0: Number(((rs3 / rClean3) * 60.0).toFixed(2)),
-      mq135_rs_r0: Number(((rs135 / rClean135) * 3.6).toFixed(2)),
-      mq2_rs_r0: Number(((rs2 / rClean2) * 9.83).toFixed(2)),
-      mq8_rs_r0: Number(((rs8 / rClean8) * 70.0).toFixed(2)),
-      fan1_gpio25: fans.fan1 ? 1 : 0,
-      fan2_gpio26: fans.fan2 ? 1 : 0,
-      fan3_gpio4: fans.fan3 ? 1 : 0,
+      mq3_rs_rclean: rs3 != null && rClean3 ? Number((rs3 / rClean3).toFixed(4)) : null,
+      mq135_rs_rclean: rs135 != null && rClean135 ? Number((rs135 / rClean135).toFixed(4)) : null,
+      mq2_rs_rclean: rs2 != null && rClean2 ? Number((rs2 / rClean2).toFixed(4)) : null,
+      mq8_rs_rclean: rs8 != null && rClean8 ? Number((rs8 / rClean8).toFixed(4)) : null,
+      mq3_rs_r0: rs3 != null && rClean3 ? Number(((rs3 / rClean3) * 60.0).toFixed(2)) : null,
+      mq135_rs_r0: rs135 != null && rClean135 ? Number(((rs135 / rClean135) * 3.6).toFixed(2)) : null,
+      mq2_rs_r0: rs2 != null && rClean2 ? Number(((rs2 / rClean2) * 9.83).toFixed(2)) : null,
+      mq8_rs_r0: rs8 != null && rClean8 ? Number(((rs8 / rClean8) * 70.0).toFixed(2)) : null,
+      fan1_gpio25: fans?.fan1 ? 1 : 0,
+      fan2_gpio26: fans?.fan2 ? 1 : 0,
+      fan3_gpio4: fans?.fan3 ? 1 : 0,
     };
     setCustomMlFrames((prev) => {
       const next = [newRow, ...prev];
@@ -461,7 +489,10 @@ export default function ExperimentPaperTables({
   // ─── 1. ดาวน์โหลดไฟล์ Excel (.xlsx ครบ 5 ชีต) ───
   async function handleDownloadExcelWorkbook() {
     try {
-      const res = await fetch(`${API}/api/experiment/export/xlsx`);
+      const authToken = localStorage.getItem('voc_auth_token') || '';
+      const res = await fetch(`${API}/api/experiment/export/xlsx`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      });
       if (res.ok) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -494,7 +525,7 @@ export default function ExperimentPaperTables({
     ];
     const csvRows = [
       headers.join(','),
-      ...defaultMlRows.map((r) => headers.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(',')),
+      ...mlRows.map((r) => headers.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(',')),
     ];
     const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -516,26 +547,28 @@ export default function ExperimentPaperTables({
     mqRows.forEach((m) => {
       lines.push(`"${m.name}","${m.voutBase}","${m.baseAdc}","${m.rClean}","${m.cleanRatio}","${m.r0}","นิ่ง (Stable)"`);
     });
-    lines.push(`"5. CCS811 (I2C)","-","-","-","Digital I2C","TVOC=${baselineData.tvoc} ppb, eCO2=${baselineData.eco2} ppm","นิ่ง (Stable)"`);
-    lines.push(`"6. MiCS-6814 (ADS1115)","${baselineData.nh3} mV","-","-","V/V0 Ratio","V0(NH3)=${baselineData.nh3}, V0(CO)=${baselineData.mics_co}, V0(NO2)=${baselineData.no2} mV","นิ่ง (Stable)"`);
-    lines.push(`"7. PMS5003 (Laser)","-","-","-","Laser Particle","PM2.5=${baselineData.pm25} µg/m³, PM10=${baselineData.pm10} µg/m³","นิ่ง (Stable)"`);
-    lines.push(`"8. DHT22 (Temp/RH)","-","-","-","Temp / Humidity","${baselineData.temp} °C / ${baselineData.rh} %RH","นิ่ง (Stable)"`);
+    lines.push(`"5. CCS811 (I2C)","-","-","-","Digital I2C","TVOC=${fmtVal(baselineData?.tvoc)} ppb, eCO2=${fmtVal(baselineData?.eco2)} ppm","${baselineData?.tvoc != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
+    lines.push(`"6. MiCS-6814 (ADS1115)","${fmtVal(baselineData?.nh3, ' mV')}","-","-","V/V0 Ratio","V0(NH3)=${fmtVal(baselineData?.nh3)}, V0(CO)=${fmtVal(baselineData?.mics_co)}, V0(NO2)=${fmtVal(baselineData?.no2)} mV","${baselineData?.nh3 != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
+    lines.push(`"7. PMS5003 (Laser)","-","-","-","Laser Particle","PM2.5=${fmtVal(baselineData?.pm25)} µg/m³, PM10=${fmtVal(baselineData?.pm10)} µg/m³","${baselineData?.pm25 != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
+    lines.push(`"8. DHT22 (Temp/RH)","-","-","-","Temp / Humidity","${fmtVal(baselineData?.temp)} °C / ${fmtVal(baselineData?.rh)} %RH","${baselineData?.temp != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
     lines.push('');
 
     lines.push('"=== ตารางที่ 2: บันทึกผลการตอบสนองต่อสารเดี่ยว 4 ชนิด (ครบทั้ง 8 เซ็นเซอร์) ==="');
     lines.push('"การทดลอง","ชนิดสารทดสอบ","ปริมาณที่ใช้","เซ็นเซอร์","ค่าเริ่มต้น (t0)","ค่าพีคสูงสุด (Peak)","หน่วย","Vout ณ จุดพีค (V)","Rs ณ จุดพีค (Ω)","เวลาตอบสนอง t90 (s)","เวลาคืนตัว t10 (min)","อัตราส่วน Rs/R_clean","อัตราส่วน Rs/R0","ผลทำนาย AI"');
     singleRuns.forEach((run) => {
       run.sensors.forEach((s) => {
-        if (s.cleanRatio) {
+        const hasPeak = s.peak != null && s.peak !== '' && s.peak !== '—';
+        if (s.cleanRatio && hasPeak && Number.isFinite(Number(s.peak))) {
           const vp = adcToVout(Number(s.peak));
-          const rsp = voutToRs(vp);
-          const rc = voutToRs(adcToVout(Number(s.base)));
-          const r0 = rc / s.cleanRatio;
-          const rsRclean = rc > 0 ? (rsp / rc).toFixed(3) : '1.000';
-          const rsR0 = r0 > 0 ? (rsp / r0).toFixed(2) : String(s.cleanRatio);
-          lines.push(`"${run.runId}","${run.substanceTh}","${run.dose}","${s.id}","${s.base}","${s.peak}","${s.unit}","${vp}","${rsp}","${s.t90}","${s.t10}","${rsRclean}","${rsR0}","${run.aiPred}"`);
+          const rsp = voutToRs(vp, s.id);
+          const hasBase = s.base != null && Number.isFinite(Number(s.base)) && Number(s.base) > 0;
+          const rc = hasBase ? voutToRs(adcToVout(Number(s.base)), s.id) : 0;
+          const r0 = rc > 0 ? rc / s.cleanRatio : 0;
+          const rsRclean = rc > 0 ? (rsp / rc).toFixed(3) : '—';
+          const rsR0 = r0 > 0 ? (rsp / r0).toFixed(2) : '—';
+          lines.push(`"${run.runId}","${run.substanceTh}","${run.dose}","${s.id}","${fmtVal(s.base)}","${s.peak}","${s.unit}","${vp}","${rsp}","${s.t90}","${s.t10}","${rsRclean}","${rsR0}","${run.aiPred}"`);
         } else {
-          lines.push(`"${run.runId}","${run.substanceTh}","${run.dose}","${s.id}","${s.base}","${s.peak}","${s.unit}","-","-","${s.t90}","${s.t10}","${s.ratioStr || '-'}","-","${run.aiPred}"`);
+          lines.push(`"${run.runId}","${run.substanceTh}","${run.dose}","${s.id}","${fmtVal(s.base)}","${fmtVal(s.peak)}","${s.unit}","-","-","${s.t90}","${s.t10}","${s.ratioStr || '-'}","-","${run.aiPred}"`);
         }
       });
     });
@@ -626,7 +659,7 @@ export default function ExperimentPaperTables({
             { id: 'table2', labelTh: 'ตารางที่ 2: สารเดี่ยว 4 ชนิด (8 เซนเซอร์)', labelEn: 'Table 2: Single-Substance (4 Runs)' },
             { id: 'table3', labelTh: 'ตารางที่ 3: สารผสมโรงงาน', labelEn: 'Table 3: Mixtures' },
             { id: 'table4', labelTh: 'ตารางที่ 4 & 4.1: เกตคืนตัว ±5%', labelEn: 'Table 4 & 4.1: Baseline Gate' },
-            { id: 'ml', labelTh: `ตารางที่ 5: ชุดข้อมูลเทรน AI (${defaultMlRows.length} แถว)`, labelEn: `Table 5: ML Dataset (${defaultMlRows.length} rows)` },
+            { id: 'ml', labelTh: `ตารางที่ 5: ชุดข้อมูลเทรน AI (${mlRows.length} แถว)`, labelEn: `Table 5: ML Dataset (${mlRows.length} rows)` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -720,23 +753,23 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3 text-[#505f76]">(Digital I2C)</td>
-                <td className="py-3 px-3 font-bold">TVOC: {baselineData.tvoc} ppb | eCO2: {baselineData.eco2} ppm</td>
+                <td className="py-3 px-3 font-bold">TVOC: {fmtVal(baselineData?.tvoc)} ppb | eCO2: {fmtVal(baselineData?.eco2)} ppm</td>
                 <td className="py-3 px-4 text-center font-sans">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
+                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.tvoc != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                    {baselineData?.tvoc != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
               <tr className="hover:bg-[#f8f9ff]">
                 <td className="py-3 px-4 font-sans font-semibold text-[#004ac6]">6. MiCS-6814</td>
-                <td className="py-3 px-3">{baselineData.nh3} mV</td>
+                <td className="py-3 px-3">{fmtVal(baselineData?.nh3, ' mV')}</td>
                 <td className="py-3 px-3">ADS1115 (16-bit)</td>
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3 text-[#505f76]">{isThai ? '(ใช้อัตราส่วนแรงดัน V/V0)' : '(Voltage Ratio V/V0)'}</td>
-                <td className="py-3 px-3 font-bold">V0(NH3)={baselineData.nh3}, V0(CO)={baselineData.mics_co}, V0(NO2)={baselineData.no2} mV</td>
+                <td className="py-3 px-3 font-bold">V0(NH3)={fmtVal(baselineData?.nh3)}, V0(CO)={fmtVal(baselineData?.mics_co)}, V0(NO2)={fmtVal(baselineData?.no2)} mV</td>
                 <td className="py-3 px-4 text-center font-sans">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
+                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.nh3 != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                    {baselineData?.nh3 != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
@@ -746,10 +779,10 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3 text-[#505f76]">(Laser Particle)</td>
-                <td className="py-3 px-3 font-bold">PM2.5: {baselineData.pm25} µg/m³ | PM10: {baselineData.pm10} µg/m³</td>
+                <td className="py-3 px-3 font-bold">PM2.5: {fmtVal(baselineData?.pm25)} µg/m³ | PM10: {fmtVal(baselineData?.pm10)} µg/m³</td>
                 <td className="py-3 px-4 text-center font-sans">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
+                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.pm25 != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                    {baselineData?.pm25 != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
@@ -759,10 +792,10 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3">-</td>
                 <td className="py-3 px-3 text-[#505f76]">{isThai ? '(อุณหภูมิ/ความชื้น)' : '(Temp / Humidity)'}</td>
-                <td className="py-3 px-3 font-bold">{baselineData.temp} °C / {baselineData.rh} %RH</td>
+                <td className="py-3 px-3 font-bold">{fmtVal(baselineData?.temp)} °C / {fmtVal(baselineData?.rh)} %RH</td>
                 <td className="py-3 px-4 text-center font-sans">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                    {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
+                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.temp != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                    {baselineData?.temp != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
@@ -793,13 +826,15 @@ export default function ExperimentPaperTables({
                 run.sensors.map((s, sIdx) => {
                   let rsRclean = s.ratioStr || '-';
                   let rsR0 = '-';
-                  if (s.cleanRatio) {
+                  const hasPeak = s.peak != null && s.peak !== '' && s.peak !== '—';
+                  const hasBase = s.base != null && Number.isFinite(Number(s.base)) && Number(s.base) > 0;
+                  if (s.cleanRatio && hasPeak && Number.isFinite(Number(s.peak))) {
                     const vp = adcToVout(Number(s.peak));
-                    const rsp = voutToRs(vp);
-                    const rc = voutToRs(adcToVout(Number(s.base)));
-                    const r0 = rc / s.cleanRatio;
-                    rsRclean = rc > 0 ? (rsp / rc).toFixed(3) : '1.000';
-                    rsR0 = r0 > 0 ? (rsp / r0).toFixed(2) : String(s.cleanRatio);
+                    const rsp = voutToRs(vp, s.id);
+                    const rc = hasBase ? voutToRs(adcToVout(Number(s.base)), s.id) : 0;
+                    const r0 = rc > 0 ? rc / s.cleanRatio : 0;
+                    rsRclean = rc > 0 ? (rsp / rc).toFixed(3) : '—';
+                    rsR0 = r0 > 0 ? (rsp / r0).toFixed(2) : '—';
                   }
                   return (
                     <tr
@@ -811,7 +846,7 @@ export default function ExperimentPaperTables({
                       <td className="py-2.5 px-3 font-sans text-[#505f76]">{sIdx === 0 ? (isThai ? run.dose : (run.doseEn || run.dose)) : ''}</td>
                       <td className="py-2.5 px-3 font-sans font-semibold text-[#131b2e]">{s.id}</td>
                       <td className="py-2.5 px-3 font-bold text-[#ba1a1a]">
-                        {s.cleanRatio ? `ADC = ${s.peak}` : s.peak}
+                        {!hasPeak ? '—' : (s.cleanRatio ? `ADC = ${s.peak}` : s.peak)}
                       </td>
                       <td className="py-2.5 px-3">{s.t90 !== '-' ? (isThai ? `${s.t90} วินาที` : `${s.t90} s`) : '-'}</td>
                       <td className="py-2.5 px-3">{s.t10 !== '-' ? (isThai ? `${s.t10} นาที` : `${s.t10} min`) : '-'}</td>
@@ -841,7 +876,13 @@ export default function ExperimentPaperTables({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
-              {mixRuns.map((m) => (
+              {mixRuns.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-4 text-center text-[#505f76] text-[13px]">
+                    {isThai ? 'ยังไม่มีข้อมูลการทดสอบสารผสมที่บันทึกจากเซนเซอร์จริง' : 'No recorded mixture experiments from live sensors yet'}
+                  </td>
+                </tr>
+              ) : mixRuns.map((m) => (
                 <tr key={m.mixId} className="hover:bg-[#f8f9ff] align-top">
                   <td className="py-3.5 px-3.5 font-bold text-[#004ac6]">{m.mixId}</td>
                   <td className="py-3.5 px-3.5 font-semibold">{isThai ? m.nameTh : m.nameEn}</td>
@@ -897,7 +938,11 @@ export default function ExperimentPaperTables({
                   <td className="py-3 px-3">{g.r4}</td>
                   <td className="py-3 px-3 text-xs text-[#505f76]">{isThai ? g.limit : g.limitEn}</td>
                   <td className="py-3 px-3.5 text-center font-sans">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
+                      g.hasData
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}>
                       <CheckCircle2 size={12} />
                       <span>{isThai ? g.status : g.statusEn}</span>
                     </span>
@@ -938,7 +983,15 @@ export default function ExperimentPaperTables({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
-              {defaultMlRows.map((r) => (
+              {mlRows.length === 0 ? (
+                <tr>
+                  <td colSpan={20} className="py-8 px-4 text-center font-sans text-[#505f76] text-[13px]">
+                    {isThai
+                      ? 'ยังไม่มีเฟรมข้อมูล ML ที่บันทึกจากเซนเซอร์จริง กดปุ่ม "+ เฟรมเทรน AI" ด้านบนเพื่อบันทึกค่าสด'
+                      : 'No live ML frames captured yet. Click "+ ML Frame" above to capture live sensor telemetry.'}
+                  </td>
+                </tr>
+              ) : mlRows.map((r) => (
                 <tr key={r.sample_id} className="hover:bg-[#f8f9ff]">
                   <td className="py-2 px-2.5 font-bold text-[#004ac6]">{r.sample_id}</td>
                   <td className="py-2 px-2.5">

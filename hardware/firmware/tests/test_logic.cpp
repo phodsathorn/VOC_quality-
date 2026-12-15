@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -177,6 +178,74 @@ static int test_ring_buffer() {
   return 0;
 }
 
+static int test_circuit_physics() {
+  // eFuse mV -> 12-bit ADC scaling
+  CHECK(milliVoltsToAdc12Bit(0) == 0);
+  CHECK(milliVoltsToAdc12Bit(-15) == 0);
+  CHECK(milliVoltsToAdc12Bit(3300) == 4095);
+  CHECK(milliVoltsToAdc12Bit(3600) == 4095);
+  CHECK(milliVoltsToAdc12Bit(1650) == 2048);
+
+  // MQ 10k/15k divider inverse (gain = 0.6): V_ADC = 1.8V (ADC ~ 2234) -> V_AOUT = 3.0V
+  double vAout = mqAdcToVaout(2234);
+  CHECK(std::fabs(vAout - 3.000) < 0.01);
+  // At V_AOUT = 2.5V (ADC ~ 1861), Rs == RL_eff (~7142.86 Ohms)
+  double rsMid = mqAdcToRs(1861);
+  CHECK(std::fabs(rsMid - 7142.86) < 25.0);
+  // High saturation clamps safely below 5.0V with non-negative Rs
+  CHECK(mqAdcToVaout(4095) <= 4.9901);
+  CHECK(mqAdcToRs(4095) > 0.0);
+
+  // MiCS-6814 Pull-up + ADS1115 R_in (6 MOhm) compensation
+  // NO2 empirical verification: Rp = 10 kOhm, V0 = 892 mV, VDD = 3300 mV -> R0 ~ 3704 Ohms
+  double r0No2 = micsMvToRs(892, 10000.0, 3300, 6000000.0);
+  CHECK(std::fabs(r0No2 - 3704.0) < 10.0);
+
+  // High-impedance CO channel: Rp = 100 kOhm, V0 = 2800 mV, VDD = 3300 mV
+  // Without R_in comp: 100k * (2800 / 500) = 560 kOhm
+  // With 6 MOhm R_in comp: 1 / (1/560k - 1/6000k) = 617.6 kOhm (> 560k!)
+  double r0CoNoComp = micsMvToRs(2800, 100000.0, 3300, 0.0);
+  double r0CoComp = micsMvToRs(2800, 100000.0, 3300, 6000000.0);
+  CHECK(std::fabs(r0CoNoComp - 560000.0) < 50.0);
+  CHECK(r0CoComp > 615000.0 && r0CoComp < 620000.0);
+
+  // Ratiometric A3 V_DD tracking (e.g., 3260 mV vs 3300 mV changes numerator properly)
+  double r0CoLowVdd = micsMvToRs(2800, 100000.0, 3260, 6000000.0);
+  CHECK(r0CoLowVdd > r0CoComp);
+
+  // Empirical BOX-001 MQ board load resistances (8.00k, 0.99k, 0.98k, 0.98k || 25k)
+  CHECK(std::fabs(voc_logic::computeMqEffectiveRl(voc_logic::MQ3_BOARD_RL_OHMS) - 6060.61) < 0.05);
+  CHECK(std::fabs(voc_logic::computeMqEffectiveRl(voc_logic::MQ2_BOARD_RL_OHMS) - 952.29) < 0.05);
+  CHECK(std::fabs(voc_logic::computeMqEffectiveRl(voc_logic::MQ8_BOARD_RL_OHMS) - 943.03) < 0.05);
+  CHECK(std::fabs(voc_logic::computeMqEffectiveRl(voc_logic::MQ135_BOARD_RL_OHMS) - 943.03) < 0.05);
+
+  // Sensor freshness cache TTL (prevents infinite fake 25C/55% or 10ppb/400ppm on unplugged DHT22/CCS811)
+  CHECK(!voc_logic::isSensorCacheFresh(false, 0UL, 1000UL, 30000UL));
+  CHECK(voc_logic::isSensorCacheFresh(true, 10000UL, 39999UL, 30000UL));
+  CHECK(!voc_logic::isSensorCacheFresh(true, 10000UL, 40001UL, 30000UL));
+  // millis() 32-bit uint32_t wraparound safety (identical across 32-bit ESP32 & 64-bit host)
+  uint32_t nearMax = 0xFFFFFFFFU - 5000U;
+  uint32_t afterWrap = 10000U;  // elapsed = 15001 ms <= 30000 ms
+  CHECK(voc_logic::isSensorCacheFresh(true, nearMax, afterWrap, 30000U));
+
+  // Regression: CCS811 reconnect-then-instant-kill loop prevention (shouldMarkSensorOffline)
+  // 1. Sensor was valid at t=10s, dropped offline at t=45s, reconnected at t=60s (`lastInitMs=60000`):
+  //    At t=60.5s (`nowMs=60500`), old `lastValidMs=10000` is >30s old, BUT init grace (500ms <= 30s) MUST keep it alive!
+  CHECK(!voc_logic::shouldMarkSensorOffline(true, 10000U, true, 60000U, 60500U, 30000U));
+  CHECK(!voc_logic::shouldMarkSensorOffline(true, 10000U, true, 60000U, 90000U, 30000U));
+  // 2. If still no fresh sample >30s AFTER reconnect (t=90.001s), NOW mark offline so retry loop can try again.
+  CHECK(voc_logic::shouldMarkSensorOffline(true, 10000U, true, 60000U, 90001U, 30000U));
+  // 3. If a fresh sample arrived at t=62s after reconnect, keep alive at t=91s (29s since sample), offline at t=93s.
+  CHECK(!voc_logic::shouldMarkSensorOffline(true, 62000U, true, 60000U, 91000U, 30000U));
+  CHECK(voc_logic::shouldMarkSensorOffline(true, 62000U, true, 60000U, 93000U, 30000U));
+  // 4. Never-read sensor right after boot (t=5s) stays alive during grace, offline after >30s with 0 samples.
+  CHECK(!voc_logic::shouldMarkSensorOffline(true, 0U, false, 0U, 5000U, 30000U));
+  CHECK(voc_logic::shouldMarkSensorOffline(true, 0U, false, 0U, 31000U, 30000U));
+  // 5. Already offline sensor returns false.
+  CHECK(!voc_logic::shouldMarkSensorOffline(false, 0U, true, 0U, 100000U, 30000U));
+  return 0;
+}
+
 int main() {
   if (test_semver() != 0) return 1;
   if (test_ota_url_whitelist() != 0) return 1;
@@ -184,6 +253,7 @@ int main() {
   if (test_nu_network_and_urlencode() != 0) return 1;
   if (test_html_escape_and_hostname() != 0) return 1;
   if (test_ring_buffer() != 0) return 1;
+  if (test_circuit_physics() != 0) return 1;
   std::printf("ALL %d ASSERTIONS PASSED!\n", g_passed);
   return 0;
 }

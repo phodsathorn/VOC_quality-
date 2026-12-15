@@ -1,7 +1,7 @@
 {
   "status": "source checks passed; CAD ERC and physical validation pending",
-  "components": 53,
-  "nets": 34,
+  "components": 50,
+  "nets": 31,
   "firmware_pin_defines_checked": 15,
   "divider_worst_case_V": 3.1751497005988027
 }

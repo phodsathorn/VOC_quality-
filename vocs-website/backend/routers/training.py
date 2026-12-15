@@ -33,6 +33,8 @@ class SessionCreate(BaseModel):
     volume_unit: Optional[str] = None
     chamber_volume_l: Optional[float] = None
     operator: Optional[str] = None
+    hw_rev: Optional[str] = "PROTO"
+    target_concentrations: Optional[dict] = None
 
 
 class SessionUpdate(BaseModel):
@@ -42,6 +44,8 @@ class SessionUpdate(BaseModel):
     liquid_volume: Optional[float] = None
     volume_unit: Optional[str] = None
     chamber_volume_l: Optional[float] = None
+    hw_rev: Optional[str] = None
+    target_concentrations: Optional[dict] = None
 
 
 class SessionFlagBody(BaseModel):
@@ -64,6 +68,11 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
         if not pool:
             raise HTTPException(status_code=503, detail="Database unavailable")
         operator_name = (body.operator or "").strip() or current_user.get("username", "operator")
+        # ปิด session เดิมที่อาจเปิดค้างอยู่บน box_id เดียวกันก่อนเริ่ม session ใหม่ ป้องกัน session ซ้อนทับกัน
+        await pool.execute(
+            "UPDATE training_sessions SET ended_at = NOW() WHERE box_id = $1 AND ended_at IS NULL",
+            body.box_id,
+        )
         row = await pool.fetchrow(
             """
             INSERT INTO training_sessions
@@ -128,7 +137,9 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
         }
 
     @router.get("/api/training/sessions")
-    async def list_sessions():
+    async def list_sessions(
+        current_user: dict = Depends(_require_roles("admin", "engineer", "operator", "viewer")),
+    ):
         pool = await get_pool()
         if not pool:
             return []

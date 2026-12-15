@@ -3,84 +3,284 @@ experiment_excel.py
 -------------------
 สร้างไฟล์ Excel (.xlsx มาตรฐาน OpenXML พร้อมจัดสี ตาราง เส้นขอบ และฟอนต์ระดับงานวิจัย)
 และไฟล์ CSV สำหรับเทรนโมเดล AI (ML Training Dataset) โดยไม่ต้องพึ่งพาไลบรารีภายนอก
-ประกอบด้วย 5 ชีตตรงตามแบบบันทึกผลการทดลอง 12 หน้า:
-  1. 1_R0_Baseline         (ตารางที่ 1: ค่าอากาศสะอาดพื้นฐาน R0 ครบ 8 เซนเซอร์)
-  2. 2_Single_Substance    (ตารางที่ 2: ผลการตอบสนองต่อสารเดี่ยว 4 ชนิด ครบ 8 เซนเซอร์)
-  3. 3_Mixture_Scenarios   (ตารางที่ 3: ผลการทดสอบสารผสมจำลองโรงงาน 2 สูตร)
-  4. 4_Baseline_Gate_4_1   (ตารางที่ 4 & 4.1: เมทริกซ์ตรวจสอบการคืนตัว ±5% ครบ 8 เซนเซอร์)
-  5. 5_ML_Training_Dataset (ตารางข้อมูล Time-Series พร้อมนำไปเทรนโมเดล AI และพล็อตกราฟใส่ Paper)
+- ใช้สมการฟิสิกส์วงจรจริง (ชดเชยตัวแบ่งแรงดัน 10kΩ/15kΩ ของ MQ และชดเชย R_in ของ ADS1115 สำหรับ MiCS-6814)
+- ปฏิบัติตามกฎ Zero-Hardcode 100%: สร้างตารางจากข้อมูลทดลองจริงที่บันทึกไว้ในฐานข้อมูลเท่านั้น (ไม่สร้างข้อมูลจำลอง)
 """
 import csv
 import io
-import math
 import zipfile
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
 
-RL_OHMS = 10000.0
 VC_VOLTS = 5.0
 VREF_VOLTS = 3.3
 ADC_MAX = 4095.0
+MQ_DIVIDER_R1_OHMS = 10000.0
+MQ_DIVIDER_R2_OHMS = 15000.0
+MQ_DIVIDER_TOTAL_OHMS = MQ_DIVIDER_R1_OHMS + MQ_DIVIDER_R2_OHMS  # 25,000 Ω
+MQ_DIVIDER_GAIN = MQ_DIVIDER_R2_OHMS / MQ_DIVIDER_TOTAL_OHMS  # 0.6
+MQ_BOARD_RL_OHMS = 10000.0
+RL_EFF_OHMS = (MQ_BOARD_RL_OHMS * MQ_DIVIDER_TOTAL_OHMS) / (
+    MQ_BOARD_RL_OHMS + MQ_DIVIDER_TOTAL_OHMS
+)  # 7142.857 Ω (ค่าเริ่มต้นทั่วไปเมื่อไม่ระบุช่อง)
+
+# ค่าความต้านทานโหลดบนบอร์ดโมดูลจริง (วัดด้วยมัลติมิเตอร์ AOUT ↔ GND ขณะถอดลอยวันที่ 2026-12-14)
+MQ_BOARD_RL_BY_KEY: Dict[str, float] = {
+    "mq3": 8000.0,   # MQ-3: 8.00 kΩ -> RL_eff ≈ 6060.61 Ω
+    "MQ-3": 8000.0,
+    "mq2": 990.0,    # MQ-2: 0.99 kΩ (SMD 102) -> RL_eff ≈ 952.29 Ω
+    "MQ-2": 990.0,
+    "mq8": 980.0,    # MQ-8: 0.98 kΩ (SMD 102) -> RL_eff ≈ 943.03 Ω
+    "MQ-8": 980.0,
+    "mq135": 980.0,  # MQ-135: 0.98 kΩ (SMD 102) -> RL_eff ≈ 943.03 Ω
+    "MQ-135": 980.0,
+}
+
+
+def get_mq_rl_eff(channel_or_rl: Any = RL_EFF_OHMS) -> float:
+    if isinstance(channel_or_rl, str):
+        rl_board = MQ_BOARD_RL_BY_KEY.get(channel_or_rl)
+        if rl_board is None:
+            low = channel_or_rl.lower()
+            for k, v in MQ_BOARD_RL_BY_KEY.items():
+                if k.lower() in low:
+                    rl_board = v
+                    break
+        if rl_board is None:
+            rl_board = MQ_BOARD_RL_OHMS
+        return (rl_board * MQ_DIVIDER_TOTAL_OHMS) / (rl_board + MQ_DIVIDER_TOTAL_OHMS)
+    try:
+        num = float(channel_or_rl)
+        return num if num > 0 else RL_EFF_OHMS
+    except (TypeError, ValueError):
+        return RL_EFF_OHMS
+
+MICS_PULLUP_OHMS = {
+    "mics_co": 100000.0,
+    "no2": 10000.0,
+    "nh3": 100000.0,
+}
+ADS1115_RIN_GAIN_ONE_OHMS = 6000000.0
+DEFAULT_MICS_VDD_MV = 3300.0
+
+MQ_SPECS = [
+    ("MQ-3 (Alcohol)", "mq3", "MQ-3", 60.0),
+    ("MQ-135 (NH3/VOC)", "mq135", "MQ-135", 3.6),
+    ("MQ-2 (Combustibles)", "mq2", "MQ-2", 9.83),
+    ("MQ-8 (Hydrogen)", "mq8", "MQ-8", 70.0),
+]
+
+ML_HEADERS = [
+    "sample_id", "timestamp", "run_id", "label", "stage", "elapsed_sec",
+    "temp", "rh", "pm25", "pm10", "tvoc", "eco2",
+    "mq2", "mq3", "mq135", "mq8", "mics_co", "no2", "nh3",
+    "mq3_vout", "mq135_vout", "mq2_vout", "mq8_vout",
+    "mq3_rs_rclean", "mq135_rs_rclean", "mq2_rs_rclean", "mq8_rs_rclean",
+    "mq3_rs_r0", "mq135_rs_r0", "mq2_rs_r0", "mq8_rs_r0",
+    "fan1_gpio25", "fan2_gpio26", "fan3_gpio4",
+]
+
+
+def adc_to_vadc(adc: float) -> float:
+    """แปลงค่า 12-bit ADC เป็นแรงดันที่ขา ESP32 ADC (0–3.30V)"""
+    if adc is None or adc <= 0:
+        return 0.0
+    return min((float(adc) / ADC_MAX) * VREF_VOLTS, VREF_VOLTS)
 
 
 def adc_to_vout(adc: float) -> float:
-    if adc <= 0:
+    """
+    แปลงค่า 12-bit ADC ย้อนผ่านตัวแบ่งแรงดัน 10kΩ/15kΩ (gain = 0.6)
+    ให้เป็นแรงดันจริงที่ขา AOUT ของโมดูล MQ (0.01–4.99V)
+    """
+    if adc is None or adc <= 0:
         return 0.01
-    return round(min((adc / ADC_MAX) * VREF_VOLTS, 3.29), 3)
+    v_adc = adc_to_vadc(adc)
+    return round(min(v_adc / MQ_DIVIDER_GAIN, VC_VOLTS - 0.01), 3)
 
 
-def vout_to_rs(vout: float) -> float:
-    if vout <= 0.01:
+def vout_to_rs(vout: float, rl_eff: Any = RL_EFF_OHMS) -> float:
+    """คำนวณความต้านทานเซนเซอร์ MQ (Rs, Ω) จากแรงดัน AOUT และ RL_eff = RL_board || 25kΩ"""
+    if vout is None or vout <= 0.01:
         return 0.0
-    return round(RL_OHMS * ((VC_VOLTS - vout) / vout), 1)
+    eff = get_mq_rl_eff(rl_eff)
+    clamped = min(float(vout), VC_VOLTS - 0.01)
+    return round(eff * ((VC_VOLTS - clamped) / clamped), 1)
 
 
-def get_default_experiment_sheets(custom_records=None):
-    """สร้างชุดข้อมูลมาตรฐานทั้ง 5 ชีตสำหรับงานวิจัยและการเทรน AI"""
+def mics_mv_to_rs(
+    mv: Optional[float],
+    channel_key: str = "mics_co",
+    vdd_mv: float = DEFAULT_MICS_VDD_MV,
+    rp_ohm: Optional[float] = None,
+    rin_ohm: float = ADS1115_RIN_GAIN_ONE_OHMS,
+) -> Optional[float]:
+    """
+    คำนวณความต้านทานเซนเซอร์ MiCS-6814 (Rs, Ω) ที่ชดเชย Input Impedance (R_in) ของ ADS1115 แล้ว:
+      1 / Rs = (V_DD - V_s) / (R_p * V_s) - (1 / R_in)
+    """
+    if mv is None or mv <= 0:
+        return None
+    eff_vdd = float(vdd_mv) if (vdd_mv and 2500.0 <= float(vdd_mv) <= 3600.0) else DEFAULT_MICS_VDD_MV
+    eff_rp = float(rp_ohm) if (rp_ohm and rp_ohm > 0) else MICS_PULLUP_OHMS.get(channel_key, 100000.0)
+    vs = min(max(float(mv), 1.0), eff_vdd - 5.0)
+    g_eq = (eff_vdd - vs) / (eff_rp * vs)
+    g_in = (1.0 / float(rin_ohm)) if (rin_ohm and rin_ohm > 0) else 0.0
+    g_sensor = max(g_eq - g_in, 1e-9)
+    return round(1.0 / g_sensor, 1)
+
+
+def _to_float(val: Any) -> Optional[float]:
+    if val is None or val == "" or val == "—":
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def get_default_experiment_sheets(
+    persisted_state: Optional[Dict[str, Any]] = None,
+    custom_records: Optional[Sequence[Sequence[Any]]] = None,
+) -> List[Tuple[str, List[List[Any]]]]:
+    """
+    ประกอบข้อมูลทั้ง 5 ชีตจากข้อมูลจริงที่ผู้ใช้บันทึกใน persisted_state (Zero-Hardcode)
+    หากยังไม่มีการบันทึกข้อมูล จะแสดงเฉพาะโครงตารางมาตรฐานพร้อมค่าว่าง ('—')
+    """
+    state = persisted_state or {}
+    baseline = state.get("baselineData") if isinstance(state.get("baselineData"), dict) else {}
+    single_runs = state.get("singleRuns") if isinstance(state.get("singleRuns"), list) else []
+    mix_runs = state.get("mixRuns") if isinstance(state.get("mixRuns"), list) else []
+    ml_frames = state.get("customMlFrames") if isinstance(state.get("customMlFrames"), list) else []
+
     # ─── Sheet 1: ตารางที่ 1 บันทึกค่าอากาศสะอาดพื้นฐาน (R0 Baseline in Clean Air) ───
-    base_mq = [
-        ("MQ-3 (Alcohol)", 380, 60.0),
-        ("MQ-135 (NH3/VOC)", 420, 3.6),
-        ("MQ-2 (Combustibles)", 350, 9.83),
-        ("MQ-8 (Hydrogen)", 310, 70.0),
-    ]
-    sheet1_rows = [
-        ["ตารางที่ 1: บันทึกค่าอากาศสะอาดพื้นฐาน (R0 Baseline in Clean Air) — สูตร: R0 = R_clean / Clean Air Ratio"],
+    sheet1_rows: List[List[Any]] = [
+        ["ตารางที่ 1: บันทึกค่าอากาศสะอาดพื้นฐาน (R0 Baseline in Clean Air) — ชดเชยตัวแบ่งแรงดัน 10kΩ/15kΩ และ ADS1115 R_in"],
         [
             "ลำดับ",
             "เซ็นเซอร์ (Sensor)",
-            "แรงดันไฟฟ้า Vout_clean (V)",
+            "แรงดันไฟฟ้า V_AOUT_clean (V)",
             "ค่าดิจิทัล Raw ADC (counts)",
             "ความต้านทาน R_clean (Ω)",
             "Clean Ratio จาก Datasheet",
             "ค่าความต้านทานอ้างอิง R0 (Ω)",
-            "ค่าพารามิเตอร์เพิ่มเติม",
+            "ค่าพารามิเตอร์วงจร",
             "สถานะสัญญาณ",
         ],
     ]
-    r0_lookup = {}
-    rclean_lookup = {}
-    for idx, (name, adc, ratio) in enumerate(base_mq, start=1):
-        vout = adc_to_vout(adc)
-        rclean = vout_to_rs(vout)
-        r0 = round(rclean / ratio, 1)
-        key = name.split(" ")[0]
-        r0_lookup[key] = r0
-        rclean_lookup[key] = rclean
-        sheet1_rows.append([
-            idx, name, vout, adc, rclean, f"{ratio} (ค่าคงที่มาตรฐาน)", r0, "RL = 10,000 Ω, Vc = 5.0 V", "นิ่ง (Stable)"
-        ])
+    r0_lookup: Dict[str, Optional[float]] = {}
+    rclean_lookup: Dict[str, Optional[float]] = {}
+
+    for idx, (display_name, key, short_name, ratio) in enumerate(MQ_SPECS, start=1):
+        adc_val = _to_float(baseline.get(key))
+        rl_board_ohm = MQ_BOARD_RL_BY_KEY.get(key, MQ_BOARD_RL_OHMS)
+        rl_eff_ohm = get_mq_rl_eff(key)
+        circuit_note = f"Divider 10k/15k (k=0.6), RL_board={rl_board_ohm/1000:.2f}kΩ, RL_eff={rl_eff_ohm:,.1f} Ω, Vc=5.0 V"
+        if adc_val is not None and adc_val > 0:
+            vout = adc_to_vout(adc_val)
+            rclean = vout_to_rs(vout, key)
+            r0 = round(rclean / ratio, 1) if rclean > 0 else None
+            rclean_lookup[short_name] = rclean
+            r0_lookup[short_name] = r0
+            sheet1_rows.append([
+                idx,
+                display_name,
+                vout,
+                int(round(adc_val)),
+                rclean,
+                f"{ratio}",
+                r0 if r0 is not None else "—",
+                circuit_note,
+                "บันทึกจริง (Captured)",
+            ])
+        else:
+            rclean_lookup[short_name] = None
+            r0_lookup[short_name] = None
+            sheet1_rows.append([
+                idx,
+                display_name,
+                "—",
+                "—",
+                "—",
+                f"{ratio}",
+                "—",
+                circuit_note,
+                "รอเก็บค่าจริง (Pending)",
+            ])
+
+    tvoc_b = _to_float(baseline.get("tvoc"))
+    eco2_b = _to_float(baseline.get("eco2"))
+    nh3_b = _to_float(baseline.get("nh3"))
+    co_b = _to_float(baseline.get("mics_co"))
+    no2_b = _to_float(baseline.get("no2"))
+    vdd_b = _to_float(baseline.get("mics_vdd")) or DEFAULT_MICS_VDD_MV
+    pm25_b = _to_float(baseline.get("pm25"))
+    pm10_b = _to_float(baseline.get("pm10"))
+    temp_b = _to_float(baseline.get("temp"))
+    rh_b = _to_float(baseline.get("rh"))
+
+    mics_has_base = any(v is not None and v > 0 for v in (nh3_b, co_b, no2_b))
+    if mics_has_base:
+        r0_co = mics_mv_to_rs(co_b, "mics_co", vdd_mv=vdd_b)
+        r0_no2 = mics_mv_to_rs(no2_b, "no2", vdd_mv=vdd_b)
+        r0_nh3 = mics_mv_to_rs(nh3_b, "nh3", vdd_mv=vdd_b)
+        mics_r0_str = f"R0(CO)={r0_co or '—'}Ω, R0(NO2)={r0_no2 or '—'}Ω, R0(NH3)={r0_nh3 or '—'}Ω"
+        mics_v0_str = f"NH3:{nh3_b or '—'} / CO:{co_b or '—'} / NO2:{no2_b or '—'} mV"
+    else:
+        mics_r0_str = "—"
+        mics_v0_str = "—"
 
     sheet1_rows.extend([
-        [5, "CCS811 (TVOC / eCO2)", "-", "-", "-", "(Digital I2C)", "TVOC = 18 ppb", "eCO2 = 412 ppm", "นิ่ง (Stable)"],
-        [6, "MiCS-6814 (CO / NO2 / NH3)", "NH3: 980 mV", "ADS1115 16-bit", "-", "(ใช้อัตราส่วน V/V0)", "V0(NH3)=980, V0(CO)=1120, V0(NO2)=185 mV", "3 Channels (mV)", "นิ่ง (Stable)"],
-        [7, "PMS5003 (Laser Dust)", "-", "-", "-", "(Laser Particle)", "PM2.5 = 8.0 µg/m³", "PM10 = 11.0 µg/m³", "นิ่ง (Stable)"],
-        [8, "DHT22 (Temp / Humidity)", "-", "-", "-", "(อุณหภูมิ/ความชื้น)", "T = 25.0 °C", "RH = 55.0 %RH", "นิ่ง (Stable)"],
+        [
+            5,
+            "CCS811 (TVOC / eCO2)",
+            "—",
+            "Digital I2C",
+            "—",
+            "(Digital I2C)",
+            f"TVOC = {tvoc_b} ppb" if tvoc_b is not None else "—",
+            f"eCO2 = {eco2_b} ppm" if eco2_b is not None else "—",
+            "บันทึกจริง (Captured)" if tvoc_b is not None else "รอเก็บค่าจริง (Pending)",
+        ],
+        [
+            6,
+            "MiCS-6814 (CO / NO2 / NH3)",
+            mics_v0_str,
+            "ADS1115 16-bit",
+            mics_r0_str,
+            "Pull-up (100k/10k/100k) + R_in=6MΩ",
+            mics_r0_str,
+            f"V_DD = {int(round(vdd_b))} mV",
+            "บันทึกจริง (Captured)" if mics_has_base else "รอเก็บค่าจริง (Pending)",
+        ],
+        [
+            7,
+            "PMS5003 (Laser Dust)",
+            "—",
+            "UART2",
+            "—",
+            "(Laser Particle)",
+            f"PM2.5 = {pm25_b} µg/m³" if pm25_b is not None else "—",
+            f"PM10 = {pm10_b} µg/m³" if pm10_b is not None else "—",
+            "บันทึกจริง (Captured)" if pm25_b is not None else "รอเก็บค่าจริง (Pending)",
+        ],
+        [
+            8,
+            "DHT22 (Temp / Humidity)",
+            "—",
+            "1-Wire GPIO 27",
+            "—",
+            "(อุณหภูมิ/ความชื้น)",
+            f"T = {temp_b} °C" if temp_b is not None else "—",
+            f"RH = {rh_b} %RH" if rh_b is not None else "—",
+            "บันทึกจริง (Captured)" if temp_b is not None else "รอเก็บค่าจริง (Pending)",
+        ],
     ])
 
-    # ─── Sheet 2: ตารางที่ 2 บันทึกผลการตอบสนองต่อสารเดี่ยว 4 ชนิด (ครบ 8 เซนเซอร์) ───
-    sheet2_rows = [
-        ["ตารางที่ 2: บันทึกผลการตอบสนองต่อสารเดี่ยว 4 ชนิด (Single-Substance Test Sheet — ครบทั้ง 8 เซ็นเซอร์)"],
+    # ─── Sheet 2: ตารางที่ 2 บันทึกผลการตอบสนองต่อสารเดี่ยว ───
+    sheet2_rows: List[List[Any]] = [
+        ["ตารางที่ 2: บันทึกผลการตอบสนองต่อสารเดี่ยว (Single-Substance Test Sheet — ข้อมูลวัดจริง)"],
         [
             "การทดลอง (Run)",
             "ชนิดสารทดสอบ",
@@ -89,98 +289,59 @@ def get_default_experiment_sheets(custom_records=None):
             "ค่าเริ่มต้น Baseline (t0)",
             "ค่าพีคสูงสุด (Peak Value)",
             "หน่วย (Unit)",
-            "แรงดัน ณ จุดพีค Vout (V)",
+            "แรงดัน ณ จุดพีค V_AOUT (V)",
             "ความต้านทาน ณ จุดพีค Rs (Ω)",
             "เวลาตอบสนอง t90 (วินาที)",
             "เวลาคืนตัว t10 (นาที)",
-            "อัตราส่วน Rs/R_clean (เทียบ=1.00)",
-            "อัตราส่วน Rs/R0 (ตาม Datasheet)",
+            "อัตราส่วน Rs/R_clean",
+            "อัตราส่วน Rs/R0",
             "ผลจำแนก AI (Prediction)",
         ],
     ]
 
-    runs_spec = [
-        ("Run 1", "สีฝุ่น (Powder Dust)", "0.5 กรัม", "DUST / AMBIENT", {
-            "MQ-3": (380, 392, "-", "-"),
-            "MQ-135": (420, 445, "-", "-"),
-            "MQ-2": (350, 368, "-", "-"),
-            "MQ-8": (310, 315, "-", "-"),
-            "MiCS-6814": ("NH3:980 / CO:1120 / NO2:185", "NH3:975 / CO:1115 / NO2:188", "-", "-"),
-            "CCS811": ("TVOC:18 / eCO2:412", "TVOC:32 / eCO2:425", 25, 2.5),
-            "PMS5003": ("PM2.5:8 / PM10:11", "PM2.5: 185 / PM10: 260", 14, 4.2),
-            "DHT22": ("25.0°C / 55.0%", "25.1°C / 54.8%", "-", "-"),
-        }),
-        ("Run 2", "แอลกอฮอล์ (Alcohol 70%)", "0.3 ml (~6 หยด)", "ALCOHOL (96.4%)", {
-            "MQ-3": (380, 2450, 18, 6.5),
-            "MQ-135": (420, 1180, 24, 7.0),
-            "MQ-2": (350, 1320, 22, 6.8),
-            "MQ-8": (310, 410, 35, 4.0),
-            "MiCS-6814": ("NH3:980 / CO:1120 / NO2:185", "NH3:820 / CO:740 / NO2:192", 20, 6.0),
-            "CCS811": ("TVOC:18 / eCO2:412", "TVOC:640 / eCO2:1150", 16, 5.8),
-            "PMS5003": ("PM2.5:8 / PM10:11", "PM2.5: 10 / PM10: 13", "-", "-"),
-            "DHT22": ("25.1°C / 55.0%", "25.3°C / 56.2%", "-", "-"),
-        }),
-        ("Run 3", "ทินเนอร์ (Thinner VOC)", "0.15 ml (~3 หยด)", "THINNER (94.8%)", {
-            "MQ-3": (380, 1980, 22, 9.5),
-            "MQ-135": (420, 2150, 19, 10.2),
-            "MQ-2": (350, 2280, 17, 9.8),
-            "MQ-8": (310, 520, 30, 6.5),
-            "MiCS-6814": ("NH3:980 / CO:1120 / NO2:185", "NH3:710 / CO:620 / NO2:205", 21, 9.0),
-            "CCS811": ("TVOC:19 / eCO2:415", "TVOC:980 / eCO2:1680", 15, 8.8),
-            "PMS5003": ("PM2.5:9 / PM10:12", "PM2.5: 12 / PM10: 16", "-", "-"),
-            "DHT22": ("25.2°C / 55.2%", "25.5°C / 54.5%", "-", "-"),
-        }),
-        ("Run 4", "แอมโมเนีย (Ammonia 10%)", "0.15 ml (~3 หยด)", "AMMONIA (93.2%)", {
-            "MQ-3": (380, 890, 28, 7.5),
-            "MQ-135": (420, 2390, 16, 8.4),
-            "MQ-2": (350, 940, 26, 7.2),
-            "MQ-8": (310, 460, 32, 5.5),
-            "MiCS-6814": ("NH3:980 / CO:1120 / NO2:185", "NH3:340 / CO:890 / NO2:195", 14, 8.0),
-            "CCS811": ("TVOC:18 / eCO2:412", "TVOC:520 / eCO2:980", 18, 7.4),
-            "PMS5003": ("PM2.5:8 / PM10:11", "PM2.5: 9 / PM10: 12", "-", "-"),
-            "DHT22": ("25.2°C / 55.5%", "25.4°C / 57.0%", "-", "-"),
-        }),
-    ]
-
     mq_ratios = {"MQ-3": 60.0, "MQ-135": 3.6, "MQ-2": 9.83, "MQ-8": 70.0}
-    for run_id, sub_name, dose, ai_pred, s_map in runs_spec:
-        for s_idx, (s_key, s_vals) in enumerate(s_map.items(), start=1):
-            b_val, p_val, t90, t10 = s_vals
-            if s_key in mq_ratios:
-                v_peak = adc_to_vout(float(p_val))
-                rs_peak = vout_to_rs(v_peak)
-                rclean = rclean_lookup[s_key]
-                r0 = r0_lookup[s_key]
-                rs_rclean = round(rs_peak / rclean, 3) if rclean > 0 else 1.0
-                rs_r0 = round(rs_peak / r0, 2) if r0 > 0 else mq_ratios[s_key]
+    for run in single_runs:
+        if not isinstance(run, dict):
+            continue
+        run_id = run.get("runId", "—")
+        sub_name = run.get("substanceTh") or run.get("substanceEn") or "—"
+        dose = run.get("dose") or run.get("doseEn") or "—"
+        ai_pred = run.get("aiPred") or "—"
+        for s in (run.get("sensors") or []):
+            if not isinstance(s, dict):
+                continue
+            s_id = str(s.get("id", "—"))
+            b_val = s.get("base")
+            p_val = s.get("peak")
+            unit = s.get("unit", "—")
+            t90 = s.get("t90", "—")
+            t10 = s.get("t10", "—")
+
+            matched_mq = next((mk for mk in mq_ratios if mk in s_id), None)
+            p_num = _to_float(p_val)
+            b_num = _to_float(b_val)
+            if matched_mq and p_num is not None and p_num > 0:
+                vp = adc_to_vout(p_num)
+                rsp = vout_to_rs(vp, matched_mq)
+                rc = vout_to_rs(adc_to_vout(b_num), matched_mq) if (b_num is not None and b_num > 0) else rclean_lookup.get(matched_mq)
+                rs_rc = round(rsp / rc, 4) if (rc and rc > 0) else "—"
+                rs_r0 = round((rsp / rc) * mq_ratios[matched_mq], 2) if (rc and rc > 0) else "—"
                 sheet2_rows.append([
-                    run_id, sub_name, dose, f"{s_idx}. {s_key}", b_val, p_val, "ADC counts",
-                    v_peak, rs_peak, t90, t10, rs_rclean, rs_r0, ai_pred
-                ])
-            elif s_key == "MiCS-6814":
-                sheet2_rows.append([
-                    run_id, sub_name, dose, f"{s_idx}. {s_key}", b_val, p_val, "mV",
-                    "-", "-", t90, t10, "V/V0 (3 CH)", "-", ai_pred
-                ])
-            elif s_key == "CCS811":
-                sheet2_rows.append([
-                    run_id, sub_name, dose, f"{s_idx}. {s_key}", b_val, p_val, "ppb / ppm",
-                    "-", "-", t90, t10, "-", "-", ai_pred
-                ])
-            elif s_key == "PMS5003":
-                sheet2_rows.append([
-                    run_id, sub_name, dose, f"{s_idx}. {s_key}", b_val, p_val, "µg/m³",
-                    "-", "-", t90, t10, "-", "-", ai_pred
+                    run_id, sub_name, dose, s_id,
+                    b_val if b_val is not None else "—",
+                    p_val, unit, vp, rsp, t90, t10, rs_rc, rs_r0, ai_pred,
                 ])
             else:
                 sheet2_rows.append([
-                    run_id, sub_name, dose, f"{s_idx}. {s_key}", b_val, p_val, "°C / %RH",
-                    "-", "-", t90, t10, "-", "-", ai_pred
+                    run_id, sub_name, dose, s_id,
+                    b_val if b_val is not None else "—",
+                    p_val if p_val is not None else "—",
+                    unit, "—", "—", t90, t10, "—", "—", ai_pred,
                 ])
 
-    # ─── Sheet 3: ตารางที่ 3 บันทึกผลการทดสอบสารผสมจำลองโรงงาน ───
-    sheet3_rows = [
-        ["ตารางที่ 3: บันทึกผลการทดสอบสารผสมจำลองโรงงาน (Mixture Scenarios — ครบทั้ง 8 เซ็นเซอร์)"],
+    # ─── Sheet 3: ตารางที่ 3 สารผสมจำลองโรงงาน ───
+    sheet3_rows: List[List[Any]] = [
+        ["ตารางที่ 3: บันทึกผลการทดสอบสารผสมจำลองโรงงาน (Mixture Scenarios — ข้อมูลวัดจริง)"],
         [
             "การทดลอง",
             "ชนิดสารผสม",
@@ -193,152 +354,106 @@ def get_default_experiment_sheets(custom_records=None):
             "ผลการเปรียบเทียบกับสารเดี่ยว",
             "ผลการแจ้งเตือนของระบบ (Alert & Relay)",
         ],
-        [
-            "Mix 1",
-            "สีฝุ่น + ทินเนอร์ (ฝุ่น + ตัวทำละลาย)",
-            "สีฝุ่น 0.5 g + ทินเนอร์ 0.1 ml",
-            "PM2.5 = 172 µg/m³, PM10 = 245 µg/m³",
-            "TVOC = 820 ppb, eCO2 = 1490 ppm",
-            "MQ-135=1960, MQ-2=2090, MQ-3=1780, MQ-8=490 counts",
-            "CO = 650 mV, NO2 = 201 mV, NH3 = 735 mV",
-            "T = 25.4 °C, RH = 54.6 %",
-            "พุ่งพร้อมกันทั้งฝุ่นและก๊าซ (Dual Peak) แยกแยะได้",
-            "แจ้งเตือนระดับ CRITICAL + สั่งเปิดรีเลย์พัดลม Booster อัตโนมัติ",
-        ],
-        [
-            "Mix 2",
-            "ทินเนอร์ + แอลกอฮอล์ (ตัวทำละลายผสม)",
-            "ทินเนอร์ 0.1 ml + แอลกอฮอล์ 0.2 ml",
-            "PM2.5 = 11 µg/m³, PM10 = 15 µg/m³",
-            "TVOC = 1120 ppb, eCO2 = 1890 ppm",
-            "MQ-135=2240, MQ-2=2350, MQ-3=2580, MQ-8=540 counts",
-            "CO = 590 mV, NO2 = 208 mV, NH3 = 690 mV",
-            "T = 25.6 °C, RH = 55.8 %",
-            "สัญญาณทับซ้อน (Synergistic Peak) ทั้ง MQ-3 และ MQ-2/135 พุ่งสูงคู่กัน",
-            "แจ้งเตือนระดับ CRITICAL + สั่งเปิดรีเลย์พัดลม Booster อัตโนมัติ",
-        ],
     ]
+    for mix in mix_runs:
+        if not isinstance(mix, dict):
+            continue
+        sheet3_rows.append([
+            mix.get("id", "—"),
+            mix.get("nameTh") or mix.get("nameEn") or "—",
+            mix.get("ratioTh") or mix.get("ratioEn") or "—",
+            mix.get("pms", "—"),
+            mix.get("ccs", "—"),
+            mix.get("mq", "—"),
+            mix.get("mics", "—"),
+            mix.get("dht", "—"),
+            mix.get("compareTh") or mix.get("compareEn") or "—",
+            mix.get("alertTh") or mix.get("alertEn") or "—",
+        ])
 
-    # ─── Sheet 4: ตารางที่ 4 & 4.1 เมทริกซ์ตรวจสอบการคืนตัวของเซนเซอร์ทั้ง 8 ตัว (Dynamic Baseline Gate) ───
-    sheet4_rows = [
-        ["ตารางที่ 4 & 4.1: เมทริกซ์ตรวจสอบเกตการคืนตัวสู่ Baseline (±5% Dynamic Baseline Gate — ครบทั้ง 8 เซ็นเซอร์)"],
+    # ─── Sheet 4: ตารางที่ 4 & 4.1 เมทริกซ์ตรวจสอบการคืนตัว (Dynamic Baseline Gate ±5%) ───
+    sheet4_rows: List[List[Any]] = [
+        ["ตารางที่ 4 & 4.1: เมทริกซ์ตรวจสอบเกตการคืนตัวสู่ Baseline (±5% Dynamic Baseline Gate — ข้อมูลวัดจริง)"],
         [
             "ลำดับ",
             "เซ็นเซอร์ (Sensor)",
             "หน่วยวัด",
-            "ค่า Baseline เริ่มต้น (t0 ตารางที่ 1)",
-            "ค่าหลัง Run 1 (สีฝุ่น @25m)",
-            "ค่าหลัง Run 2 (แอลกอฮอล์ @25m)",
-            "ค่าหลัง Run 3 (ทินเนอร์ @25m - ยืดเวลา +3 นาที)",
-            "ค่าหลัง Run 4 (แอมโมเนีย @25m)",
+            "ค่า Baseline เริ่มต้น (t0)",
+            "ค่า Run 1",
+            "ค่า Run 2",
+            "ค่า Run 3",
+            "ค่า Run 4",
             "เกณฑ์ตัดสิน (±5% / Threshold)",
             "ผลการตรวจสอบเกต",
         ],
-        [1, "MQ-3 (Alcohol)", "ADC counts", 380, 382, 391, 394, 388, "361 – 399 counts (±5%)", "ผ่านเกณฑ์ (PASS)"],
-        [2, "MQ-135 (NH3/VOC)", "ADC counts", 420, 422, 429, 436, 434, "399 – 441 counts (±5%)", "ผ่านเกณฑ์ (PASS)"],
-        [3, "MQ-2 (Combustibles)", "ADC counts", 350, 352, 358, 363, 356, "333 – 367 counts (±5%)", "ผ่านเกณฑ์ (PASS)"],
-        [4, "MQ-8 (Hydrogen)", "ADC counts", 310, 311, 314, 316, 313, "295 – 325 counts (±5%)", "ผ่านเกณฑ์ (PASS)"],
-        [5, "MiCS-6814 (NH3 / CO / NO2)", "mV", "980 / 1120 / 185", "978 / 1118 / 185", "972 / 1108 / 186", "968 / 1105 / 187", "965 / 1112 / 186", "±5% ของ V0", "ผ่านเกณฑ์ (PASS)"],
-        [6, "CCS811 (TVOC / eCO2)", "ppb / ppm", "18 / 412", "20 / 415", "28 / 428", "34 / 435", "26 / 422", "TVOC < 50 ppb", "ผ่านเกณฑ์ (PASS)"],
-        [7, "PMS5003 (PM2.5 / PM10)", "µg/m³", "8 / 11", "11 / 14", "9 / 12", "10 / 13", "9 / 12", "PM2.5 < 15 µg/m³", "ผ่านเกณฑ์ (PASS)"],
-        [8, "DHT22 (Temp / RH)", "°C / %RH", "25.0 / 55.0", "25.1 / 54.8", "25.2 / 55.2", "25.3 / 54.9", "25.2 / 55.4", "T ±1.5°C, RH ±5%", "ผ่านเกณฑ์ (PASS)"],
     ]
 
-    # ─── Sheet 5: ML Training Dataset (พร้อมนำไปเทรน voc_model.pkl และพล็อตกราฟใส่ Paper วิจัย) ───
-    ml_headers = [
-        "sample_id", "timestamp", "run_id", "label", "stage", "elapsed_sec",
-        "temp", "rh", "pm25", "pm10", "tvoc", "eco2",
-        "mq2", "mq3", "mq135", "mq8", "mics_co", "no2", "nh3",
-        "mq3_vout", "mq135_vout", "mq2_vout", "mq8_vout",
-        "mq3_rs_rclean", "mq135_rs_rclean", "mq2_rs_rclean", "mq8_rs_rclean",
-        "mq3_rs_r0", "mq135_rs_r0", "mq2_rs_r0", "mq8_rs_r0",
-        "fan1_gpio25", "fan2_gpio26", "fan3_gpio4",
-    ]
-    sheet5_rows = [ml_headers]
+    def _run_peak(r_idx: int, s_idx: int) -> Any:
+        if r_idx < len(single_runs) and isinstance(single_runs[r_idx], dict):
+            sensors_list = single_runs[r_idx].get("sensors") or []
+            if s_idx < len(sensors_list) and isinstance(sensors_list[s_idx], dict):
+                val = sensors_list[s_idx].get("peak")
+                return val if (val is not None and val != "") else "—"
+        return "—"
 
+    for idx, (display_name, key, _, _) in enumerate(MQ_SPECS, start=1):
+        b_adc = _to_float(baseline.get(key))
+        if b_adc is not None and b_adc > 0:
+            lo = int(round(b_adc * 0.95))
+            hi = int(round(b_adc * 1.05))
+            lim_str = f"{lo} – {hi} counts (±5%)"
+            status_str = "มี Baseline (Baseline Set)"
+            b_disp: Any = int(round(b_adc))
+        else:
+            lim_str = "±5% ของค่า t0"
+            status_str = "รอเก็บค่าจริง (Pending)"
+            b_disp = "—"
+        sheet4_rows.append([
+            idx, display_name, "ADC counts", b_disp,
+            _run_peak(0, idx - 1), _run_peak(1, idx - 1), _run_peak(2, idx - 1), _run_peak(3, idx - 1),
+            lim_str, status_str,
+        ])
+
+    sheet4_rows.extend([
+        [
+            5, "MiCS-6814 (NH3 / CO / NO2)", "mV", mics_v0_str,
+            _run_peak(0, 4), _run_peak(1, 4), _run_peak(2, 4), _run_peak(3, 4),
+            "±5% ของ V0", "มี Baseline" if mics_has_base else "รอเก็บค่าจริง",
+        ],
+        [
+            6, "CCS811 (TVOC / eCO2)", "ppb / ppm",
+            f"{tvoc_b} / {eco2_b}" if tvoc_b is not None else "—",
+            _run_peak(0, 5), _run_peak(1, 5), _run_peak(2, 5), _run_peak(3, 5),
+            "TVOC < 50 ppb", "มี Baseline" if tvoc_b is not None else "รอเก็บค่าจริง",
+        ],
+        [
+            7, "PMS5003 (PM2.5 / PM10)", "µg/m³",
+            f"{pm25_b} / {pm10_b}" if pm25_b is not None else "—",
+            _run_peak(0, 6), _run_peak(1, 6), _run_peak(2, 6), _run_peak(3, 6),
+            "PM2.5 < 15 µg/m³", "มี Baseline" if pm25_b is not None else "รอเก็บค่าจริง",
+        ],
+        [
+            8, "DHT22 (Temp / RH)", "°C / %RH",
+            f"{temp_b} / {rh_b}" if temp_b is not None else "—",
+            _run_peak(0, 7), _run_peak(1, 7), _run_peak(2, 7), _run_peak(3, 7),
+            "T ±1.5°C, RH ±5%", "มี Baseline" if temp_b is not None else "รอเก็บค่าจริง",
+        ],
+    ])
+
+    # ─── Sheet 5: ML Training Dataset (เฉพาะข้อมูลที่บันทึกจริงเท่านั้น — ไม่มีข้อมูลสังเคราะห์) ───
+    sheet5_rows: List[List[Any]] = [list(ML_HEADERS)]
     if custom_records:
         for r in custom_records:
-            sheet5_rows.append(r)
-    else:
-        # สร้างข้อมูล Time-Series จำลองตามเคิร์ฟฟิสิกส์ของเซนเซอร์ในรอบ 25 นาทีของแต่ละสาร (พร้อมเทรน ML ทันที)
-        scenarios = [
-            ("Run1_Dust", "POWDER_DUST", 392, 445, 368, 315, 1115, 188, 975, 32, 425, 185, 260),
-            ("Run2_Alcohol", "ALCOHOL", 2450, 1180, 1320, 410, 740, 192, 820, 640, 1150, 10, 13),
-            ("Run3_Thinner", "THINNER", 1980, 2150, 2280, 520, 620, 205, 710, 980, 1680, 12, 16),
-            ("Run4_Ammonia", "AMMONIA", 890, 2390, 940, 460, 890, 195, 340, 520, 980, 9, 12),
-            ("Run0_Ambient", "AMBIENT", 380, 420, 350, 310, 1120, 185, 980, 18, 412, 8, 11),
-        ]
-        sample_counter = 1
-        for run_code, label, p_mq3, p_mq135, p_mq2, p_mq8, p_co, p_no2, p_nh3, p_tvoc, p_eco2, p_pm25, p_pm10 in scenarios:
-            for step_idx, sec in enumerate(range(0, 1500, 30)):  # ทุก 30 วินาที จนครบ 25 นาที (1500s)
-                if sec < 180:
-                    stage = "1_BASELINE"
-                    factor = 0.0
-                    f1, f2, f3 = 0, 0, 0
-                elif sec < 600:
-                    stage = "2_EXPOSURE"
-                    # Exponential rise (1 - e^(-t/tau))
-                    factor = min(1.0, 1.0 - math.exp(-(sec - 180) / 90.0))
-                    f1, f2, f3 = 1, 0, 1
-                elif sec < 1320:
-                    stage = "3_PURGE"
-                    # Exponential decay e^(-t/tau)
-                    factor = max(0.0, math.exp(-(sec - 600) / 180.0))
-                    f1, f2, f3 = 1, 1, 1
-                else:
-                    stage = "4_GATE_CHECK"
-                    factor = 0.01
-                    f1, f2, f3 = 0, 0, 0
-
-                if label == "AMBIENT":
-                    factor = 0.0
-
-                jitter = ((step_idx % 3) - 1) * 2
-                mq3 = int(round(380 + (p_mq3 - 380) * factor + jitter))
-                mq135 = int(round(420 + (p_mq135 - 420) * factor + jitter))
-                mq2 = int(round(350 + (p_mq2 - 350) * factor + jitter))
-                mq8 = int(round(310 + (p_mq8 - 310) * factor + jitter))
-                co = int(round(1120 + (p_co - 1120) * factor))
-                no2 = int(round(185 + (p_no2 - 185) * factor))
-                nh3 = int(round(980 + (p_nh3 - 980) * factor))
-                tvoc = round(18 + (p_tvoc - 18) * factor, 1)
-                eco2 = round(412 + (p_eco2 - 412) * factor, 1)
-                pm25 = round(8 + (p_pm25 - 8) * factor, 1)
-                pm10 = round(11 + (p_pm10 - 11) * factor, 1)
-                temp = round(25.0 + 0.3 * factor, 2)
-                rh = round(55.0 + 0.8 * factor, 2)
-
-                v_mq3 = adc_to_vout(mq3)
-                v_mq135 = adc_to_vout(mq135)
-                v_mq2 = adc_to_vout(mq2)
-                v_mq8 = adc_to_vout(mq8)
-
-                rs_mq3 = vout_to_rs(v_mq3)
-                rs_mq135 = vout_to_rs(v_mq135)
-                rs_mq2 = vout_to_rs(v_mq2)
-                rs_mq8 = vout_to_rs(v_mq8)
-
-                sheet5_rows.append([
-                    f"SMP-{sample_counter:04d}",
-                    f"2026-11-23T10:{sec // 60:02d}:{sec % 60:02d}+07:00",
-                    run_code,
-                    label,
-                    stage,
-                    sec,
-                    temp, rh, pm25, pm10, tvoc, eco2,
-                    mq2, mq3, mq135, mq8, co, no2, nh3,
-                    v_mq3, v_mq135, v_mq2, v_mq8,
-                    round(rs_mq3 / rclean_lookup["MQ-3"], 4),
-                    round(rs_mq135 / rclean_lookup["MQ-135"], 4),
-                    round(rs_mq2 / rclean_lookup["MQ-2"], 4),
-                    round(rs_mq8 / rclean_lookup["MQ-8"], 4),
-                    round(rs_mq3 / r0_lookup["MQ-3"], 3),
-                    round(rs_mq135 / r0_lookup["MQ-135"], 3),
-                    round(rs_mq2 / r0_lookup["MQ-2"], 3),
-                    round(rs_mq8 / r0_lookup["MQ-8"], 3),
-                    f1, f2, f3,
-                ])
-                sample_counter += 1
+            if isinstance(r, dict):
+                sheet5_rows.append([r.get(h, "") for h in ML_HEADERS])
+            else:
+                sheet5_rows.append(list(r))
+    elif ml_frames:
+        for frame in ml_frames:
+            if isinstance(frame, dict):
+                sheet5_rows.append([frame.get(h, "") for h in ML_HEADERS])
+            elif isinstance(frame, (list, tuple)):
+                sheet5_rows.append(list(frame))
 
     return [
         ("1_R0_Baseline", sheet1_rows),
@@ -358,20 +473,16 @@ def _col_letter(col_idx: int) -> str:
     return result
 
 
-def build_xlsx_bytes(sheets_data=None) -> bytes:
-    """
-    สร้างไฟล์ .xlsx มาตรฐาน OpenXML (ZIP archive) พร้อม Styling สวยงามระดับงานวิจัย
-    - Style 1: Title Banner (Navy Blue #004AC6, White Bold 12pt)
-    - Style 2: Table Header (Soft Indigo #E2E7FF, Dark Navy Bold 10pt, Bordered)
-    - Style 3: Data Cell (Regular 10pt, Bordered)
-    - Style 4: Highlight/Pass Cell (Emerald Green #DCFCE7, Dark Green Bold, Bordered)
-    """
+def build_xlsx_bytes(
+    sheets_data: Optional[List[Tuple[str, List[List[Any]]]]] = None,
+    persisted_state: Optional[Dict[str, Any]] = None,
+) -> bytes:
+    """สร้างไฟล์ .xlsx มาตรฐาน OpenXML (ZIP archive) พร้อม Styling ระดับงานวิจัย"""
     if sheets_data is None:
-        sheets_data = get_default_experiment_sheets()
+        sheets_data = get_default_experiment_sheets(persisted_state=persisted_state)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        # 1. [Content_Types].xml
         sheet_overrides = "".join(
             f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
             f'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
@@ -387,14 +498,12 @@ def build_xlsx_bytes(sheets_data=None) -> bytes:
 </Types>"""
         zf.writestr("[Content_Types].xml", content_types)
 
-        # 2. _rels/.rels
         rels_root = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"""
         zf.writestr("_rels/.rels", rels_root)
 
-        # 3. xl/workbook.xml & xl/_rels/workbook.xml.rels
         sheets_xml = "".join(
             f'<sheet name="{escape(name)}" sheetId="{i}" r:id="rId{i}"/>'
             for i, (name, _) in enumerate(sheets_data, start=1)
@@ -417,7 +526,6 @@ def build_xlsx_bytes(sheets_data=None) -> bytes:
 </Relationships>"""
         zf.writestr("xl/_rels/workbook.xml.rels", workbook_rels)
 
-        # 4. xl/styles.xml
         styles_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <fonts count="4">
@@ -456,8 +564,7 @@ def build_xlsx_bytes(sheets_data=None) -> bytes:
 </styleSheet>"""
         zf.writestr("xl/styles.xml", styles_xml)
 
-        # 5. Worksheets
-        for sheet_idx, (sheet_name, rows) in enumerate(sheets_data, start=1):
+        for sheet_idx, (_, rows) in enumerate(sheets_data, start=1):
             max_cols = max((len(r) for r in rows), default=1)
             cols_xml = "".join(
                 f'<col min="{c}" max="{c}" width="20" customWidth="1"/>'
@@ -476,7 +583,7 @@ def build_xlsx_bytes(sheets_data=None) -> bytes:
                         style_id = 2
                     else:
                         s_val = str(val)
-                        style_id = 4 if ("PASS" in s_val or "นิ่ง" in s_val or "ผ่าน" in s_val) else 3
+                        style_id = 4 if ("PASS" in s_val or "Captured" in s_val or "ผ่าน" in s_val) else 3
 
                     if isinstance(val, (int, float)) and not isinstance(val, bool):
                         cells_xml.append(f'<c r="{cell_ref}" s="{style_id}"><v>{val}</v></c>')
@@ -498,26 +605,17 @@ def build_xlsx_bytes(sheets_data=None) -> bytes:
     return buf.getvalue()
 
 
-def build_ml_csv_string(sheets_data=None) -> str:
-    """สร้างไฟล์ CSV (พร้อม UTF-8 BOM) สำหรับนำไปเทรนโมเดล Machine Learning ทันที"""
+def build_ml_csv_string(
+    sheets_data: Optional[List[Tuple[str, List[List[Any]]]]] = None,
+    persisted_state: Optional[Dict[str, Any]] = None,
+) -> str:
+    """สร้างไฟล์ CSV (พร้อม UTF-8 BOM) จากข้อมูลที่บันทึกจริงเท่านั้น"""
     if sheets_data is None:
-        sheets_data = get_default_experiment_sheets()
-    ml_rows = dict(sheets_data).get("5_ML_Training_Dataset", [])
+        sheets_data = get_default_experiment_sheets(persisted_state=persisted_state)
+    ml_rows = dict(sheets_data).get("5_ML_Training_Dataset", [list(ML_HEADERS)])
     out = io.StringIO()
     out.write("\ufeff")  # UTF-8 BOM for Excel Thai compatibility
     writer = csv.writer(out)
     for row in ml_rows:
         writer.writerow(row)
     return out.getvalue()
-
-
-if __name__ == "__main__":
-    from pathlib import Path
-    out_dir = Path(__file__).resolve().parent.parent.parent / "docs" / "testing"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    xlsx_path = out_dir / "VOC_Experiment_And_ML_Dataset.xlsx"
-    csv_path = out_dir / "VOC_ML_Training_Ready_Dataset.csv"
-    xlsx_path.write_bytes(build_xlsx_bytes())
-    csv_path.write_text(build_ml_csv_string(), encoding="utf-8")
-    print(f"Generated {xlsx_path} ({xlsx_path.stat().st_size} bytes)")
-    print(f"Generated {csv_path} ({csv_path.stat().st_size} bytes)")

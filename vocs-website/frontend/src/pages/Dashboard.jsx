@@ -13,6 +13,7 @@ import {
   isOfflineAlert,
   isOpenAlertStatus,
 } from '../utils/offlineAlertFormat';
+import { buildProbe } from '../utils/probeStatus';
 
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
 import SolventRadarModal from './dashboard/SolventRadarModal';
@@ -262,25 +263,10 @@ export default function Dashboard() {
 
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
   const allProbes = useMemo(() => {
-    const buildProbe = ({ id, name, target, raw, unit, decimals, warn, crit, type }) => {
-      const hasValue = raw != null && Number.isFinite(Number(raw)) && !(id === 'PMS5003' && Number(raw) < 0);
-      const num = hasValue ? Number(raw) : null;
-      const isActiveLow = crit != null && warn != null && crit < warn;
-      const isWarning = hasValue && (isActiveLow ? num <= warn : num >= warn);
-      const formatted = hasValue
-        ? `${decimals != null ? num.toFixed(decimals) : Math.round(num)} ${unit}`
-        : '—';
-      const thresh = `${isActiveLow ? '≤ ' : ''}${warn} ${unit}`;
-      const status = !hasValue
-        ? (isThai ? 'ไม่มีข้อมูล' : 'No data')
-        : isWarning
-          ? (isThai ? 'เฝ้าระวัง' : 'Warning')
-          : (isThai ? 'ปกติ' : 'Normal');
-      return { id, name, target, val: formatted, thresh, status, isWarning, hasValue, type };
-    };
+    const makeProbe = (opts) => buildProbe({ ...opts, isThai });
 
     return [
-      buildProbe({
+      makeProbe({
         id: 'CCS811 (TVOC)',
         name: 'VOC MEMS',
         target: isThai ? 'สารระเหยรวม (TVOC)' : 'Total VOCs (TVOC)',
@@ -288,9 +274,11 @@ export default function Dashboard() {
         unit: 'ppb',
         warn: tvocLimits.warn,
         crit: tvocLimits.crit,
+        minValid: 0,
+        maxValid: 2000,
         type: 'VOC MEMS',
       }),
-      buildProbe({
+      makeProbe({
         id: 'CCS811 (eCO₂)',
         name: 'Equivalent CO₂',
         target: isThai ? 'คาร์บอนไดออกไซด์เทียบเท่า' : 'Equivalent CO₂ (eCO₂)',
@@ -298,9 +286,11 @@ export default function Dashboard() {
         unit: 'ppm',
         warn: eco2Limits.warn,
         crit: eco2Limits.crit,
+        minValid: 400,
+        maxValid: 8192,
         type: 'CO₂ Equiv',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MQ-135',
         name: 'MOS Gas Sensor',
         target: isThai ? 'เบนซีน, ควัน, แอมโมเนีย' : 'Benzene, Smoke, Ammonia',
@@ -308,9 +298,11 @@ export default function Dashboard() {
         unit: 'ADC',
         warn: mq135Limits.warn,
         crit: mq135Limits.crit,
+        minValid: 5,
+        maxValid: 4090,
         type: 'MOS Gas',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MQ-3',
         name: 'MOS Gas Sensor',
         target: isThai ? 'แอลกอฮอล์, ทินเนอร์, ไอระเหย' : 'Alcohol, Thinner, Solvents',
@@ -318,9 +310,11 @@ export default function Dashboard() {
         unit: 'ADC',
         warn: mq3Limits.warn,
         crit: mq3Limits.crit,
+        minValid: 5,
+        maxValid: 4090,
         type: 'MOS Gas',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MQ-2',
         name: 'MOS Gas Sensor',
         target: isThai ? 'ก๊าซไวไฟ, LPG, โพรเพน, มีเทน' : 'Combustible Gas, LPG, Methane',
@@ -328,9 +322,11 @@ export default function Dashboard() {
         unit: 'ADC',
         warn: mq2Limits.warn,
         crit: mq2Limits.crit,
+        minValid: 5,
+        maxValid: 4090,
         type: 'MOS Gas',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MQ-8',
         name: 'MOS Gas Sensor',
         target: isThai ? 'ก๊าซไฮโดรเจน (H₂)' : 'Hydrogen Gas (H₂)',
@@ -338,9 +334,11 @@ export default function Dashboard() {
         unit: 'ADC',
         warn: mq8Limits.warn,
         crit: mq8Limits.crit,
+        minValid: 5,
+        maxValid: 4090,
         type: 'MOS Gas',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MiCS-6814 (CO)',
         name: 'Multi-Channel MEMS',
         target: isThai ? 'คาร์บอนมอนอกไซด์ (CO)' : 'Carbon Monoxide (CO)',
@@ -348,9 +346,11 @@ export default function Dashboard() {
         unit: 'mV',
         warn: micsLimits.warn,
         crit: micsLimits.crit,
+        minValid: 5,
+        maxValid: 3300,
         type: 'Multi-MEMS',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MiCS-6814 (NO₂)',
         name: 'Multi-Channel MEMS',
         target: isThai ? 'ไนโตรเจนไดออกไซด์ (NO₂)' : 'Nitrogen Dioxide (NO₂)',
@@ -358,9 +358,11 @@ export default function Dashboard() {
         unit: 'mV',
         warn: micsLimits.warn,
         crit: micsLimits.crit,
+        minValid: 5,
+        maxValid: 3300,
         type: 'Multi-MEMS',
       }),
-      buildProbe({
+      makeProbe({
         id: 'MiCS-6814 (NH₃)',
         name: 'Multi-Channel MEMS',
         target: isThai ? 'แอมโมเนีย (NH₃)' : 'Ammonia (NH₃)',
@@ -368,9 +370,11 @@ export default function Dashboard() {
         unit: 'mV',
         warn: micsLimits.warn,
         crit: micsLimits.crit,
+        minValid: 5,
+        maxValid: 3300,
         type: 'Multi-MEMS',
       }),
-      buildProbe({
+      makeProbe({
         id: 'PMS5003',
         name: 'Optical Laser Sensor',
         target: isThai ? 'ฝุ่นละอองอนุภาค (PM2.5 / PM10)' : 'Particulate Matter (PM2.5)',
@@ -379,9 +383,11 @@ export default function Dashboard() {
         decimals: 1,
         warn: pm25Limits.warn,
         crit: pm25Limits.crit,
+        minValid: 0,
+        maxValid: 1000,
         type: 'Optical Laser',
       }),
-      buildProbe({
+      makeProbe({
         id: 'DHT22 (Temp)',
         name: 'Capacitive / RTD',
         target: isThai ? 'อุณหภูมิห้องพ่นสี' : 'Chamber Temperature',
@@ -390,9 +396,11 @@ export default function Dashboard() {
         decimals: 1,
         warn: 38,
         crit: 45,
+        minValid: -40,
+        maxValid: 80,
         type: 'Capacitive/RTD',
       }),
-      buildProbe({
+      makeProbe({
         id: 'DHT22 (Humidity)',
         name: 'Capacitive / RTD',
         target: isThai ? 'ความชื้นสัมพัทธ์ในบรรยากาศ' : 'Relative Humidity (%RH)',
@@ -401,6 +409,8 @@ export default function Dashboard() {
         decimals: 1,
         warn: 75,
         crit: 85,
+        minValid: 0,
+        maxValid: 100,
         type: 'Capacitive/RTD',
       }),
     ];
@@ -415,6 +425,7 @@ export default function Dashboard() {
   ]);
 
   const hasWarning = allProbes.some((p) => p.isWarning);
+  const hasFault = allProbes.some((p) => p.isFault);
 
   // Build real 24h trend chart geometry from API history
   const trendChart = useMemo(() => {
@@ -666,10 +677,10 @@ export default function Dashboard() {
 
           {/* Center Metric */}
           <div className="flex items-baseline gap-2">
-            <span className="text-[56px] font-bold text-[#131b2e] leading-none tracking-tight">
+            <span className="text-[44px] sm:text-[52px] xl:text-[56px] font-bold text-[#131b2e] leading-none tracking-tight">
               {tvocValue ?? '—'}
             </span>
-            <span className="text-[20px] font-semibold text-[#505f76]">ppb</span>
+            <span className="text-[18px] sm:text-[20px] font-semibold text-[#505f76]">ppb</span>
           </div>
 
           {/* Bottom Descriptor */}
@@ -772,10 +783,10 @@ export default function Dashboard() {
 
           {/* Center Metric */}
           <div className="flex items-baseline gap-2">
-            <span className="text-[56px] font-bold text-[#131b2e] leading-none tracking-tight">
+            <span className="text-[44px] sm:text-[52px] xl:text-[56px] font-bold text-[#131b2e] leading-none tracking-tight">
               {hasEco2 ? Math.round(reading.eco2) : '--'}
             </span>
-            <span className="text-[20px] font-semibold text-[#505f76]">ppm</span>
+            <span className="text-[18px] sm:text-[20px] font-semibold text-[#505f76]">ppm</span>
           </div>
 
           {/* Bottom Descriptor */}
@@ -1073,6 +1084,7 @@ export default function Dashboard() {
         isOpen={isTelemetryDrawerOpen}
         onClose={() => toggleTelemetryDrawer(false)}
         hasWarning={hasWarning}
+        hasFault={hasFault}
         allProbes={allProbes}
         reading={reading}
         boxId={boxId}

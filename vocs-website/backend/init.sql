@@ -7,6 +7,7 @@
 CREATE TABLE IF NOT EXISTS devices (
     id          SERIAL PRIMARY KEY,
     box_id      VARCHAR(50) UNIQUE NOT NULL,
+    hw_rev      VARCHAR(30) NOT NULL DEFAULT 'PROTO',
     firmware    VARCHAR(20),
     model_ver   VARCHAR(20),
     status      VARCHAR(10) DEFAULT 'OFFLINE',
@@ -38,7 +39,12 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
     nh3         INTEGER,
     session_id  BIGINT,
 
-    -- Diagnostics & Telemetry (Phase W3 / H2)
+    -- Diagnostics & Telemetry (Phase W3 / H2 / Rev A Readiness)
+    hw_rev      VARCHAR(30) NOT NULL DEFAULT 'PROTO',
+    pm10        NUMERIC(8, 2),
+    mics_vdd    INTEGER,
+    raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    cal_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     seq_no      BIGINT,
     wifi_rssi   INTEGER,
     free_heap_kb INTEGER,
@@ -62,7 +68,9 @@ CREATE TABLE IF NOT EXISTS ai_predictions (
     reading_id  BIGINT REFERENCES sensor_readings(id),
     predicted_at TIMESTAMPTZ DEFAULT NOW(),
     prediction  VARCHAR(100) NOT NULL,
-    confidence  NUMERIC(5, 2) NOT NULL
+    confidence  NUMERIC(5, 2) NOT NULL,
+    source      VARCHAR(20) NOT NULL DEFAULT 'SERVER',
+    concentrations JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
 -- Table: alerts
@@ -415,10 +423,29 @@ CREATE TABLE IF NOT EXISTS training_sessions (
     chamber_volume_l NUMERIC(10, 2),
     operator         VARCHAR(50),
     quality_flag     VARCHAR(20) NOT NULL DEFAULT 'OK',
+    hw_rev           VARCHAR(30) NOT NULL DEFAULT 'PROTO',
+    target_concentrations JSONB NOT NULL DEFAULT '{}'::jsonb,
     started_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     ended_at         TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_training_sessions_box_time
     ON training_sessions (box_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS model_registry (
+    id                  SERIAL PRIMARY KEY,
+    model_ver           VARCHAR(50) UNIQUE NOT NULL,
+    hw_rev              VARCHAR(30) NOT NULL DEFAULT 'PROTO',
+    profile             VARCHAR(30) NOT NULL DEFAULT 'DUAL_CHAMBER',
+    model_family        VARCHAR(40) NOT NULL DEFAULT 'TINYML_MLP_INT8',
+    artifact_sha256     VARCHAR(64),
+    feature_order       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    target_names        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    scaler              JSONB NOT NULL DEFAULT '{}'::jsonb,
+    clean_baselines     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    metrics             JSONB,
+    status              VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+    approved_by         VARCHAR(50),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 

@@ -500,10 +500,10 @@ export default function EmissionsReport() {
           </section>
 
           <section
-            className="relative bg-white rounded-3xl p-8 shadow-sm flex flex-col overflow-hidden border border-[#eaedff]"
+            className="relative bg-white rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col overflow-hidden border border-[#eaedff]"
             style={{ boxShadow: 'rgba(15, 23, 42, 0.03) 0px 4px 20px -2px, rgba(15, 23, 42, 0.02) 0px 2px 6px -1px' }}
           >
-            <div className="flex items-center justify-between w-full mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full mb-5 sm:mb-6">
               <span className="text-[14px] uppercase text-[#505f76] font-semibold tracking-wider">
                 {t('howCalculated')}
               </span>
@@ -512,12 +512,12 @@ export default function EmissionsReport() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-4 p-5 rounded-2xl bg-[#f2f3ff] border border-[#eaedff]">
+            <div className="flex flex-col gap-4 p-4 sm:p-5 rounded-2xl bg-[#f2f3ff] border border-[#eaedff]">
               <div className="flex flex-col gap-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#505f76]">
                   {t('methodologyFormula')}
                 </span>
-                <span className="font-mono text-[14px] font-semibold text-[#004ac6]">
+                <span className="font-mono text-[13px] sm:text-[14px] font-semibold text-[#004ac6] break-words">
                   {calc.formula || 'Mass (kg/yr) = Conc × Flow × Hours ÷ 1,000,000'}
                 </span>
               </div>
@@ -526,7 +526,7 @@ export default function EmissionsReport() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#505f76]">
                   {t('liveAssessmentValues')}
                 </span>
-                <span className="font-mono text-[14px] font-medium text-[#131b2e] tabular-nums">
+                <span className="font-mono text-[13px] sm:text-[14px] font-medium text-[#131b2e] tabular-nums break-words">
                   {annualMassKg.toLocaleString()} kg/yr = {concMgM3} mg/m³ × {flowRate.toLocaleString()} m³/h × {operatingHours.toLocaleString()} h ÷ 1,000,000
                 </span>
               </div>
@@ -588,7 +588,7 @@ export default function EmissionsReport() {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="flex flex-col gap-1">
                   <label className="text-[11px] font-semibold text-[#505f76]">mg/m³</label>
                   <input

@@ -7,6 +7,7 @@
  * (`hardware/firmware/tests/test_logic.cpp`).
  */
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -157,6 +158,93 @@ inline std::string makeOtaHostname(const char* boxId) {
   return out;
 }
 #endif
+
+// ─── M-01..M-03: Sensor Circuit Physics & Calibration Helpers ──
+// Converts factory eFuse-calibrated mV (from analogReadMilliVolts) back into
+// normalized 12-bit ADC counts [0..4095] relative to 3.30V full scale so
+// backend/frontend contracts stay uniform while eliminating SAR ADC non-linearity.
+inline int milliVoltsToAdc12Bit(int mv, int vrefMv = 3300) {
+  if (mv <= 0 || vrefMv <= 0) return 0;
+  int scaled = static_cast<int>(std::lround((static_cast<double>(mv) * 4095.0) / static_cast<double>(vrefMv)));
+  if (scaled < 0) return 0;
+  if (scaled > 4095) return 4095;
+  return scaled;
+}
+
+// Empirical on-board load resistances RL_board measured across AOUT-GND (unplugged) on BOX-001 (2026-12-14):
+constexpr double MQ3_BOARD_RL_OHMS   = 8000.0;  // Multimeter AOUT-GND = 8.00 kOhm -> RL_eff = 6060.61 Ohm
+constexpr double MQ2_BOARD_RL_OHMS   = 990.0;   // Multimeter AOUT-GND = 0.99 kOhm -> RL_eff = 952.29 Ohm
+constexpr double MQ8_BOARD_RL_OHMS   = 980.0;   // Multimeter AOUT-GND = 0.98 kOhm -> RL_eff = 943.03 Ohm
+constexpr double MQ135_BOARD_RL_OHMS = 980.0;   // Multimeter AOUT-GND = 0.98 kOhm -> RL_eff = 943.03 Ohm
+
+inline constexpr double computeMqEffectiveRl(double boardRlOhms, double dividerTotalOhms = 25000.0) {
+  return (boardRlOhms > 0.0 && dividerTotalOhms > 0.0)
+             ? (boardRlOhms * dividerTotalOhms) / (boardRlOhms + dividerTotalOhms)
+             : 7142.857142857;
+}
+
+// Reconstructs true MQ AOUT voltage (0..4.99V) behind external 10k/15k voltage divider (gain = 0.6).
+inline double mqAdcToVaout(int adc, double dividerGain = 0.6, double vcVolts = 5.0) {
+  if (adc <= 0 || dividerGain <= 0.0) return 0.0;
+  double vAdc = (static_cast<double>(adc) / 4095.0) * 3.3;
+  double vAout = vAdc / dividerGain;
+  double maxV = vcVolts - 0.01;
+  return (vAout > maxV) ? maxV : vAout;
+}
+
+// Computes true MQ sensing resistance Rs (Ohms) using effective load RL_eff = RL_board || 25k.
+inline double mqAdcToRs(int adc, double rlEffOhms = 7142.857142857, double dividerGain = 0.6, double vcVolts = 5.0) {
+  double vAout = mqAdcToVaout(adc, dividerGain, vcVolts);
+  if (vAout <= 0.01) return 0.0;
+  return rlEffOhms * ((vcVolts - vAout) / vAout);
+}
+
+// Sliding freshness TTL check for digital sensors (DHT22 / CCS811 / PMS5003):
+// Returns true ONLY if at least one real hardware reading succeeded AND elapsed
+// time since lastValidMs is within ttlMs (wraparound-safe unsigned subtraction).
+// Prevents unplugged sensors from emitting synthetic fallback constants forever.
+inline bool isSensorCacheFresh(
+    bool hasEverRead,
+    uint32_t lastValidMs,
+    uint32_t nowMs,
+    uint32_t ttlMs = 30000U) {
+  if (!hasEverRead) return false;
+  return static_cast<uint32_t>(nowMs - lastValidMs) <= ttlMs;
+}
+
+// Reconnect-safe offline transition check for I2C sensors (CCS811 / ADS1115):
+// Prevents the instant-kill death loop where a sensor reconnects successfully
+// (`isReady = true`), but its old `lastValidMs` is still > ttlMs ago so the very
+// next loop marks it offline before it gets time to produce its first fresh sample.
+// Requires BOTH (now - lastValidMs) > ttlMs AND (now - lastInitMs) > ttlMs.
+inline bool shouldMarkSensorOffline(
+    bool isReady,
+    uint32_t lastValidMs,
+    bool hasEverRead,
+    uint32_t lastInitMs,
+    uint32_t nowMs,
+    uint32_t ttlMs = 30000U) {
+  if (!isReady) return false;
+  bool initGraceExpired = static_cast<uint32_t>(nowMs - lastInitMs) > ttlMs;
+  if (!initGraceExpired) return false;
+  if (!hasEverRead) return true;
+  return static_cast<uint32_t>(nowMs - lastValidMs) > ttlMs;
+}
+
+// Computes true MiCS-6814 sensing resistance Rs (Ohms) with ADS1115 input impedance compensation:
+//   1 / Rs = (V_DD - V_s) / (R_p * V_s) - (1 / R_in)
+inline double micsMvToRs(int mv, double rpOhms, int vddMv = 3300, double adsRinOhms = 6000000.0) {
+  if (mv <= 0 || rpOhms <= 0.0) return 0.0;
+  double effVdd = (vddMv >= 2500 && vddMv <= 3600) ? static_cast<double>(vddMv) : 3300.0;
+  double vs = static_cast<double>(mv);
+  if (vs < 1.0) vs = 1.0;
+  if (vs > effVdd - 5.0) vs = effVdd - 5.0;
+  double gEq = (effVdd - vs) / (rpOhms * vs);
+  double gIn = (adsRinOhms > 0.0) ? (1.0 / adsRinOhms) : 0.0;
+  double gSensor = gEq - gIn;
+  if (gSensor < 1e-9) gSensor = 1e-9;  // Cap at 1 GOhm
+  return 1.0 / gSensor;
+}
 
 // ─── Offline Reading Ring Buffer ─────────────────────────────
 template <typename T, size_t Capacity>

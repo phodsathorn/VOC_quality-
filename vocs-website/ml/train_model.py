@@ -30,6 +30,8 @@ from sklearn.metrics import classification_report, accuracy_score, confusion_mat
 # 1. LOAD DATA
 # ================================================================
 CSV_URL = os.getenv("CSV_URL", "https://voc-backend-api.onrender.com/api/export/csv")
+AUTH_TOKEN = os.getenv("VOC_AUTH_TOKEN", "")
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "")
 LOCAL_CSV = sys.argv[1] if len(sys.argv) > 1 else None
 
 df = None
@@ -39,7 +41,11 @@ if LOCAL_CSV and os.path.exists(LOCAL_CSV):
 else:
     print(f"Fetching data from API: {CSV_URL}")
     try:
-        df = pd.read_csv(CSV_URL)
+        req_csv = urllib.request.Request(CSV_URL, method="GET")
+        if AUTH_TOKEN:
+            req_csv.add_header("Authorization", f"Bearer {AUTH_TOKEN}")
+        with urllib.request.urlopen(req_csv, timeout=15) as resp_csv:
+            df = pd.read_csv(resp_csv)
     except Exception as e:
         print(f"Failed to fetch from API: {e}")
         # fallback to local file if available
@@ -249,7 +255,11 @@ try:
     backend_base = os.getenv("BACKEND_URL", "https://voc-backend-api.onrender.com")
     reload_url = f"{backend_base}/api/model/reload"
     req = urllib.request.Request(reload_url, data=b"", method="POST")
-    with urllib.request.urlopen(req, timeout=3) as resp:
+    if ADMIN_API_KEY:
+        req.add_header("X-Admin-Key", ADMIN_API_KEY)
+    if AUTH_TOKEN:
+        req.add_header("Authorization", f"Bearer {AUTH_TOKEN}")
+    with urllib.request.urlopen(req, timeout=5) as resp:
         res_data = json.loads(resp.read().decode())
         print(f"Backend reload response: {res_data}")
 except Exception as e:

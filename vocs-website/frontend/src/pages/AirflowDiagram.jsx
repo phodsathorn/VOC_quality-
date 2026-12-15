@@ -211,8 +211,8 @@ export default function AirflowDiagram() {
       {/* ── Mode 1: Factory Ventilation View ── */}
       {viewMode === 'factory' && (
         <>
-          <div className="relative bg-white rounded-3xl p-8 shadow-sm overflow-hidden border border-[#eaedff]">
-            <div className="flex items-center justify-between mb-8">
+          <div className="relative bg-white rounded-3xl p-4 sm:p-6 md:p-8 shadow-sm overflow-hidden border border-[#eaedff]">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5 sm:mb-8">
               <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
                 {isThai ? 'เส้นทางการระบายไอระเหย' : 'Airstream Pathway'}
               </span>
@@ -227,8 +227,8 @@ export default function AirflowDiagram() {
             </div>
 
             {/* 4 Pipeline Stages */}
-            <div className="relative w-full py-6">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative z-10 items-start">
+            <div className="relative w-full py-4 sm:py-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6 relative z-10 items-start">
                 {/* 1. Spray Booth */}
                 <div className="group flex flex-col items-center text-center">
                   <div className="w-full bg-[#faf8ff] rounded-2xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:bg-[#f2f3ff] hover:shadow-md min-h-[140px] border border-[#f1f5f9]">
@@ -347,7 +347,7 @@ export default function AirflowDiagram() {
               </div>
 
               {/* SVG Animated Connector Line for Desktop */}
-              <div className="hidden md:block absolute top-[94px] left-0 w-full px-12 z-0 pointer-events-none">
+              <div className="hidden lg:block absolute top-[94px] left-0 w-full px-12 z-0 pointer-events-none">
                 <svg className="w-full h-8 overflow-visible" fill="none" preserveAspectRatio="none" viewBox="0 0 1000 32">
                   <line stroke="#dae2fd" strokeLinecap="round" strokeWidth="2" x1="120" x2="880" y1="16" y2="16" />
                   <line className="airflow-pulse" stroke="#2563eb" strokeDasharray="14 18" strokeLinecap="round" strokeWidth="3" x1="120" x2="880" y1="16" y2="16" />
@@ -374,9 +374,9 @@ export default function AirflowDiagram() {
           </div>
 
           {/* Backed Metric Cards for Factory (Unbacked Pressure/RPM mock cards removed) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
-              <div className="flex items-center justify-between mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
                   {isThai ? 'อุณหภูมิห้องพ่นสี (DHT22)' : 'Chamber Temperature (DHT22)'}
                 </span>
@@ -387,16 +387,16 @@ export default function AirflowDiagram() {
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+                  <span className="text-[40px] sm:text-[48px] md:text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
                     {bedTemp ?? '—'}
                   </span>
-                  {bedTemp != null && <span className="text-[20px] font-normal text-[#434655]">°C</span>}
+                  {bedTemp != null && <span className="text-[18px] sm:text-[20px] font-normal text-[#434655]">°C</span>}
                 </div>
-                <span className="text-[14px] text-[#434655] mt-1 block">
+                <span className="text-[13px] sm:text-[14px] text-[#434655] mt-1 block">
                   {isThai ? 'วัดจากเซนเซอร์ DHT22 ภายในกล่อง BOX-001' : 'Measured by DHT22 sensor in BOX-001'}
                 </span>
               </div>
-              <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
+              <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
                   {isThai ? 'เกณฑ์ปลอดภัย: 18 - 38°C' : 'Safe range: 18 - 38°C'}
                 </span>
@@ -410,8 +410,8 @@ export default function AirflowDiagram() {
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
                   {isThai ? 'สุขภาพตัวกรองคาร์บอน' : 'Carbon Filter Health'}
                 </span>
@@ -422,16 +422,16 @@ export default function AirflowDiagram() {
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+                  <span className="text-[40px] sm:text-[48px] md:text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
                     {mediaPercent != null ? mediaPercent : '—'}
                   </span>
-                  {mediaPercent != null && <span className="text-[20px] font-normal text-[#434655]">%</span>}
+                  {mediaPercent != null && <span className="text-[18px] sm:text-[20px] font-normal text-[#434655]">%</span>}
                 </div>
-                <span className="text-[14px] text-[#434655] mt-1 block">
+                <span className="text-[13px] sm:text-[14px] text-[#434655] mt-1 block">
                   {isThai ? 'ดัชนีสุขภาพไส้กรองจากระบบซ่อมบำรุง' : 'Filter health index from maintenance telemetry'}
                 </span>
               </div>
-              <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
+              <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
                   {isThai ? 'แนะนำเปลี่ยนเมื่อต่ำกว่า 20%' : 'Replace below 20%'}
                 </span>
@@ -451,9 +451,9 @@ export default function AirflowDiagram() {
       {/* ── Mode 2: Sensor Box View ── */}
       {viewMode === 'sensorbox' && (
         <>
-          <div className="relative bg-white rounded-3xl p-8 shadow-sm overflow-hidden border border-[#eaedff]">
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
-              <div className="flex items-center gap-4">
+          <div className="relative bg-white rounded-3xl p-4 sm:p-6 md:p-8 shadow-sm overflow-hidden border border-[#eaedff]">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 sm:gap-4 mb-5 sm:mb-8">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
                   {isThai ? 'วงจรอากาศกล่องเซนเซอร์' : 'Sensor Box Pneumatic Circuit'}
                 </span>
@@ -469,8 +469,8 @@ export default function AirflowDiagram() {
             </div>
 
             {/* 5 Pneumatic Stages */}
-            <div className="relative w-full py-6">
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-4 relative z-10 items-stretch">
+            <div className="relative w-full py-4 sm:py-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 relative z-10 items-stretch">
                 {sensorBoxStages.map((stage) => (
                   <div key={stage.id} className="group flex flex-col items-center text-center">
                     <div className="w-full bg-[#faf8ff] rounded-2xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:bg-[#f2f3ff] hover:shadow-md min-h-[140px] border border-[#eaedff]">
@@ -505,7 +505,7 @@ export default function AirflowDiagram() {
               </div>
 
               {/* SVG Pulse Line for 5 items */}
-              <div className="hidden md:block absolute top-[94px] left-0 w-full px-12 z-0 pointer-events-none">
+              <div className="hidden lg:block absolute top-[94px] left-0 w-full px-12 z-0 pointer-events-none">
                 <svg className="w-full h-8 overflow-visible" fill="none" preserveAspectRatio="none" viewBox="0 0 1000 32">
                   <line stroke="#dae2fd" strokeLinecap="round" strokeWidth="2" x1="100" x2="900" y1="16" y2="16" />
                   <line className="airflow-pulse" stroke="#2563eb" strokeDasharray="14 18" strokeLinecap="round" strokeWidth="3" x1="100" x2="900" y1="16" y2="16" />
@@ -534,9 +534,9 @@ export default function AirflowDiagram() {
           </div>
 
           {/* Backed Metric Cards for Sensor Box (Unbacked Fan RPM / HEPA ΔP mock cards removed) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
-              <div className="flex items-center justify-between mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
                   {isThai ? 'อุณหภูมิภายในกล่อง (DHT22)' : 'Chamber Temp (DHT22)'}
                 </span>
@@ -547,16 +547,16 @@ export default function AirflowDiagram() {
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+                  <span className="text-[40px] sm:text-[48px] md:text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
                     {bedTemp ?? '—'}
                   </span>
-                  {bedTemp != null && <span className="text-[20px] font-normal text-[#434655]">°C</span>}
+                  {bedTemp != null && <span className="text-[18px] sm:text-[20px] font-normal text-[#434655]">°C</span>}
                 </div>
-                <span className="text-[14px] text-[#434655] mt-1 block">
+                <span className="text-[13px] sm:text-[14px] text-[#434655] mt-1 block">
                   {isThai ? 'อุณหภูมิภายในกล่องเซนเซอร์' : 'Gas sensor enclosure ambient temperature'}
                 </span>
               </div>
-              <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
+              <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
                   {isThai ? 'ช่วงปลอดภัย: 20 - 38°C' : 'Safe range: 20 - 38°C'}
                 </span>
@@ -570,8 +570,8 @@ export default function AirflowDiagram() {
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
                   {isThai ? 'ความชื้นสัมพัทธ์ (DHT22)' : 'Relative Humidity (DHT22)'}
                 </span>
@@ -582,16 +582,16 @@ export default function AirflowDiagram() {
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+                  <span className="text-[40px] sm:text-[48px] md:text-[56px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
                     {env.rh != null ? Number(env.rh).toFixed(1) : '—'}
                   </span>
-                  {env.rh != null && <span className="text-[20px] font-normal text-[#434655]">%RH</span>}
+                  {env.rh != null && <span className="text-[18px] sm:text-[20px] font-normal text-[#434655]">%RH</span>}
                 </div>
-                <span className="text-[14px] text-[#434655] mt-1 block">
+                <span className="text-[13px] sm:text-[14px] text-[#434655] mt-1 block">
                   {isThai ? 'ความชื้นสัมพัทธ์ภายในกล่องตรวจวัด' : 'Enclosure relative humidity'}
                 </span>
               </div>
-              <div className="pt-4 flex items-center justify-between border-t border-[#f1f5f9]">
+              <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
                   {isThai ? 'ช่วงปลอดภัย: 40 - 75 %RH' : 'Safe range: 40 - 75 %RH'}
                 </span>

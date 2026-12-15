@@ -35,7 +35,7 @@ def create_emissions_router(
 
     @router.get("/api/emissions/stacks")
     async def list_exhaust_stacks():
-        """เรียกดูรายชื่อปล่องระบายไอเสียโรงงาน (Exhaust Stacks) และสถานะการตรวจสอบ CEMS"""
+        """เรียกดูรายชื่อปล่องระบายไอเสียโรงงาน (Exhaust Stacks — Estimated Internal Reference, Non-CEMS)"""
         pool = await get_pool()
         if pool:
             try:
@@ -79,7 +79,7 @@ def create_emissions_router(
 
     @router.get("/api/emissions/permits")
     async def list_emission_permits():
-        """เรียกดูข้อกำหนดใบอนุญาตการปล่อยมลพิษ (Statutory Emission Permits)"""
+        """เรียกดูเกณฑ์อ้างอิงภายในสำหรับการประเมินการปล่อยสาร (Internal Reference Thresholds — Non-Statutory Estimate)"""
         pool = await get_pool()
         if pool:
             try:

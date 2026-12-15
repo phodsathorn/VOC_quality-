@@ -493,6 +493,7 @@ export default {
     realtimeProbeReadings: 'Real-time probe readings',
     allSystemsNominal: 'All systems nominal',
     warningExceeded: 'Warning threshold exceeded',
+    sensorFaultDetected: 'Sensor signal fault detected',
     sensorIdCol: 'Sensor ID',
     locationCol: 'Target Gas / Analyte',
     targetGasCol: 'Target Gas / Analyte',

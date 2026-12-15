@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import {
   convertTvocToPpm,
   convertAllToPpm,
+  mqAdcToVaout,
+  mqVaoutToRs,
+  MQ_EFFECTIVE_RL_OHMS,
+  micsMvToRs,
+  micsMvToRsR0,
+  computeExpectedHeadspacePpm,
   MQ_CURVES,
   MICS_CURVES,
 } from '../src/utils/ppmConverter.js';
@@ -77,6 +83,49 @@ describe('PPM Converter Unit Tests', () => {
       assert.ok(typeof res.mq2.ppm === 'number' && res.mq2.ppm >= 0);
       assert.ok(typeof res.mq3.ppm === 'number' && res.mq3.ppm >= 0);
       assert.ok(res.mq3.unit === 'ppm');
+    });
+  });
+
+  describe('Circuit Physics (10k/15k MQ Divider & ADS1115 R_in Compensation)', () => {
+    it('reconstructs true MQ AOUT voltage behind 10k/15k divider (gain = 0.6)', () => {
+      // V_ADC = 1.80V (ADC ~ 2234) -> V_AOUT = 3.00V
+      const vAout = mqAdcToVaout(2234);
+      assert.ok(Math.abs(vAout - 3.0) < 0.01);
+      // At V_AOUT = 2.50V, default Rs equals RL_eff = 10k || 25k ≈ 7142.86 Ω
+      const rs = mqVaoutToRs(2.5);
+      assert.ok(Math.abs(rs - 7142.86) < 1.0);
+      // Empirical BOX-001 multimeter RL_board calibration (MQ-3=8k, MQ-2=0.99k, MQ-8=0.98k, MQ-135=0.98k)
+      assert.ok(Math.abs(MQ_EFFECTIVE_RL_OHMS.mq3 - 6060.61) < 0.1);
+      assert.ok(Math.abs(MQ_EFFECTIVE_RL_OHMS.mq2 - 952.29) < 0.1);
+      assert.ok(Math.abs(MQ_EFFECTIVE_RL_OHMS.mq8 - 943.03) < 0.1);
+      assert.ok(Math.abs(MQ_EFFECTIVE_RL_OHMS.mq135 - 943.03) < 0.1);
+      assert.ok(Math.abs(mqVaoutToRs(2.5, 'mq135') - 943.03) < 0.1);
+    });
+
+    it('compensates ADS1115 6 MΩ input impedance and ratiometric V_DD for MiCS-6814', () => {
+      // NO2 empirical check: 892 mV with 10 kΩ pull-up -> R0 ≈ 3704 Ω
+      const r0No2 = micsMvToRs(892, 'no2', { vddMv: 3300 });
+      assert.ok(Math.abs(r0No2 - 3704) < 10);
+
+      // CO high-impedance check: 2800 mV with 100 kΩ pull-up -> R_in compensation increases true Rs above 560 kΩ
+      const r0Co = micsMvToRs(2800, 'mics_co', { vddMv: 3300, rinOhm: 6000000 });
+      assert.ok(r0Co > 615000 && r0Co < 620000);
+
+      // Alcohol exposure drops CO voltage from 2800 mV -> 636 mV, yielding Rs/R0 < 1
+      const ratio = micsMvToRsR0(636, 2800, 'mics_co', { vddMv: 3300 });
+      assert.ok(ratio > 0 && ratio < 0.1);
+    });
+
+    it('computes Ideal Gas Law expected headspace ppm accurately', () => {
+      // 20 µL Ethanol 70% in 20 L chamber at 25°C -> ~329.7 ppm
+      const calc = computeExpectedHeadspacePpm({
+        compoundKey: 'Alcohol',
+        liquidVolumeUl: 20,
+        chamberVolumeL: 20.0,
+        tempC: 25.0,
+      });
+      assert.ok(calc.ppmV > 325 && calc.ppmV < 335);
+      assert.ok(calc.mgPerM3 > 615 && calc.mgPerM3 < 625);
     });
   });
 });

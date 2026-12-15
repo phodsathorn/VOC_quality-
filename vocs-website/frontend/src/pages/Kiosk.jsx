@@ -440,7 +440,7 @@ export default function Kiosk() {
         </div>
 
         {/* ── Top Section: Status Banner Card ── */}
-        <div className={`w-full rounded-3xl shadow-sm p-6 flex items-center justify-center gap-5 transition-all border ${
+        <div className={`w-full rounded-3xl shadow-sm p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-5 transition-all border ${
           !isSensorAvailable
             ? 'bg-amber-50 border-amber-200 text-amber-900'
             : isSafe
@@ -448,7 +448,7 @@ export default function Kiosk() {
               : 'bg-rose-50 border-rose-200 text-rose-900'
         }`}>
           <div
-            className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 ${
+            className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shrink-0 ${
               !isSensorAvailable
                 ? 'bg-amber-100 text-amber-700'
                 : isSafe
@@ -457,15 +457,15 @@ export default function Kiosk() {
             }`}
           >
             {!isSensorAvailable ? (
-              <AlertOctagon size={44} className="text-amber-600" />
+              <AlertOctagon size={36} className="text-amber-600 sm:w-11 sm:h-11" />
             ) : isSafe ? (
-              <CheckCircle2 size={44} className="text-[#004ac6]" />
+              <CheckCircle2 size={36} className="text-[#004ac6] sm:w-11 sm:h-11" />
             ) : (
-              <AlertOctagon size={44} />
+              <AlertOctagon size={36} className="sm:w-11 sm:h-11" />
             )}
           </div>
-          <div className="flex flex-col items-center md:items-start text-center md:text-left">
-            <span className="text-[26px] md:text-[32px] font-bold text-[#131b2e] tracking-tight">
+          <div className="flex flex-col items-center sm:items-start text-center sm:text-left min-w-0">
+            <span className="text-[20px] sm:text-[26px] md:text-[32px] font-bold text-[#131b2e] tracking-tight leading-snug">
               {!isSensorAvailable
                 ? (isThai ? '⚠️ ขาดการเชื่อมต่อเซนเซอร์ (OFFLINE)' : '⚠️ Sensor Gateway Offline')
                 : isSafe
@@ -481,17 +481,17 @@ export default function Kiosk() {
         </div>
 
         {/* ── Middle Section: 3 Heavy Touch Action Targets (Glove Ergonomics) ── */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 w-full">
           {/* Action 1: Emergency Trigger */}
           <button
             type="button"
             onClick={() => { setCurrentMode('pin'); setPin(''); }}
-            className="group relative min-h-[190px] h-48 rounded-3xl bg-[#ba1a1a] text-white p-6 flex flex-col items-center justify-center gap-4 shadow-sm active:scale-[0.98] transition-all duration-150 cursor-pointer text-center hover:bg-[#a01414]"
+            className="group relative min-h-[140px] sm:min-h-[190px] rounded-3xl bg-[#ba1a1a] text-white p-5 sm:p-6 flex flex-col items-center justify-center gap-3 sm:gap-4 shadow-sm active:scale-[0.98] transition-all duration-150 cursor-pointer text-center hover:bg-[#a01414]"
           >
-            <div className="w-16 h-16 rounded-full bg-white/15 flex items-center justify-center">
-              <ShieldAlert size={42} />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/15 flex items-center justify-center">
+              <ShieldAlert size={36} className="sm:w-[42px] sm:h-[42px]" />
             </div>
-            <span className="text-[26px] font-bold text-white tracking-normal leading-tight">
+            <span className="text-[20px] sm:text-[24px] lg:text-[26px] font-bold text-white tracking-normal leading-tight">
               {isThai ? 'ส่งสัญญาณเตือนภัยฉุกเฉิน' : 'Trigger Emergency Alarm'}
             </span>
           </button>
@@ -500,12 +500,12 @@ export default function Kiosk() {
           <button
             type="button"
             onClick={startFanBooster}
-            className="group relative min-h-[190px] h-48 rounded-3xl bg-[#004ac6] text-white p-6 flex flex-col items-center justify-center gap-4 shadow-sm active:scale-[0.98] transition-all duration-150 cursor-pointer text-center hover:bg-[#003ea8]"
+            className="group relative min-h-[140px] sm:min-h-[190px] rounded-3xl bg-[#004ac6] text-white p-5 sm:p-6 flex flex-col items-center justify-center gap-3 sm:gap-4 shadow-sm active:scale-[0.98] transition-all duration-150 cursor-pointer text-center hover:bg-[#003ea8]"
           >
-            <div className="w-16 h-16 rounded-full bg-white/15 flex items-center justify-center">
-              <Fan size={42} className="animate-spin-slow" />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/15 flex items-center justify-center">
+              <Fan size={36} className="animate-spin-slow sm:w-[42px] sm:h-[42px]" />
             </div>
-            <span className="text-[26px] font-bold text-white tracking-normal leading-tight">
+            <span className="text-[20px] sm:text-[24px] lg:text-[26px] font-bold text-white tracking-normal leading-tight">
               {isThai ? 'เปิดพัดลมดูดอากาศ 100% (ฉุกเฉิน)' : 'Activate Exhaust Fan 100% (Emergency)'}
             </span>
           </button>
@@ -515,16 +515,16 @@ export default function Kiosk() {
             type="button"
             disabled={!canLogMaintenance}
             onClick={() => canLogMaintenance && setCurrentMode('maintenance')}
-            className={`group relative min-h-[190px] h-48 rounded-3xl bg-[#283044] text-[#eef0ff] p-6 flex flex-col items-center justify-center gap-4 shadow-sm transition-all duration-150 text-center ${
+            className={`group relative min-h-[140px] sm:min-h-[190px] rounded-3xl bg-[#283044] text-[#eef0ff] p-5 sm:p-6 flex flex-col items-center justify-center gap-3 sm:gap-4 shadow-sm transition-all duration-150 text-center ${
               canLogMaintenance
                 ? 'active:scale-[0.98] cursor-pointer hover:bg-[#1e2434]'
                 : 'opacity-50 cursor-not-allowed'
             }`}
           >
-            <div className="w-16 h-16 rounded-full bg-white/15 flex items-center justify-center">
-              <Wrench size={38} />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/15 flex items-center justify-center">
+              <Wrench size={34} className="sm:w-[38px] sm:h-[38px]" />
             </div>
-            <span className="text-[26px] font-bold text-[#eef0ff] tracking-normal leading-tight">
+            <span className="text-[20px] sm:text-[24px] lg:text-[26px] font-bold text-[#eef0ff] tracking-normal leading-tight">
               {isThai ? 'บันทึกงานซ่อมบำรุงหน้างาน' : 'Log Onsite Maintenance Task'}
             </span>
             {!canLogMaintenance && (
@@ -655,33 +655,33 @@ export default function Kiosk() {
                 {statusBadgeLabel(tempRhOverallStatus)}
               </span>
             </div>
-            <div className="w-full h-44 flex items-center justify-around my-1 px-2">
-              <div className="flex flex-col items-center justify-center text-center flex-1">
-                <span className="text-[14px] font-medium text-[#505f76] mb-1">
+            <div className="w-full h-44 flex items-center justify-around gap-2 my-1 px-1">
+              <div className="flex flex-col items-center justify-center text-center flex-1 min-w-0">
+                <span className="text-[13px] sm:text-[14px] font-medium text-[#505f76] mb-1">
                   {isThai ? 'อุณหภูมิ' : 'Temperature'}
                 </span>
                 <div className="flex items-baseline justify-center">
-                  <span className="text-[44px] leading-[46px] font-bold text-[#131b2e] tracking-tight">
+                  <span className="text-[30px] sm:text-[34px] xl:text-[42px] leading-tight font-bold text-[#131b2e] tracking-tight tabular-nums">
                     {tempVal ?? '—'}
                   </span>
-                  <span className="text-[20px] font-bold text-[#505f76] ml-1">°C</span>
+                  <span className="text-[14px] sm:text-[16px] xl:text-[20px] font-bold text-[#505f76] ml-0.5">°C</span>
                 </div>
-                <span className={`text-[12px] font-medium px-2.5 py-0.5 rounded-full mt-2 ${statusBadgeClass(tempStatus)}`}>
+                <span className={`text-[11px] sm:text-[12px] font-medium px-2 sm:px-2.5 py-0.5 rounded-full mt-2 ${statusBadgeClass(tempStatus)}`}>
                   {statusBadgeLabel(tempStatus)}
                 </span>
               </div>
-              <div className="h-20 w-[1px] bg-[#c3c6d7]/40" />
-              <div className="flex flex-col items-center justify-center text-center flex-1">
-                <span className="text-[14px] font-medium text-[#505f76] mb-1">
+              <div className="h-20 w-[1px] bg-[#c3c6d7]/40 shrink-0" />
+              <div className="flex flex-col items-center justify-center text-center flex-1 min-w-0">
+                <span className="text-[13px] sm:text-[14px] font-medium text-[#505f76] mb-1">
                   {isThai ? 'ความชื้น' : 'Humidity'}
                 </span>
                 <div className="flex items-baseline justify-center">
-                  <span className="text-[44px] leading-[46px] font-bold text-[#131b2e] tracking-tight">
+                  <span className="text-[30px] sm:text-[34px] xl:text-[42px] leading-tight font-bold text-[#131b2e] tracking-tight tabular-nums">
                     {rhVal ?? '—'}
                   </span>
-                  <span className="text-[20px] font-bold text-[#505f76] ml-1">%RH</span>
+                  <span className="text-[13px] sm:text-[15px] xl:text-[18px] font-bold text-[#505f76] ml-0.5">%RH</span>
                 </div>
-                <span className={`text-[12px] font-medium px-2.5 py-0.5 rounded-full mt-2 ${statusBadgeClass(rhStatus)}`}>
+                <span className={`text-[11px] sm:text-[12px] font-medium px-2 sm:px-2.5 py-0.5 rounded-full mt-2 ${statusBadgeClass(rhStatus)}`}>
                   {statusBadgeLabel(rhStatus)}
                 </span>
               </div>
@@ -920,17 +920,17 @@ export default function Kiosk() {
 
       {/* ── STATE B: Max Fan 100% Booster Overlay ── */}
       {currentMode === 'booster' && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex flex-col items-center justify-center p-6 animate-fadeIn">
-          <div className="w-full max-w-xl bg-white rounded-3xl p-10 flex flex-col items-center text-center shadow-2xl border-2 border-[#004ac6]/30">
-            <div className="flex items-center gap-3 text-[#2563eb] mb-4">
-              <Fan size={36} className="animate-spin text-[#004ac6]" />
-              <span className="text-[24px] font-bold text-[#131b2e]">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex flex-col items-center justify-center p-4 sm:p-6 animate-fadeIn">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white rounded-3xl p-5 sm:p-10 flex flex-col items-center text-center shadow-2xl border-2 border-[#004ac6]/30">
+            <div className="flex items-center justify-center gap-2.5 sm:gap-3 text-[#2563eb] mb-4">
+              <Fan size={28} className="animate-spin text-[#004ac6] shrink-0 sm:w-9 sm:h-9" />
+              <span className="text-[18px] sm:text-[24px] font-bold text-[#131b2e]">
                 {isThai ? 'เร่งพัดลมระบายอากาศ 100% ทำงาน' : 'Exhaust Fan 100% Booster Running'}
               </span>
             </div>
 
             {/* Radial Progress & Countdown */}
-            <div className="relative w-64 h-64 flex items-center justify-center my-4">
+            <div className="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center my-3 sm:my-4">
               <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 200 200">
                 <circle
                   className="text-[#eaedff]"
@@ -955,19 +955,19 @@ export default function Kiosk() {
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-[18px] font-semibold text-[#505f76]">
+                <span className="text-[15px] sm:text-[18px] font-semibold text-[#505f76]">
                   {isThai ? 'เหลือเวลา' : 'Time Remaining'}
                 </span>
-                <span className="text-[52px] leading-[56px] font-bold text-[#131b2e] tracking-tight mt-1 tabular-nums">
+                <span className="text-[40px] sm:text-[52px] leading-tight font-bold text-[#131b2e] tracking-tight mt-1 tabular-nums">
                   {formatTime(fanCountdown)}
                 </span>
-                <span className="text-[16px] text-[#004ac6] font-bold mt-1">
+                <span className="text-[14px] sm:text-[16px] text-[#004ac6] font-bold mt-1">
                   {isThai ? 'กำลังระบายอากาศสูงสุด' : 'Max Exhaust Active'}
                 </span>
               </div>
             </div>
 
-            <p className="text-[18px] text-[#505f76] mb-8">
+            <p className="text-[15px] sm:text-[18px] text-[#505f76] mb-6 sm:mb-8">
               {isThai
                 ? 'รอบพัดลม: 2,850 RPM | อัตราถ่ายเทอากาศ 4,200 CFM'
                 : 'Fan RPM: 2,850 RPM | Flow Rate: 4,200 CFM'}
@@ -976,9 +976,9 @@ export default function Kiosk() {
             <button
               type="button"
               onClick={stopFanBooster}
-              className="min-h-[72px] w-full rounded-2xl bg-[#004ac6] text-white text-[26px] font-bold flex items-center justify-center gap-3 shadow-lg hover:bg-[#003ea8] transition-all active:scale-98 cursor-pointer"
+              className="min-h-[58px] sm:min-h-[72px] w-full rounded-2xl bg-[#004ac6] text-white text-[20px] sm:text-[26px] font-bold flex items-center justify-center gap-3 shadow-lg hover:bg-[#003ea8] transition-all active:scale-98 cursor-pointer"
             >
-              <StopCircle size={32} />
+              <StopCircle size={26} className="sm:w-8 sm:h-8" />
               {isThai ? 'หยุดการทำงาน' : 'Stop'}
             </button>
           </div>
@@ -987,23 +987,23 @@ export default function Kiosk() {
 
       {/* ── STATE C: Maintenance Checklist Modal ── */}
       {currentMode === 'maintenance' && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex flex-col items-center justify-center p-6 animate-fadeIn">
-          <div className="w-full max-w-3xl bg-white rounded-3xl p-8 shadow-2xl flex flex-col max-h-[90vh]">
-            <div className="flex items-center justify-between pb-4 border-b border-[#e2e8f0] mb-5">
-              <div>
-                <h2 className="text-[28px] font-bold text-[#131b2e] leading-tight">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex flex-col items-center justify-center p-4 sm:p-6 animate-fadeIn">
+          <div className="w-full max-w-3xl bg-white rounded-3xl p-5 sm:p-8 shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#e2e8f0] mb-4 sm:mb-5">
+              <div className="min-w-0">
+                <h2 className="text-[20px] sm:text-[28px] font-bold text-[#131b2e] leading-tight">
                   {isThai ? 'บันทึกงานซ่อมบำรุงประจำวัน' : 'Daily Maintenance Log'}
                 </h2>
-                <p className="text-[16px] text-[#505f76] mt-0.5">
+                <p className="text-[13px] sm:text-[16px] text-[#505f76] mt-0.5">
                   {isThai ? 'แตะเลือกเพื่อตรวจสอบรายการ' : 'Touch items to check off'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCurrentMode('normal')}
-                className="w-12 h-12 rounded-full bg-[#eaedff] text-[#505f76] flex items-center justify-center hover:text-[#131b2e] cursor-pointer"
+                className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-full bg-[#eaedff] text-[#505f76] flex items-center justify-center hover:text-[#131b2e] cursor-pointer"
               >
-                <X size={28} />
+                <X size={24} className="sm:w-7 sm:h-7" />
               </button>
             </div>
 
@@ -1012,39 +1012,41 @@ export default function Kiosk() {
               {checklist.map((item) => (
                 <label
                   key={item.id}
-                  className="flex items-center gap-5 p-4 rounded-2xl border-2 border-[#e2e8f0] bg-white hover:bg-[#f2f3ff] cursor-pointer transition-all active:scale-99"
+                  className="flex items-start sm:items-center gap-3 sm:gap-5 p-3.5 sm:p-4 rounded-2xl border-2 border-[#e2e8f0] bg-white hover:bg-[#f2f3ff] cursor-pointer transition-all active:scale-99"
                 >
                   <input
                     type="checkbox"
                     checked={item.checked}
                     onChange={() => toggleChecklistItem(item.id)}
-                    className="w-8 h-8 rounded text-[#004ac6] focus:ring-[#004ac6] accent-[#004ac6] cursor-pointer"
+                    className="w-6 h-6 sm:w-8 sm:h-8 mt-0.5 sm:mt-0 shrink-0 rounded text-[#004ac6] focus:ring-[#004ac6] accent-[#004ac6] cursor-pointer"
                   />
-                  <span className="text-[20px] font-bold text-[#131b2e] flex-grow">
-                    {isThai ? item.textTh : item.textEn}
-                  </span>
-                  <span className="text-[14px] text-[#505f76] font-medium">
-                    {isThai ? item.subTh : item.subEn}
-                  </span>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 flex-grow min-w-0">
+                    <span className="text-[15px] sm:text-[20px] font-bold text-[#131b2e] leading-snug">
+                      {isThai ? item.textTh : item.textEn}
+                    </span>
+                    <span className="text-[12px] sm:text-[14px] text-[#505f76] font-medium shrink-0">
+                      {isThai ? item.subTh : item.subEn}
+                    </span>
+                  </div>
                 </label>
               ))}
             </div>
 
             {/* Bottom Action Buttons */}
-            <div className="grid grid-cols-2 gap-5 pt-5 border-t border-[#e2e8f0] mt-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-5 pt-4 sm:pt-5 border-t border-[#e2e8f0] mt-3">
               <button
                 type="button"
                 onClick={() => setCurrentMode('normal')}
-                className="min-h-[64px] rounded-2xl bg-[#eaedff] text-[#131b2e] text-[22px] font-bold flex items-center justify-center active:scale-98 cursor-pointer"
+                className="min-h-[52px] sm:min-h-[64px] rounded-2xl bg-[#eaedff] text-[#131b2e] text-[18px] sm:text-[22px] font-bold flex items-center justify-center active:scale-98 cursor-pointer"
               >
                 {isThai ? 'ยกเลิก' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={saveMaintenanceChecklist}
-                className="min-h-[64px] rounded-2xl bg-[#004ac6] text-white text-[22px] font-bold flex items-center justify-center gap-2 shadow-md active:scale-98 hover:bg-[#003ea8] cursor-pointer"
+                className="min-h-[52px] sm:min-h-[64px] rounded-2xl bg-[#004ac6] text-white text-[18px] sm:text-[22px] font-bold flex items-center justify-center gap-2 shadow-md active:scale-98 hover:bg-[#003ea8] cursor-pointer"
               >
-                <Save size={26} />
+                <Save size={22} className="sm:w-[26px] sm:h-[26px]" />
                 {isThai ? 'บันทึกข้อมูล' : 'Save'}
               </button>
             </div>
@@ -1054,7 +1056,7 @@ export default function Kiosk() {
 
       {/* ── Interactive Feedback Toast Notification ── */}
       {toastMessage && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#131b2e]/90 backdrop-blur-md text-white px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 z-50 animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] bg-[#131b2e]/90 backdrop-blur-md text-white px-4 sm:px-6 py-3 sm:py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 z-50 animate-in fade-in slide-in-from-bottom-4 duration-200">
           {toastMessage.type === 'error' ? (
             <AlertOctagon size={20} className="text-[#ef4444] shrink-0" />
           ) : (

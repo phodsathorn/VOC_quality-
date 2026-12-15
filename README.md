@@ -1,6 +1,31 @@
-# 🌬️ VOC / E-Nose Industrial Telemetry Platform
-### ระบบตรวจวัดสารระเหยอินทรีย์ (VOC) และปัญญาประดิษฐ์จำแนกกลิ่นสำหรับโรงงานพ่นสีฝุ่น
-*(Industrial Volatile Organic Compounds Electronic Nose & AI Safety Platform)*
+# 🌬️ VOC / E-Nose Industrial Telemetry & Research Platform
+### ระบบตรวจวัดสารระเหยอินทรีย์ (VOC) และจมูกอิเล็กทรอนิกส์ปัญญาประดิษฐ์สำหรับห้องพ่นสีฝุ่น
+*(Dual-Track Industrial Air Safety Monitoring & Multi-Output Concentration Regression Research Platform)*
+
+---
+
+## 🎯 ภาพรวมโครงการแบบ 2 แทร็ก (Dual-Track Project Overview)
+
+โครงการนี้แบ่งขอบเขตการดำเนินงานออกเป็น **2 แทร็กที่เชื่อมโยงกันอย่างเป็นระบบ** (ยุบรวมข้อมูลจากเอกสารภาพรวมเดิมทั้งหมดไว้ที่เดียว):
+
+| แทร็ก | เป้าหมายหลัก | สถาปัตยกรรมและการประมวลผล | เอกสารอ้างอิงหลัก |
+|---|---|---|---|
+| **Track 1: ระบบความปลอดภัยในโรงงาน (Factory Safety System)** | เฝ้าระวังอากาศหลังแผงกรอง (Post-Filter) แจ้งเตือนความปลอดภัย 3 ระดับ (`SAFE / WARNING / CRITICAL`) สั่งพัดลมระบายอากาศ และแจ้ง Escalation ผ่าน LINE OA *(ไม่เคลมเป็นระบบ CEMS ตามกฎหมาย)* | Cloud Dashboard (Vercel) + FastAPI (Render) + PostgreSQL 16 + Hybrid Threshold & AI Screening | [`CORE_SPEC.md`](CORE_SPEC.md) |
+| **Track 2: งานวิจัยเชิงวิชาการ (Academic Research Track)** | พิสูจน์ชุดจำลองกายภาพย่อส่วนแบบ **Dual-Chamber 3 พัดลม (Extractive Side-Stream Sampler)** แก้สมการฟิสิกส์วงจร MOX ทำ **Multi-Output Concentration Regression** เทียบค่าคาดหวังตามกฎแก๊สอุดมคติ ($PV=nRT$), เปรียบเทียบฮาร์ดแวร์ `PROTO` vs `Rev A`, และรัน **TinyML `int8`** บน ESP32 | Features $-\ln(R_s/R_{\text{clean}})$ + `GroupKFold(session_id)` + Benchmark (`RF` vs `PCA+SVR` vs `Float32 MLP` vs `Int8 TinyML` C++17 Header) | [`docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md`](docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md) |
+
+---
+
+## 🧰 เทคโนโลยีที่ใช้ทั้งระบบ (Technology Stack)
+
+| ชั้นระบบ (Layer) | เทคโนโลยีและไลบรารีหลัก | รายละเอียดการใช้งานในโปรเจกต์ |
+|---|---|---|
+| **Hardware (`PROTO` ปัจจุบัน)** | `ESP32-WROOM-32U` + เซนเซอร์ 8 ตัว + รีเลย์ 3 พัดลม | `MQ-2` (`GPIO 33`), `MQ-3` (`GPIO 36`), `MQ-8` (`GPIO 34`), `MQ-135` (`GPIO 39`) ผ่าน Divider `10kΩ/15kΩ`; `CCS811` (`I2C1: 21/22`); `MiCS-6814` ผ่าน `ADS1115` (`I2C2: 32/13`, Pull-up `100kΩ/10kΩ/100kΩ` + `A3=VDD`); `PMS5003` (`UART2: 16/17, SET=23`); `DHT22` (`GPIO 27`); พัดลม 3 ตัว (`GPIO 25, 26, 4`) |
+| **Hardware (`Rev A` อัปเกรด)** | `ESP32-S3` (หรือ `WROOM-32U`) + ดิจิทัลโมดูลเกรดอุตสาหกรรม | `BME690` + `SPS30` + `SCD41` (NDIR CO₂) + `SHT41-F` + `MiCS-6814/ADS1115` + `TCA9548A` (I2C Mux) + `INA226` + `MOSFET LR7843` + `Mini560 5V/3.3V` (ดู [`docs/product/upgrade_VOC_box.md`](docs/product/upgrade_VOC_box.md)) |
+| **Firmware & Edge AI** | C++17 (Arduino / ESP-IDF APIs) | `voc_esp32.ino` (`v1.3.0`): `analogReadMilliVolts()` ชดเชย eFuse, `ADS1115 GAIN_ONE`, Staggered Soft-Start พัดลม, TLS Root CA Verification สำหรับ Cloud OTA, และ Zero-Dependency `int8` MLP Header |
+| **Backend & Database** | Python 3.9+, FastAPI, Uvicorn, PostgreSQL 16 (`asyncpg`), Pydantic v2 | RESTful Telemetry Ingestion (`/api/ingest`), JWT RBAC 4 บทบาท, Auto SQL Migrator (`migrations/`), SLA Alert Watchdog, LINE Messaging API Webhook, Excel (`openpyxl`) & ML CSV Exporter แบบ Zero-Hardcode |
+| **Machine Learning** | `scikit-learn`, `numpy`, `pandas`, `joblib` | Track 1: Multiclass Screening (`train_model.py`); Track 2: Multi-Output Concentration Regression & `int8` Quantized TinyML C++17 Exporter (`train_regression_benchmark.py`) |
+| **Frontend Web App** | React 19, Vite, Tailwind CSS v4, `react-router-dom`, `lucide-react`, `oxlint` | แดชบอร์ดเรียลไทม์ 2 ภาษา (TH/EN แยกสะอาด 100%), Kiosk หน้าห้องพ่นสี, แผงควบคุมพัดลมและตารางบันทึกผลการทดลอง 12 หน้า (5 ชีต Excel) |
+| **Infra & Deployment** | Vercel (Frontend), Render (Backend), Neon (PostgreSQL), Docker Compose, GitLab CI | Production Cloud + รองรับ Local LAN Deployment |
 
 ---
 
@@ -8,201 +33,155 @@
 
 | บริการ (Service) | ลิงก์ (URL) | รายละเอียด |
 |---|---|---|
-| 🌐 **Web Dashboard (Vercel)** | [https://voc-quality.vercel.app](https://voc-quality.vercel.app) | หน้าเว็บหลัก ระบบติดตามเรียลไทม์, แดชบอร์ด, และ Kiosk |
-| ⚙️ **Backend API (Render)** | [https://voc-backend-api.onrender.com](https://voc-backend-api.onrender.com) | FastAPI RESTful API Server |
-| 📖 **API Interactive Docs** | [https://voc-backend-api.onrender.com/docs](https://voc-backend-api.onrender.com/docs) | Swagger UI ทดสอบ API ทุก Endpoint |
-| 🤖 **LINE OA Webhook Endpoint** | `https://voc-backend-api.onrender.com/api/line/webhook` | URL สำหรับใส่ใน LINE Developers Console |
-| 💻 **Git Repositories** | GitLab: `phodsathorn2004/voc_quality`<br>GitHub: `phodsathorn/VOC_quality-` | ซอร์สโค้ด Full-stack & Firmware |
+| 🌐 **Web Dashboard (Vercel)** | https://voc-quality.vercel.app | หน้าเว็บหลัก ระบบติดตามเรียลไทม์, แดชบอร์ด, Data Collection และ Kiosk |
+| ⚙️ **Backend API (Render)** | https://voc-backend-api.onrender.com | FastAPI RESTful API Server |
+| 📖 **API Interactive Docs** | https://voc-backend-api.onrender.com/docs | Swagger UI ทดสอบ API ทุก Endpoint |
+| 🤖 **LINE OA Webhook Endpoint** | `https://voc-backend-api.onrender.com/api/line/webhook` | URL สำหรับตั้งค่าใน LINE Developers Console |
+| 💻 **Git Repositories** | GitLab: `phodsathorn2004/voc_quality`<br>GitHub: `phodsathorn/VOC_quality-` | ซอร์สโค้ด Full-stack, ML Pipeline & Firmware |
 
 ---
 
 ## 🔐 บัญชีผู้ใช้งานและสิทธิ์การเข้าถึง (RBAC)
 
-ระบบมีระบบรักษาความปลอดภัย **Role-Based Access Control (RBAC)** แบ่งสิทธิ์ตามบทบาทการทำงาน (ขอรับรหัสผ่านเริ่มต้นจากผู้ดูแลระบบหรือกำหนดผ่าน Environment Variables):
+ระบบบังคับใช้ **Role-Based Access Control (RBAC)** ด้วย JWT Token ทั้งฝั่ง Frontend (`RoleProtectedRoute`) และ Backend (`Depends(require_roles(...))`) โดยกำหนดรหัสผ่านผ่าน Environment Variables เท่านั้น (ไม่เก็บรหัสผ่านจริงในเอกสารหรือซอร์สโค้ด):
 
-| บทบาท (Role) | Username | หน้าเริ่มต้น (Landing) | สิทธิ์การเข้าถึง (Permissions) |
+| บทบาท (Role) | Username มาตรฐาน | หน้าเริ่มต้น (Landing) | สิทธิ์การเข้าถึง (Permissions) |
 |---|---|---|---|
-| 👑 **Administrator** | `admin` | `/` (Dashboard) | สิทธิ์เต็มระบบ: ปรับเกณฑ์ Warning/Critical, จัดการฮาร์ดแวร์, ตั้งค่าระบบ |
-| 🛠️ **Engineer** | `engineer` | `/` (Dashboard) | จัดการอุปกรณ์, บันทึกประวัติ Maintenance, สอบเทียบเซนเซอร์, Data Collection |
-| 👷 **Operator** | `operator` | `/kiosk` (Kiosk Mode) | ตรวจสอบค่าหน้าห้องพ่นสี, รับทราบ Alert (Acknowledge), ควบคุมพัดลมระบายอากาศ |
-| 👁️ **Viewer / Auditor** | `viewer` | `/emissions` (Emissions) | ดูแดชบอร์ด, ตรวจสอบประวัติย้อนหลัง, เรียกดูรายงานมลพิษและการปล่อยสาร |
+| 👑 **Administrator** | `admin` | `/` (Dashboard) | สิทธิ์เต็มระบบ: ตั้งค่า Threshold รายโซน, จัดการผู้ใช้/อุปกรณ์, อัปโหลด OTA, ตั้งค่า LINE OA |
+| 🛠️ **Engineer** | `engineer` | `/` (Dashboard) | จัดการอุปกรณ์, บันทึก Maintenance, สอบเทียบ Baseline $R_0$, คุมพัดลมทดลอง & Data Collection, เทรนโมเดล AI |
+| 👷 **Operator** | `operator` | `/kiosk` (Kiosk Mode) | ตรวจสอบค่าหน้าห้องพ่นสี, กดรับทราบ/ปิดงาน Alert (Acknowledge/Resolve), สั่ง Boost พัดลมฉุกเฉิน |
+| 👁️ **Viewer / Auditor** | `viewer` | `/emissions` (Emissions) | ดูแดชบอร์ด, ประวัติย้อนหลัง, ตารางผลการทดลอง และดาวน์โหลดรายงานแบบอ่านอย่างเดียว (Read-only) |
 
 ---
 
-## 📱 การใช้งาน LINE Bot แจ้งเตือนฉุกเฉิน (LINE Integration)
+## 📱 การใช้งาน LINE Bot แจ้งเตือนฉุกเฉิน (LINE OA Integration)
 
-ระบบเชื่อมต่อกับ **LINE Official Account (LINE OA)** เพื่อแจ้งเตือนอัตโนมัติเมื่อเกิดการรั่วไหลของสาร VOC หรือค่าสารเคมีเกินเกณฑ์มาตรฐาน และไม่มีเจ้าหน้าที่หน้างานกดรับทราบเหตุการณ์ (SLA Escalation Alert):
+ระบบส่งแจ้งเตือนอัตโนมัติผ่าน **LINE Official Account** เมื่อเกิดเหตุการณ์ **SLA Escalation** (เกิด Alert ระดับ Warning เกิน 10 นาที หรือ Critical เกิน 5 นาที โดยไม่มีผู้กดรับทราบหน้างาน) พร้อมตรวจสอบลายเซ็น `X-Line-Signature` ทุก Request:
 
-### 1. การเพิ่มเพื่อน (Add LINE Bot)
-1. สแกน QR Code หรือเพิ่มเพื่อนด้วย LINE ID ของบัญชีทางการของระบบโรงงาน
-2. เมื่อเพิ่มเพื่อนแล้ว บอทจะส่งข้อความต้อนรับและคำแนะนำการใช้งานเบื้องต้น
-
-### 2. คำสั่งที่ใช้งานได้ผ่าน LINE Chat
-ส่งข้อความคุยกับ LINE Bot ได้ตลอด 24 ชั่วโมง โดยพิมพ์คำสั่งดังนี้:
-
-| คำสั่ง (Command) | ตัวอย่างการใช้งาน | คำอธิบายผลลัพธ์ |
+| คำสั่งในแชท LINE | ตัวอย่าง | คำอธิบายผลลัพธ์ |
 |---|---|---|
-| `BIND <BOX_ID>` | `BIND BOX-001` | **ผูกบัญชีเพื่อรับการแจ้งเตือน**: บัญชี LINE ของคุณจะถูกบันทึกเข้าระบบ เมื่อกล่อง `BOX-001` ตรวจพบก๊าซระดับอันตรายเกินเวลา SLA (5-10 นาที) บอทจะ Push ข้อความเตือนภัยเข้าแชทคุณทันที |
-| `UNBIND <BOX_ID>` | `UNBIND BOX-001` | **ยกเลิกการรับแจ้งเตือน**: ถอนการแจ้งเตือนของกล่องที่ระบุ |
-| `STATUS` | `STATUS` | **ตรวจสอบสถานะ**: แสดงรายชื่อกล่องเซนเซอร์ทั้งหมดที่คุณกำลังผูกรับแจ้งเตือนอยู่ |
-| `HELP` หรือข้อความอื่นๆ | `HELP` | แสดงคำสั่งและคู่มือการใช้งานบอททั้งหมด |
+| `BIND <BOX_ID>` | `BIND BOX-001` | ผูกบัญชี LINE เพื่อรับ Push Alert เมื่อกล่องที่ระบุเกิดเหตุเกินเวลา SLA |
+| `UNBIND <BOX_ID>` | `UNBIND BOX-001` | ยกเลิกการรับแจ้งเตือนจากกล่องที่ระบุ |
+| `STATUS` | `STATUS` | แสดงรายชื่อกล่องเซนเซอร์ทั้งหมดที่บัญชีนี้กำลังผูกรับแจ้งเตือนอยู่ |
+| `HELP` | `HELP` | แสดงคำสั่งและคู่มือการใช้งานบอททั้งหมด |
 
-### 3. ตัวอย่างข้อความแจ้งเตือน SLA Breach ใน LINE
-```text
-🚨 [SLA BREACH ALERT — LINE NOTIFICATION]
-─────────────────────
-⚠️ ระดับ: CRITICAL
-📦 กล่อง: BOX-001
-⏳ สถานะ: เกินกำหนด SLA 5 นาที (ยังไม่มีผู้รับทราบ)
-📝 รายละเอียด: High VOC detected in Booth 1 (142 ppb)
-🆔 Alert ID: #204
-⏰ เวลาเกิดเหตุ: 14:20
-─────────────────────
-👉 กรุณาเข้าตรวจสอบด่วนที่ Kiosk หน้างาน หรือ Web Dashboard
-```
-
-### 4. การตั้งค่า Webhook สำหรับผู้ดูแลระบบ (LINE Developers)
-1. เข้าไปที่ [LINE Developers Console](https://developers.line.biz/)
-2. เลือก Messaging API Channel ของคุณ
-3. ตั้งค่า **Webhook URL** เป็น:
-   ```text
-   https://voc-backend-api.onrender.com/api/line/webhook
-   ```
-4. เปิดใช้งานสวิตช์ **Use Webhook: ON**
-5. ตรวจสอบค่า Environment Variables ใน Backend:
-   - `LINE_CHANNEL_ACCESS_TOKEN`: Channel access token (long-lived)
-   - `LINE_CHANNEL_SECRET`: Channel secret สำหรับตรวจสอบ Signature ป้องกันการปลอมแปลง
-   - `LINE_TARGET_GROUP_ID`: Group ID กลางสำหรับแจ้งเตือนเข้ากลุ่มปฏิบัติการ (ทางเลือก)
+**Environment Variables สำหรับ LINE Webhook ใน Backend:**
+- `LINE_CHANNEL_ACCESS_TOKEN`: Long-lived Channel Access Token
+- `LINE_CHANNEL_SECRET`: Channel Secret สำหรับตรวจ HMAC-SHA256 Signature
+- `LINE_TARGET_GROUP_ID`: Group ID กลางสำหรับแจ้งเตือนเข้ากลุ่มปฏิบัติการ (ทางเลือก)
 
 ---
 
-## 🖥️ คู่มือการใช้งานหน้าเว็บแต่ละหน้า (Web Application Guide)
+## 🖥️ แผนผังหน้าเว็บแอปพลิเคชันทั้งระบบ (Web Application Routes)
 
-### 1. 📊 Dashboard (`/`)
-- **4-Block Maximum Layout**: ออกแบบตามแนวคิด *Atmospheric Intelligence (Stitch AI)* แสดงผลระดับความปลอดภัยของอากาศในโรงงานแบบอ่านง่ายใน 3 วินาที
-- **Core KPI Cards**: สรุปดัชนีภาพรวม (Clean/Safe), ค่า TVOC (ppb), สถานะระบบพัดลมดูดอากาศ (Exhaust Fan Boost), และสารเคมีเด่นที่ AI ตรวจจับได้
-- **Live Sensor Telemetry Drawer**: กดปุ่มเพื่อเปิดถาดแสดงผลแบบสไลด์ (480px) ด้านขวา แสดงค่าดิบแบบเรียลไทม์ของหัววัดทั้ง 8 โพรบ (MQ-135, MQ-137, PID, SGP40, TGS2602 ฯลฯ) พร้อมเกณฑ์ Threshold แต่ละตัว
-- **E-Nose Solvent Fingerprint Radar**: ป๊อปอัปกราฟเรดาร์ 8 ทิศทาง แสดงลายเซ็นสารเคมี (Odor Pattern) เปรียบเทียบกับฐานข้อมูลตัวทำละลาย (Toluene, Acetone, IPA, Xylene)
-- **24-Hour Trend Chart**: กราฟแสดงแนวโน้มความเข้มข้นของสารระเหยย้อนหลัง 24 ชั่วโมง
-
-### 2. 🖥️ Kiosk Mode (`/kiosk`)
-- หน้าจอสำหรับติดตั้งบนหน้าจอสัมผัส (Touchscreen) ประจำหน้าห้องพ่นสีฝุ่น
-- ตัวเลขขนาดใหญ่ มองเห็นได้ชัดเจนจากระยะไกล
-- ปุ่ม **Emergency Booster Fan**: สำหรับผู้ปฏิบัติงานหน้างานกดสั่งเปิดพัดลมดูดอากาศแรงสุด (100%) ทันทีเมื่อเกิดกลิ่นสารเคมีฉุน
-- แสดงเวลานับถอยหลัง SLA เมื่อเกิดเหตุการณ์ผิดปกติ
-
-### 3. 🚨 Alerts & Incident Logs (`/alerts`)
-- **KPI Summary**: แสดงจำนวน Critical Alerts ที่ยังค้างอยู่, Warning Alerts และจำนวนเคสที่แก้ไขเรียบร้อยแล้วในวันนี้
-- **Incident Audit Table**: รายการแจ้งเตือนย้อนหลัง ระดับความรุนแรง (Critical, Warning, Advisory), รายชื่อผู้รับผิดชอบ (Owner), และสถานะ (Open, Acknowledged, Resolved)
-- **SLA Countdown & Escalation**: แจ้งเตือนเหตุการณ์ที่ต้องมีผู้รับทราบภายใน 5 นาที (Critical) หรือ 10 นาที (Warning) หากเกินเวลา ระบบจะ Escalation ไปยัง LINE ทันที
-- **Incident Resolution Drawer**: สามารถเลือก Action Taken (เช่น Boost Fan, Evacuate Line), ระบุชื่อผู้แก้ไข และบันทึก Note สรุปสาเหตุ
-
-### 4. 💨 Airflow Diagram (`/airflow`)
-- แผนภาพเวกเตอร์แบบอินเทอร์แอคทีฟ (Animated SVG) จำลองทิศทางการไหลของอากาศในห้องพ่นสีฝุ่น
-- แสดงการทำงานของ **Pre-filter**, **Wet Scrubber**, **Activated Carbon Bed**, และ **Exhaust Stack**
-- แสดงอุณหภูมิเบดถ่านกัมมันต์และค่าสาร VOC ตกค้างที่ปลายปล่องแบบเรียลไทม์
-
-### 5. 📜 Emissions Report (`/emissions`)
-- หน้าสรุปปริมาณการปล่อยสาร VOC สู่บรรยากาศรายปี (Yearly Stack Emissions)
-- การเปรียบเทียบกับค่ามาตรฐานความปลอดภัยสากลและเกณฑ์โรงงานอุตสาหกรรม
-- ฟอร์มบันทึกผลการตรวจวัดทางแล็บออฟไลน์ (Offline Laboratory Sample Entry) พร้อม Export สรุปข้อมูล
-
-### 6. 🛡️ Industrial Safety Reference (`/air-quality-guide`)
-- มาตรฐานความปลอดภัยสารอินทรีย์ระเหยง่ายในโรงงานอุตสาหกรรม (เทียบเคียง OSHA, NIOSH, ACGIH, ISO 16000)
-- คำแนะนำการสวมใส่อุปกรณ์คุ้มครองความปลอดภัยส่วนบุคคล (PPE Matrix) เช่น หน้ากากป้องกันไอระเหยสารอินทรีย์ (Organic Vapor Cartridge), แว่นตา และถุงมือกันสารเคมี
-- ขั้นตอนการปฏิบัติเมื่อพบความเข้มข้นของก๊าซในแต่ละระดับ
-
-### 7. 📈 History & Export (`/history`)
-- ค้นหาข้อมูลย้อนหลังตามหมายเลขกล่อง (Box ID), ช่วงวันที่ และประเภทสาร
-- ตารางแสดงผลประวัติรายชั่วโมงและรายวัน
-- ปุ่ม **Export CSV**: ดาวน์โหลดข้อมูลเพื่อนำไปวิเคราะห์ต่อใน Excel หรือซอฟต์แวร์สถิติ
-
-### 8. 🔧 Maintenance & Calibration (`/maintenance`)
-- **Consumable Life Gauges**: เกจแสดงอายุการใช้งานที่เหลืออยู่ของแผ่นกรอง HEPA, ถ่าน Activated Carbon, และหลอด UV Oxidation
-- **Sensor Calibration Registry**: ตารางรอบการสอบเทียบเซนเซอร์ วันที่สอบเทียบล่าสุด และกำหนดสอบเทียบคราวถัดไป
-- **Zero-Air Baseline Calibration**: ปุ่มสั่งสอบเทียบจุดศูนย์ด้วยอากาศบริสุทธิ์
-- **Add Maintenance Log Drawer**: บันทึกประวัติการเปลี่ยนฟิลเตอร์ ซ่อมบำรุง หรือเปลี่ยนหัววัดใหม่ พร้อมบันทึกผู้ปฏิบัติงานและเลขอ้างอิง
-
-### 9. 📦 Devices Registry (`/devices`)
-- รายการกล่องตรวจวัดทั้งหมดในโรงงาน (เช่น `BOX-001`, `BOX-002`)
-- สถานะการเชื่อมต่อ (Online/Offline), IP Address, รุ่นของเฟิร์มแวร์ และเวลา Last Seen
-- สามารถเพิ่ม แก้ไขข้อมูล หรือนำอุปกรณ์ออกจากระบบ
-
-### 10. 🧪 Data Collection & E-Nose AI Training (`/data-collection`)
-- เครื่องมือสำหรับทีมวิจัยและวิศวกรเพื่อเก็บตัวอย่างข้อมูลกลิ่นสารเคมี
-- เลือกสารเคมีที่กำลังทดสอบ (เช่น Toluene, Acetone, Isopropanol, Xylene, Ambient Air)
-- กดปุ่ม **Start Sampling** เพื่อเริ่มบันทึกค่าดิบจากเซนเซอร์พร้อม Label ลงฐานข้อมูล
-- ปุ่ม **Export Training Dataset**: ส่งออกข้อมูลเป็นไฟล์ CSV สำหรับนำไปเทรน Machine Learning ในโฟลเดอร์ `ml/`
-
-### 11. ⚙️ Settings (`/settings`)
-- กำหนดค่าเกณฑ์การแจ้งเตือน (Thresholds) รายโซน:
-  - **Zone 1: Spray Booth Primary** (Warning / Critical ppb)
-  - **Zone 2: Curing Line Tunnel** (Warning / Critical ppb)
-  - **Zone 3: Exhaust Stack Recirculation** (Warning / Critical ppb)
-- ดูสถานะการเชื่อมต่อ Notification Channels (LINE OA, Webhook, Sound)
+| หน้าเว็บ | Route | สิทธิ์ที่เข้าได้ | ฟังก์ชันหลัก |
+|---|---|---|---|
+| **Dashboard** | `/` | ทุกบทบาท | แดชบอร์ดสรุปสถานะความปลอดภัย 4 บล็อก, กราฟแนวโน้ม 24 ชม., ถาดสไลด์ดูค่าดิบ 8 หัววัดสด (`TelemetryDrawer`), เรดาร์เปรียบเทียบลายพิมพ์ก๊าซ |
+| **Kiosk Mode** | `/kiosk` | Operator, Engineer, Admin | หน้าจอสัมผัสตัวเลขใหญ่ประจำหน้าห้องพ่นสี, ปุ่ม **Emergency Booster Fan 100%**, นับถอยหลัง SLA |
+| **Alerts & Incidents** | `/alerts` | Operator, Engineer, Admin | ตารางจัดการเหตุผิดปกติ 5 สถานะ, นับถอยหลัง SLA 5/10 นาที, ถาดบันทึกวิธีแก้ไขปัญหา (Resolution Drawer) |
+| **Airflow Diagram** | `/airflow` | ทุกบทบาท | แผนภาพเวกเตอร์ SVG จำลองทิศทางลมห้องพ่นสี แผงกรอง และปล่องระบาย *(แสดงป้ายข้อมูลจำลองชัดเจนเมื่อไม่มีเซนเซอร์วัดความเร็วลมจริง)* |
+| **Emissions Report** | `/emissions` | ทุกบทบาท | รายงานประมาณการมวลสารรายปีเพื่อการติดตามภายใน *(ติดป้าย Non-CEMS / Internal Estimate ชัดเจน)* พร้อมฟอร์มบันทึกผลตรวจแล็บออฟไลน์ |
+| **Safety Reference** | `/air-quality-guide` | ทุกบทบาท | ตารางอ้างอิงเกณฑ์ความปลอดภัยสารเคมีอุตสาหกรรม (OSHA / NIOSH / ACGIH / ISO 16000) และคำแนะนำอุปกรณ์ PPE |
+| **History & Export** | `/history` | ทุกบทบาท | ค้นหาข้อมูลย้อนหลังรายชั่วโมง/รายวันตามกล่องและช่วงวันที่ พร้อมปุ่ม Export CSV |
+| **Maintenance** | `/maintenance` | Engineer, Admin | คำนวณดัชนีสุขภาพเซนเซอร์ (Health Index 0–100%), อายุฟิลเตอร์สะสม (Virtual PM Proxy), สั่งสอบเทียบ Zero-Air Baseline และบันทึกงานซ่อมบำรุง |
+| **Devices & OTA** | `/devices` | Engineer, Admin | ทะเบียนกล่องตรวจวัด, สถานะ Online/Offline, ชั่วโมงทำงานรายหัววัด (`sensor_runtime`), และจัดการอัปเดตเฟิร์มแวร์ Cloud TLS OTA |
+| **Data Collection** | `/data-collection` | Engineer, Admin | แผงควบคุมพัดลม 3 ตัว (4 สเตจตามใบงาน 25 นาที), แสดงค่าความต้านทานจริง $R_s$ (`kΩ`) และ $R_s/R_0$ สด, สร้าง Session เก็บข้อมูลพร้อมปริมาตรสาร |
+| **Experiment Tables** | `/experiment-tables` | ทุกบทบาท (แก้ไขได้เฉพาะ Eng/Admin) | สมุดตารางบันทึกผลการทดลอง 12 หน้า (5 ชีตมาตรฐาน) คำนวณจากข้อมูลจริง 100% (Zero-Hardcode) พร้อมปุ่มส่งออก `.xlsx` และ ML CSV |
+| **Settings** | `/settings` | Admin เท่านั้น | ตั้งค่าเกณฑ์ Warning/Critical รายโซน, จัดการบัญชีผู้ใช้ RBAC, และตั้งค่าช่องทางแจ้งเตือน (พร้อม Mask ค่า Secret อัตโนมัติ) |
 
 ---
 
-## 📡 การส่งข้อมูลจากฮาร์ดแวร์ (Hardware Ingest API)
+## 📡 รูปแบบข้อมูลจากฮาร์ดแวร์ (`POST /api/ingest` — Firmware `v1.3.0+`)
 
-กล่องตรวจวัด ESP32-WROOM-32 จะส่งข้อมูลเข้าสู่ระบบผ่าน REST API:
+กล่อง ESP32 ส่งข้อมูล Telemetry พร้อม Device Token (`X-Device-Token` หรือ `Authorization: Bearer`) ทุก 2.5–3 วินาที:
 
-- **Endpoint**: `POST https://voc-backend-api.onrender.com/api/ingest`
-- **Content-Type**: `application/json`
-
-### รูปแบบ JSON Payload:
 ```json
 {
   "box_id": "BOX-001",
+  "hw_rev": "PROTO",
   "session_id": null,
+  "device_uptime_sec": 7420,
   "temp": 28.5,
   "rh": 55.2,
   "pm25": 12.0,
+  "pm10": 16.0,
   "tvoc": 64.0,
-  "eco2": 450,
-  "mq3": 2100,
-  "mq135": 1420,
-  "mq8": 1650,
-  "mics_co": 1100,
-  "no2": 820,
-  "nh3": 1380
+  "eco2": 450.0,
+  "mq2": 410,
+  "mq3": 385,
+  "mq8": 340,
+  "mq135": 420,
+  "mics_co": 2980.0,
+  "no2": 892.0,
+  "nh3": 2740.0,
+  "mics_vdd": 3298.0
 }
 ```
-*(หมายเหตุ: กรณีอยู่ในช่วงเก็บตัวอย่างสำหรับเทรน AI ในหน้า Data Collection ให้ระบุ `session_id` ตามที่ได้จากระบบ)*
 
 ---
 
-## 💻 การติดตั้งและรันในเครื่องสำหรับพัฒนา (Local Development)
+## 🗂️ โครงสร้างโฟลเดอร์ทั้งโปรเจกต์ (Repository Structure)
 
-### 1. รัน Frontend (React + Vite + Tailwind v4)
+```text
+paper_sensor_VOC/
+├── AGENTS.md                        # กฎเหล็กการถามก่อนลบไฟล์และการบันทึก Logbook สำหรับเขียนเล่มรายงาน
+├── CORE_SPEC.md                     # สเปกหลัก (Single Source of Truth) ของระบบกล่อง IoT และแพลตฟอร์มโรงงาน
+├── README.md                        # คู่มือหลักฉบับรวมทั้งโปรเจกต์ (ไฟล์นี้)
+├── data/
+│   └── deprecated_pre_2026-12-12/   # ชุดข้อมูลกักกันก่อนแก้ R Pull-up (ห้ามเทรน ML — ใช้พล็อตเทียบ Before/After ในบทที่ 4)
+├── docs/                            # ศูนย์รวมเอกสารวิจัย สถาปัตยกรรม สไลด์เตรียมสอบ และคู่มือแล็บ (ดู docs/README.md)
+├── hardware/
+│   ├── current_wroom32/             # สคริปต์สร้างและตรวจผังวงจร EasyEDA / IEC ของชุด PROTO
+│   ├── firmware/
+│   │   ├── voc_esp32/               # เฟิร์มแวร์หลัก v1.3.0 (voc_esp32.ino + voc_logic.h)
+│   │   ├── sensor_diag/             # สเก็ตช์วินิจฉัยฮาร์ดแวร์แยกทีละตัว (Serial Command)
+│   │   └── tests/                   # ชุดทดสอบตรรกะเฟิร์มแวร์ C++17 บนคอมพิวเตอร์ (112 assertions)
+│   ├── pcb/                         # แบบร่างสถาปัตยกรรม PCB Backplane รุ่น 2 (Rev A JST-XH)
+│   ├── validation/                  # ข้อมูลจำเพาะเซนเซอร์ Datasheet และกฎตรวจจับความผิดปกติของสัญญาณ
+│   └── wiring/                      # ผังการต่อสายวงจร Dual I2C, พัดลม 3 ตัว และตัวต้านทาน Pull-up
+├── logbook/                         # บันทึกประวัติการพัฒนา ข้อผิดพลาด และการแก้ไขตามลำดับเวลา
+└── vocs-website/
+    ├── backend/                     # FastAPI Server, SQL Migrations (001–006), Excel Exporter & Unit Tests (55 tests)
+    ├── frontend/                    # React + Vite Dashboard, 2-Language Locales, Physics Converter & Unit Tests (27 tests)
+    └── ml/                          # สคริปต์เทรน Classification (train_model.py) & Multi-Output Regression + TinyML int8 (train_regression_benchmark.py)
+```
+
+---
+
+## 💻 การติดตั้ง รันระบบ และชุดทดสอบทั้งหมด (Local Setup & Verification Suite)
+
+### 1. รันระบบในเครื่อง (Local Development)
 ```bash
+# 1) รัน Backend API (พอร์ต 8000)
+cd vocs-website/backend
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+# 2) รัน Frontend Web App (พอร์ต 5173)
 cd vocs-website/frontend
 npm install
 npm run dev
 ```
-เข้าใช้งานที่: `http://localhost:5173`
 
-### 2. รัน Backend (FastAPI + Python)
+### 2. รันชุดทดสอบอัตโนมัติครบทุกส่วน (Mandatory QA Gate)
 ```bash
-cd vocs-website/backend
-python -m venv venv
-source venv/bin/activate  # บน Windows: venv\Scripts\activate
-pip install -r requirements.txt
-python main.py
-```
-เข้าใช้งานที่: `http://localhost:8000` (Swagger UI: `http://localhost:8000/docs`)
+# ทดสอบ Backend API, RBAC, Security & Circuit Math (55 tests)
+vocs-website/backend/venv/bin/python -m unittest discover -s vocs-website/backend/tests -p "test_*.py" -v
 
-### 3. ตรวจสอบโค้ดและ Build
-```bash
-# ตรวจสอบโค้ด Frontend ด้วย oxlint
+# ทดสอบ Frontend Unit Tests (27 tests), Linter (0 errors) และ Production Build
+npm --prefix vocs-website/frontend test
 npm --prefix vocs-website/frontend run lint
-
-# ทดสอบคอมไพล์โปรเจกต์
 npm --prefix vocs-website/frontend run build
+
+# ทดสอบตรรกะ Firmware C++17 บนเครื่องโฮสต์ (112 assertions) และตรวจความตรงกันของ Pinout ใน Schematic
+c++ -std=c++17 -Wall -Wextra hardware/firmware/tests/test_logic.cpp -o /tmp/test_voc_logic && /tmp/test_voc_logic
+python3 hardware/current_wroom32/generate_schematic.py --check
 ```
 
 ---
 
-## 📋 กติกาและการบันทึกงาน (Project Guidelines)
-- การเปลี่ยนแปลงโค้ด การตั้งค่า โครงสร้างฐานข้อมูล หรือเอกสารทุกครั้ง ต้องบันทึกในโฟลเดอร์ `logbook/` ตามข้อกำหนดใน [AGENTS.md](AGENTS.md)
-- ห้ามบันทึกรหัสผ่าน API Key หรือความลับใดๆ ลงในไฟล์เอกสาร
+## 📋 กติกาการทำงานและธรรมาภิบาลข้อมูลวิจัย
+- ปฏิบัติตามข้อกำหนดใน [`AGENTS.md`](AGENTS.md) อย่างเคร่งครัด: **ต้องถามยืนยันก่อนลบไฟล์ทุกครั้ง** และต้องบันทึกทุกการแก้ไข/ข้อผิดพลาดลงใน [`logbook/`](logbook/README.md) ควบคู่กับ [`docs/research/PROJECT_ERROR_AND_EVOLUTION_CHRONICLE.md`](docs/research/PROJECT_ERROR_AND_EVOLUTION_CHRONICLE.md) เพื่อใช้อ้างอิงเขียนเล่มรายงานวิจัย
+- ห้ามบันทึกรหัสผ่าน API Key Token หรือ Database URL จริงลงในเอกสารหรือซอร์สโค้ดเด็ดขาด

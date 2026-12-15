@@ -34,16 +34,20 @@
 #include <HTTPUpdate.h>
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
+#include <time.h>
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 #include "voc_logic.h"
 
-// F2: Verify TLS certificate chain on Cloud OTA binary downloads using ISRG/GTS root CAs.
+// F2 & SEC-02: Verify TLS certificate chain on Cloud OTA & HTTPS API traffic using ISRG/GTS root CAs.
 // Set to 0 only for local lab debugging against a self-signed server.
 #ifndef OTA_TLS_VERIFY
   #define OTA_TLS_VERIFY 1
 #endif
-#if OTA_TLS_VERIFY
+#ifndef API_TLS_VERIFY
+  #define API_TLS_VERIFY 1
+#endif
+#if OTA_TLS_VERIFY || API_TLS_VERIFY
   #include "ota_ca_bundle.h"
 #endif
 
@@ -71,11 +75,12 @@
 // ─── Data Structure ──────────────────────────────────────────
 struct SensorData {
   float temp, rh, pm25, pm10, tvoc, eco2;
-  int   mq2, mq3, mq3_spread, mq135, mq8, mics_co, no2, nh3;
+  int   mq2, mq3, mq3_spread, mq135, mq8, mics_co, no2, nh3, mics_vdd;
 };
 
 WebServer server(80);
-const char* FIRMWARE_VER = "1.2.1";
+const char* FIRMWARE_VER = "1.3.0";
+const char* HW_REV       = "PROTO";
 const char* BOX_ID       = DEVICE_BOX_ID;
 unsigned long packetSeqNo = 0;
 
@@ -91,6 +96,12 @@ bool           fan2State             = false;  // GPIO 26 (IN2)
 bool           fan3State             = false;  // GPIO 4  (IN3)
 bool           fanManualOverride     = false;  // เปิดโหมดควบคุมพัดลมจากการทดลองบนหน้าเว็บ
 bool           fanRelayActiveLow     = true;   // true = Active LOW + High-Z OFF (สำหรับบอร์ดรีเลย์ 5V สีน้ำเงิน 4 ช่องกับ ESP32 3.3V)
+// เก็บสถานะก่อนเข้า FAN_BOOST ชั่วคราว เพื่อคืนค่าเดิมหลังหมดเวลา Boost
+bool           savedPreBoostValid    = false;
+bool           savedPreBoostF1       = false;
+bool           savedPreBoostF2       = false;
+bool           savedPreBoostF3       = false;
+bool           savedPreBoostManual   = false;
 
 bool           otaEnabled            = false;
 bool           hasFailedOta          = false;
@@ -223,6 +234,11 @@ void evaluateLocalFailSafe(const SensorData& d) {
   if (fanBoostActive && (long)(millis() - fanBoostUntilMs) >= 0) {
     fanBoostActive = false;
     Serial.println("[Fan] Boost timer expired; returning to previous fan mode.");
+    if (savedPreBoostValid) {
+      savedPreBoostValid = false;
+      applyThreeFans(savedPreBoostF1, savedPreBoostF2, savedPreBoostF3, savedPreBoostManual);
+      return;
+    }
   }
   setFansState(fanBoostActive);
 }
@@ -538,8 +554,41 @@ void addDeviceAuth(HTTPClient& http) {
 #endif
 }
 
+// Synchronize UTC clock via SNTP so X.509 certificate validity dates can be verified by mbedTLS.
+bool isClockSynced() {
+  return time(nullptr) >= 1700000000L;
+}
+
+void ensureNtpClockSynced(uint16_t maxWaitMs = 4000) {
+  if (isClockSynced() || WiFi.status() != WL_CONNECTED) return;
+  static unsigned long lastNtpAttemptMs = 0;
+  unsigned long nowMs = millis();
+  if (lastNtpAttemptMs != 0 && (nowMs - lastNtpAttemptMs) < 30000UL) return;
+  lastNtpAttemptMs = nowMs;
+
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+  unsigned long startWait = millis();
+  while (!isClockSynced() && (millis() - startWait) < maxWaitMs) {
+    feedWdt();
+    delay(200);
+  }
+  if (isClockSynced()) {
+    Serial.println("[NTP] UTC clock synchronized for X.509 TLS verification");
+  }
+}
+
 bool beginApi(HTTPClient& http, WiFiClientSecure& client, const String& url, uint16_t timeoutMs, bool isJson) {
+#if API_TLS_VERIFY
+  ensureNtpClockSynced(1500);
+  if (isClockSynced()) {
+    client.setCACert(OTA_ROOT_CA_BUNDLE);
+  } else {
+    Serial.println("[TLS WARN] Clock not yet synced via NTP; deferring HTTPS request until valid UTC clock");
+    return false;
+  }
+#else
   client.setInsecure();
+#endif
   if (!http.begin(client, url)) {
     return false;
   }
@@ -566,6 +615,9 @@ int ccsFoundSda = -1, ccsFoundScl = -1;
 uint8_t ccsActiveAddr = 0;
 bool isAdsReady = false;
 bool isCcsReady = false;
+unsigned long lastCcsInitMs = 0;
+unsigned long lastAdsInitMs = 0;
+uint8_t adsConsecutiveMisses = 0;
 
 // UART2 (PMS5003)
 #define PMS_RX        16
@@ -611,12 +663,13 @@ bool isWarmup = true;
 unsigned long lastCommandPoll = 0;
 const unsigned long COMMAND_POLL_MS = 10000;
 
-// Median rejects one-off ADC spikes from Wi-Fi/relay noise better than a single read.
+// Median + factory eFuse millivolt calibration rejects one-off ADC spikes and ESP32 SAR non-linearity.
 int readMedianAdc(uint8_t pin, int *spread = nullptr) {
   const uint8_t samples = 9;
   int values[samples];
   for (uint8_t i = 0; i < samples; ++i) {
-    values[i] = analogRead(pin);
+    int mv = analogReadMilliVolts(pin);
+    values[i] = voc_logic::milliVoltsToAdc12Bit(mv);
     delay(2);
   }
   for (uint8_t i = 0; i < samples - 1; ++i) {
@@ -685,9 +738,14 @@ void reportCalibration(int calibrationId) {
   doc["mq3_ready"] = mq3Ready;
   JsonObject b = doc["baselines"].to<JsonObject>();
   b["mq2"] = d.mq2; b["mq3"] = d.mq3; b["mq8"] = d.mq8; b["mq135"] = d.mq135;
-  b["mics_co"] = d.mics_co; b["no2"] = d.no2; b["nh3"] = d.nh3;
-  b["tvoc"] = d.tvoc; b["eco2"] = d.eco2; b["pm25"] = d.pm25;
-  b["temp"] = d.temp; b["rh"] = d.rh;
+  if (d.mics_co >= 0) b["mics_co"] = d.mics_co; else b["mics_co"] = nullptr;
+  if (d.no2 >= 0)     b["no2"]     = d.no2;     else b["no2"]     = nullptr;
+  if (d.nh3 >= 0)     b["nh3"]     = d.nh3;     else b["nh3"]     = nullptr;
+  if (d.tvoc >= 0.0f) b["tvoc"] = d.tvoc; else b["tvoc"] = nullptr;
+  if (d.eco2 >= 0.0f) b["eco2"] = d.eco2; else b["eco2"] = nullptr;
+  if (d.pm25 >= 0.0f) b["pm25"] = d.pm25; else b["pm25"] = nullptr;
+  if (d.temp > -100.0f) b["temp"] = d.temp; else b["temp"] = nullptr;
+  if (d.rh >= 0.0f)     b["rh"]   = d.rh;   else b["rh"]   = nullptr;
   doc["detail"] = mq3Ready
     ? "Baseline capture requested from web UI; verify clean-air conditions before use."
     : "MQ-3 conditioning is incomplete; values must not be used as a baseline.";
@@ -769,6 +827,7 @@ void pollDeviceCommand() {
       setFanRelayPolarity(cmd["active_low"].as<bool>());
     }
     fanBoostActive = false;
+    savedPreBoostValid = false;
     applyThreeFans(f1, f2, f3, true);
     Serial.printf("[Fan] Remote SET_FANS executed -> Fan1(25):%d, Fan2(26):%d, Fan3(4):%d [ActiveLow:%d]\n", f1, f2, f3, fanRelayActiveLow);
     ackDeviceCommand(cmdId, "COMPLETE", "3-fan state applied");
@@ -776,6 +835,13 @@ void pollDeviceCommand() {
     unsigned long durSec = cmd["duration_seconds"] | 300UL;
     if (durSec < 30) durSec = 30;
     if (durSec > 3600) durSec = 3600;
+    if (!fanBoostActive) {
+      savedPreBoostValid  = true;
+      savedPreBoostF1     = fan1State;
+      savedPreBoostF2     = fan2State;
+      savedPreBoostF3     = fan3State;
+      savedPreBoostManual = fanManualOverride;
+    }
     fanBoostActive = true;
     fanBoostUntilMs = millis() + (durSec * 1000UL);
     applyThreeFans(true, true, true, false);
@@ -783,6 +849,7 @@ void pollDeviceCommand() {
     ackDeviceCommand(cmdId, "COMPLETE", "Fan boost relay activated");
   } else if (strcmp(action, "FAN_NORMAL") == 0) {
     fanBoostActive = false;
+    savedPreBoostValid = false;
     fanManualOverride = false;
     setFansState(false);
     Serial.println("[Fan] Remote FAN_NORMAL command received.");
@@ -860,10 +927,12 @@ bool initCcs811Direct() {
   ensureI2cBusesStarted();
   if (i2cProbeAddr(Wire, 0x5B) && ccs.begin(0x5B, &Wire)) {
     isCcsReady = true; ccsFoundSda = CCS_SDA_PIN; ccsFoundScl = CCS_SCL_PIN; ccsActiveAddr = 0x5B;
+    lastCcsInitMs = millis();
     return true;
   }
   if (i2cProbeAddr(Wire, 0x5A) && ccs.begin(0x5A, &Wire)) {
     isCcsReady = true; ccsFoundSda = CCS_SDA_PIN; ccsFoundScl = CCS_SCL_PIN; ccsActiveAddr = 0x5A;
+    lastCcsInitMs = millis();
     return true;
   }
   return false;
@@ -872,12 +941,18 @@ bool initCcs811Direct() {
 bool initAds1115Direct() {
   ensureI2cBusesStarted();
   if (i2cProbeAddr(Wire1, 0x48) && ads.begin(0x48, &Wire1)) {
+    ads.setGain(GAIN_ONE); // ±4.096V (0.125 mV/bit, R_in = 6.0 MOhm) สำหรับย่าน 0..3.3V Pull-up
     isAdsReady = true; adsActiveBus = &Wire1; adsFoundSda = ADS_SDA_PIN; adsFoundScl = ADS_SCL_PIN;
+    lastAdsInitMs = millis();
+    adsConsecutiveMisses = 0;
     return true;
   }
   // รองรับกรณีต่อ ADS1115 (0x48) ร่วมบัส I2C1 (SDA:21, SCL:22) กับ CCS811 ด้วย
   if (i2cProbeAddr(Wire, 0x48) && ads.begin(0x48, &Wire)) {
+    ads.setGain(GAIN_ONE);
     isAdsReady = true; adsActiveBus = &Wire; adsFoundSda = CCS_SDA_PIN; adsFoundScl = CCS_SCL_PIN;
+    lastAdsInitMs = millis();
+    adsConsecutiveMisses = 0;
     return true;
   }
   return false;
@@ -962,6 +1037,7 @@ void setup() {
       performNuWebLogin();
     }
 #endif
+    ensureNtpClockSynced(4000);
 
     // CORE_SPEC 6.5: Verify Dual-Partition Boot & Cancel Hardware Rollback
     const esp_partition_t *runningPart = esp_ota_get_running_partition();
@@ -1068,43 +1144,76 @@ void setup() {
 SensorData readSensors() {
   SensorData d = {0};
 
-  // DHT22 (ป้องกันค่าหลุด NaN หรือ -1 และเช็คขาไม่ให้ค้าง LOW ป้องกัน Interrupt WDT Panic บน Core 1 ตอนไม่มีไฟเลี้ยง)
-  static float lastValidTemp = 25.0;
-  static float lastValidRh   = 55.0;
+  // DHT22 (ป้องกันค่าหลุด NaN หรือ -1, เช็คขาไม่ให้ค้าง LOW กัน Interrupt WDT Panic,
+  // และจำกัดอายุ Cache สูงสุด 30 วินาที: หากสายหลุดหรือยังไม่เคยอ่านสำเร็จจะส่ง nullptr แทนค่าปลอม 25.0/55.0)
+  const unsigned long SENSOR_CACHE_TTL_MS = 30000UL;
+  static float lastValidTemp = 0.0f;
+  static float lastValidRh   = 0.0f;
+  static bool hasValidDht    = false;
+  static unsigned long lastValidDhtMs = 0;
   pinMode(DHT_PIN, INPUT_PULLUP);
   delayMicroseconds(30);
   if (digitalRead(DHT_PIN) == HIGH) {
     float t = dht.readTemperature();
     float h = dht.readHumidity();
-    if (!isnan(t) && t >= -10.0 && t <= 80.0) lastValidTemp = t;
-    if (!isnan(h) && h >= 0.0 && h <= 100.0)  lastValidRh   = h;
+    if (!isnan(t) && t >= -10.0f && t <= 80.0f && !isnan(h) && h >= 0.0f && h <= 100.0f) {
+      lastValidTemp  = t;
+      lastValidRh    = h;
+      hasValidDht    = true;
+      lastValidDhtMs = millis();
+    }
   }
-  d.temp = lastValidTemp;
-  d.rh   = lastValidRh;
+  if (voc_logic::isSensorCacheFresh(hasValidDht, lastValidDhtMs, millis(), SENSOR_CACHE_TTL_MS)) {
+    d.temp = lastValidTemp;
+    d.rh   = lastValidRh;
+  } else {
+    d.temp = -999.0f;
+    d.rh   = -1.0f;
+  }
 
   // CCS811 (TVOC/eCO2)
-  // ชดเชยอุณหภูมิ/ความชื้นทุก 60 วินาที เพื่อไม่ให้ชิปรีเซ็ต Baseline บ่อยเกินไป
+  // ชดเชยอุณหภูมิ/ความชื้นทุก 60 วินาที เฉพาะเมื่อ DHT22 มีค่าจริงสดอยู่
   static unsigned long lastEnvUpdate = 0;
-  if (isCcsReady && d.temp > 0 && d.rh > 0 && (millis() - lastEnvUpdate >= 60000)) {
+  if (isCcsReady && d.temp > -40.0f && d.rh >= 0.0f && (millis() - lastEnvUpdate >= 60000UL)) {
     lastEnvUpdate = millis();
     ccs.setEnvironmentalData((uint8_t)d.rh, d.temp);
   }
 
-  static float lastValidTvoc = 10.0;
-  static float lastValidEco2 = 400.0;
+  static float lastValidTvoc = 0.0f;
+  static float lastValidEco2 = 0.0f;
+  static bool hasValidCcs    = false;
+  static unsigned long lastValidCcsMs = 0;
 
-  if (isCcsReady && ccs.available() && !ccs.checkError() && !ccs.readData()) {
-    uint16_t raw_tvoc = ccs.getTVOC();
-    uint16_t raw_eco2 = ccs.geteCO2();
-    // กรองขยะ I2C bus error frames (เช่น 64319, 39064, 32800) ซึ่งทำให้ AI ทายแอลกอฮอล์ผิดพลาด
-    // ช่วงสเปกปกติของ CCS811: TVOC = 0 - 1187 ppb (สูงสุดไม่เกิน 2000), eCO2 = 400 - 8192 ppm
-    if (raw_tvoc <= 2000 && raw_eco2 >= 400 && raw_eco2 <= 8192) {
-      lastValidTvoc = (float)raw_tvoc;
-      lastValidEco2 = (float)raw_eco2;
+  if (isCcsReady) {
+    if (ccs.checkError()) {
+      // เคลียร์ ERROR_ID register ที่ค้างบนชิป CCS811 (เช่นจาก I2C glitch ตอนรีเลย์สับ)
+      ccs.readData();
+    } else if (ccs.available() && !ccs.readData()) {
+      uint16_t raw_tvoc = ccs.getTVOC();
+      uint16_t raw_eco2 = ccs.geteCO2();
+      // กรองขยะ I2C bus error frames (เช่น 64319, 39064, 32800) ซึ่งทำให้ AI ทายแอลกอฮอล์ผิดพลาด
+      // ช่วงสเปกปกติของ CCS811: TVOC = 0 - 1187 ppb (สูงสุดไม่เกิน 2000), eCO2 = 400 - 8192 ppm
+      if (raw_tvoc <= 2000 && raw_eco2 >= 400 && raw_eco2 <= 8192) {
+        lastValidTvoc  = (float)raw_tvoc;
+        lastValidEco2  = (float)raw_eco2;
+        hasValidCcs    = true;
+        lastValidCcsMs = millis();
+      }
     }
   }
-  d.tvoc = lastValidTvoc;
-  d.eco2 = lastValidEco2;
+  if (voc_logic::isSensorCacheFresh(hasValidCcs, lastValidCcsMs, millis(), SENSOR_CACHE_TTL_MS)) {
+    d.tvoc = lastValidTvoc;
+    d.eco2 = lastValidEco2;
+  } else {
+    // ต้องพ้นทั้งเวลาจากข้อมูลล่าสุด และพ้นเวลาตั้งตัวหลัง reconnect (lastCcsInitMs) เกิน 30 วิ จึงจะตัด offline
+    // ป้องกันลูปตายที่ retry ต่อสำเร็จแล้วโดนตัด offline ทันทีในลูปถัดไปก่อนชิปส่งเฟรมแรก
+    if (voc_logic::shouldMarkSensorOffline(isCcsReady, lastValidCcsMs, hasValidCcs, lastCcsInitMs, millis(), SENSOR_CACHE_TTL_MS)) {
+      isCcsReady = false;
+      Serial.println("[ERR] CCS811 ไม่มีข้อมูลใหม่เกิน 30 วิ (จะลองต่อใหม่ทุก 15 วิ)");
+    }
+    d.tvoc = -1.0f;
+    d.eco2 = -1.0f;
+  }
 
   // PMS5003 (PM2.5 & PM10) — จัดหัวเฟรม 0x42 อัตโนมัติ + วนอ่านจนได้เฟรมล่าสุด และจำค่าล่าสุดไว้สูงสุด 20 วิกันกระพริบ -1
   static float lastValidPm25 = -1.0f;
@@ -1142,23 +1251,48 @@ SensorData readSensors() {
   d.mq8    = readMedianAdc(MQ8_PIN);
   d.mq135  = readMedianAdc(MQ135_PIN);
 
-  // MiCS-6814 ผ่าน ADS1115 (16-bit ADC)
-  // แปลงค่าเป็น mV และ clamp ค่าไม่ให้ติดลบ (เช็ค ACK ก่อนอ่าน ป้องกัน esp_driver_i2c panic เมื่อสายหลุด/ไฟดับ)
-  if (isAdsReady && adsActiveBus != nullptr && i2cProbeAddr(*adsActiveBus, 0x48)) {
+  // MiCS-6814 ผ่าน ADS1115 (16-bit ADC @ GAIN_ONE ±4.096V, R_in = 6.0 MOhm)
+  // อ่าน A0=CO, A1=NO2, A2=NH3 และ A3=V_DD (3.3V Ratiometric Reference ถ้าต่อสายไว้)
+  // ป้องกันไฟกระชากจังหวะรีเลย์สับทำให้ค่าตกเป็น 0 mV ชั่วคราว: ลอง probe ซ้ำทันที 1 รอบ + ใช้ sliding cache 15 วิ ก่อนส่ง -1 (nullptr)
+  static int lastValidCo = -1, lastValidNo2 = -1, lastValidNh3 = -1, lastValidVdd = 3300;
+  static bool hasValidAds = false;
+  static unsigned long lastValidAdsMs = 0;
+  const unsigned long ADS_CACHE_TTL_MS = 15000UL;
+
+  bool adsResponsive = (isAdsReady && adsActiveBus != nullptr && i2cProbeAddr(*adsActiveBus, 0x48));
+  if (!adsResponsive && isAdsReady && adsActiveBus != nullptr) {
+    delay(5);
+    adsResponsive = i2cProbeAddr(*adsActiveBus, 0x48);
+  }
+  if (adsResponsive) {
+    adsConsecutiveMisses = 0;
     int v0 = (int)(ads.computeVolts(ads.readADC_SingleEnded(0)) * 1000.0f);
     int v1 = (int)(ads.computeVolts(ads.readADC_SingleEnded(1)) * 1000.0f);
     int v2 = (int)(ads.computeVolts(ads.readADC_SingleEnded(2)) * 1000.0f);
-    d.mics_co = max(0, v0);
-    d.no2     = max(0, v1);
-    d.nh3     = max(0, v2);
-  } else {
-    if (isAdsReady) {
+    int v3 = (int)(ads.computeVolts(ads.readADC_SingleEnded(3)) * 1000.0f);
+    lastValidCo  = max(0, v0);
+    lastValidNo2 = max(0, v1);
+    lastValidNh3 = max(0, v2);
+    lastValidVdd = (v3 >= 2500 && v3 <= 3600) ? v3 : 3300;
+    hasValidAds  = true;
+    lastValidAdsMs = millis();
+  } else if (isAdsReady) {
+    adsConsecutiveMisses++;
+    if (adsConsecutiveMisses >= 3) {
       isAdsReady = false;
-      Serial.println("[ERR] ADS1115 ขาดการเชื่อมต่อ (จะลองต่อใหม่ทุก 15 วิ)");
+      Serial.println("[ERR] ADS1115 ขาดการเชื่อมต่อ 3 รอบติด (จะลองต่อใหม่ทุก 15 วิ)");
     }
-    d.mics_co = 0;
-    d.no2     = 0;
-    d.nh3     = 0;
+  }
+  if (voc_logic::isSensorCacheFresh(hasValidAds, lastValidAdsMs, millis(), ADS_CACHE_TTL_MS)) {
+    d.mics_co  = lastValidCo;
+    d.no2      = lastValidNo2;
+    d.nh3      = lastValidNh3;
+    d.mics_vdd = lastValidVdd;
+  } else {
+    d.mics_co  = -1;
+    d.no2      = -1;
+    d.nh3      = -1;
+    d.mics_vdd = 3300;
   }
 
   return d;
@@ -1203,6 +1337,7 @@ bool sendData(const SensorData& d, bool allowBuffer) {
 
   JsonDocument doc;
   doc["box_id"]            = BOX_ID;
+  doc["hw_rev"]            = HW_REV;
   doc["firmware_ver"]      = FIRMWARE_VER;
   doc["seq_no"]            = ++packetSeqNo;
   // Monotonic device runtime lets the backend account actual sensor operating
@@ -1211,12 +1346,12 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   doc["wifi_rssi"]         = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
   doc["free_heap_kb"]      = (int)(ESP.getFreeHeap() / 1024);
   doc["reset_reason"]      = getResetReasonStr();
-  doc["temp"]              = d.temp;
-  doc["rh"]                = d.rh;
-  doc["pm25"]              = d.pm25;
-  doc["pm10"]              = d.pm10;
-  doc["tvoc"]              = d.tvoc;
-  doc["eco2"]              = d.eco2;
+  if (d.temp > -100.0f) doc["temp"] = d.temp; else doc["temp"] = nullptr;
+  if (d.rh >= 0.0f)     doc["rh"]   = d.rh;   else doc["rh"]   = nullptr;
+  if (d.pm25 >= 0.0f)   doc["pm25"] = d.pm25; else doc["pm25"] = nullptr;
+  if (d.pm10 >= 0.0f)   doc["pm10"] = d.pm10; else doc["pm10"] = nullptr;
+  if (d.tvoc >= 0.0f)   doc["tvoc"] = d.tvoc; else doc["tvoc"] = nullptr;
+  if (d.eco2 >= 0.0f)   doc["eco2"] = d.eco2; else doc["eco2"] = nullptr;
   doc["fan1"]              = fan1State;
   doc["fan2"]              = fan2State;
   doc["fan3"]              = fan3State;
@@ -1230,9 +1365,10 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   doc["mq3_ready"]  = isMq3Ready();
   doc["mq135"]      = d.mq135;
   doc["mq8"]      = d.mq8;
-  doc["mics_co"]  = d.mics_co;
-  doc["no2"]      = d.no2;
-  doc["nh3"]      = d.nh3;
+  if (d.mics_co >= 0) doc["mics_co"] = d.mics_co; else doc["mics_co"] = nullptr;
+  if (d.no2 >= 0)     doc["no2"]     = d.no2;     else doc["no2"]     = nullptr;
+  if (d.nh3 >= 0)     doc["nh3"]     = d.nh3;     else doc["nh3"]     = nullptr;
+  doc["mics_vdd"] = d.mics_vdd;
 
   if (SESSION_ID > 0) doc["session_id"] = SESSION_ID;
   else doc["session_id"] = nullptr;
@@ -1293,6 +1429,7 @@ bool sendData(const SensorData& d, bool allowBuffer) {
           bool f3 = fc["fan3"] | false;
           bool isAuto = fc["auto_mode"] | false;
           fanBoostActive = false;
+          savedPreBoostValid = false;
           if (isAuto) {
             fanManualOverride = false;
             setFansState(false);
@@ -1413,13 +1550,10 @@ bool performCloudOTA(const char* ota_url) {
     return false;
   }
 
-  // Prepare authenticated download URL
+  // Prepare authenticated download request (SEC-03: Send DEVICE_TOKEN in HTTP Authorization header only, never in URL query)
   String targetUrl = String(ota_url);
   #ifdef DEVICE_TOKEN
   if (strlen(DEVICE_TOKEN) > 0) {
-    if (targetUrl.indexOf("token=") == -1) {
-      targetUrl += (targetUrl.indexOf('?') == -1 ? "?token=" : "&token=") + String(DEVICE_TOKEN);
-    }
     httpUpdate.setAuthorization("device", DEVICE_TOKEN);
   }
   #endif

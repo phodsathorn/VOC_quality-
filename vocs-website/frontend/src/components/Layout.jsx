@@ -194,7 +194,7 @@ export default function Layout({ children }) {
         {/* Floating Toast Notification */}
         {toastAlert && (
           <div
-            className="fixed top-20 right-6 z-50 max-w-md w-full bg-white rounded-2xl border-2 shadow-2xl p-4 flex items-start gap-3 animate-slideInRight"
+            className="fixed top-20 left-3 right-3 sm:left-auto sm:right-6 z-50 sm:max-w-md sm:w-full bg-white rounded-2xl border-2 shadow-2xl p-3.5 sm:p-4 flex items-start gap-3 animate-slideInRight"
             style={{
               borderColor:
                 toastAlert.level === 'Critical'

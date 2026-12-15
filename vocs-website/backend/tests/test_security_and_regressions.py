@@ -158,24 +158,23 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(vs.status, 400, f"Verify accepted traversal version {bad_ver!r}: {vs.status}")
 
     async def test_06_training_null_pool_safety_and_rbac(self):
-        """Training endpoints safely handle pool=None and enforce RBAC on mutations."""
+        """Training endpoints safely handle pool=None and enforce RBAC on both reads and mutations."""
         with patch.object(db, "_pool", None):
-            # GET works and returns empty list
+            # Anonymous rejected with 401 on GET, POST, DELETE
             self.client.clear_auth_token()
-            get_res = await self.client.get("/api/training/sessions")
-            self.assertEqual(get_res.status, 200)
-            self.assertEqual(get_res.json, [])
-
-            # Anonymous rejected with 401
+            self.assertEqual((await self.client.get("/api/training/sessions")).status, 401)
             self.assertEqual(
                 (await self.client.post("/api/training/sessions", json_body={"box_id": "BOX-001", "label": "CLEAN_AIR"})).status,
                 401,
             )
             self.assertEqual((await self.client.delete("/api/training/sessions/1")).status, 401)
 
-            # Viewer rejected with 403
+            # Viewer allowed on GET (returns [] when pool=None), rejected with 403 on mutations
             viewer_tok = await self._login("viewer", "viewer1234")
             self.client.set_auth_token(viewer_tok)
+            get_res = await self.client.get("/api/training/sessions")
+            self.assertEqual(get_res.status, 200)
+            self.assertEqual(get_res.json, [])
             self.assertEqual(
                 (await self.client.post("/api/training/sessions", json_body={"box_id": "BOX-001", "label": "CLEAN_AIR"})).status,
                 403,
@@ -435,6 +434,74 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("device_last_seen", active_item)
             self.assertIn("52s", resolved_item["message"])
             self.assertNotIn("offline_since", resolved_item)
+
+    async def test_14_experiment_endpoints_rbac_zero_hardcode_and_physics_math(self):
+        """SEC-01, ARCH-01 & M-01/M-02: Experiment APIs enforce JWT RBAC, emit zero mock rows when empty, and apply 10k/15k + ADS1115 R_in math."""
+        import main as main_mod
+        from experiment_excel import adc_to_vout, vout_to_rs, mics_mv_to_rs
+
+        # 1. Verify circuit physics functions directly (default 10k || 25k + measured BOX-001 RL_board)
+        self.assertAlmostEqual(adc_to_vout(2234), 3.001, places=2)
+        self.assertAlmostEqual(vout_to_rs(2.5), 7142.9, places=1)
+        self.assertAlmostEqual(vout_to_rs(2.5, "mq3"), 6060.6, places=1)
+        self.assertAlmostEqual(vout_to_rs(2.5, "mq2"), 952.3, places=1)
+        self.assertAlmostEqual(vout_to_rs(2.5, "mq8"), 943.0, places=1)
+        self.assertAlmostEqual(vout_to_rs(2.5, "mq135"), 943.0, places=1)
+        self.assertAlmostEqual(mics_mv_to_rs(892, "no2", vdd_mv=3300), 3706.6, places=1)
+        self.assertGreater(mics_mv_to_rs(2800, "mics_co", vdd_mv=3300), 615000.0)
+
+        # 2. Anonymous blocked with 401 across all experiment endpoints
+        self.client.clear_auth_token()
+        for path in (
+            "/api/experiment/persisted-state",
+            "/api/experiment/tables",
+            "/api/experiment/export/xlsx",
+            "/api/experiment/export/ml-csv",
+        ):
+            self.assertEqual((await self.client.get(path)).status, 401, f"Expected 401 on {path}")
+
+        # 3. With empty persisted state, zero synthetic ML rows are fabricated
+        orig_exp = main_mod._in_memory_experiment_state
+        try:
+            main_mod._in_memory_experiment_state = None
+            with patch.object(db, "_pool", None):
+                viewer_tok = await self._login("viewer", "viewer1234")
+                self.client.set_auth_token(viewer_tok)
+                tables_res = await self.client.get("/api/experiment/tables")
+                self.assertEqual(tables_res.status, 200)
+                ml_sheet = tables_res.json.get("5_ML_Training_Dataset", [])
+                self.assertEqual(len(ml_sheet), 1, "Empty state must contain only header row, zero synthetic rows")
+
+                # Viewer cannot overwrite persisted experiment state (403)
+                put_viewer = await self.client.put("/api/experiment/persisted-state", json_body={"singleRuns": []})
+                self.assertEqual(put_viewer.status, 403)
+
+                # Engineer saves real baseline & 1 real ML frame -> reflected in CSV/XLSX export
+                eng_tok = await self._login("engineer", "engineer1234")
+                self.client.set_auth_token(eng_tok)
+                save_res = await self.client.put(
+                    "/api/experiment/persisted-state",
+                    json_body={
+                        "baselineData": {"mq3": 1861, "no2": 892, "mics_co": 2800, "nh3": 2600},
+                        "customMlFrames": [{"sample_id": "REAL-001", "label": "ALCOHOL", "mq3": 2234}],
+                    },
+                )
+                self.assertEqual(save_res.status, 200)
+
+                csv_res = await self.client.get("/api/experiment/export/ml-csv")
+                self.assertEqual(csv_res.status, 200)
+                self.assertIn("REAL-001", csv_res.text)
+                self.assertNotIn("Run2_Alcohol", csv_res.text)
+        finally:
+            main_mod._in_memory_experiment_state = orig_exp
+
+    async def test_15_model_status_masks_server_path(self):
+        """SEC-01: /api/model/status must not expose absolute server filesystem paths."""
+        self.client.clear_auth_token()
+        res = await self.client.get("/api/model/status")
+        self.assertEqual(res.status, 200)
+        self.assertNotIn("model_path", res.json)
+        self.assertEqual(res.json.get("artifact"), "voc_model.pkl")
 
 
 if __name__ == "__main__":

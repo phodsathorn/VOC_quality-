@@ -160,7 +160,7 @@ def build_svg() -> tuple[str, int]:
     txt(
         40,
         50,
-        f"Standard IEC Schematic: 7x Voltage Dividers (10k/15k on all 5V AOUTs), Dual Hardware I2C Buses (CCS811 + ADS1115), "
+        f"Standard IEC Schematic: MiCS-6814 3.3V Pull-ups (100k/10k/100k) + A3 VDD Ref, 4x MQ Dividers (10k/15k), Dual I2C Buses, "
         f"PMS5003 UART2, DHT22, 3x 5V DC Fans via Active-LOW Opto Relays (GPIO {pins['FAN_INTAKE']}, {pins['FAN_EXHAUST']}, {pins['FAN_AUX']})",
         11,
         "start",
@@ -236,10 +236,10 @@ def build_svg() -> tuple[str, int]:
     cap_v(390, 510, "C2", "100u/10V")
     dot(390, Y_GND)
 
-    # ─── SECTION 2: 7x 5V Analog Sensors + Voltage Dividers (10k / 15k) ──────
+    # ─── SECTION 2: MiCS-6814 (3.3V Pull-ups 100k/10k/100k + A3 Ref) & 4x MQ (10k/15k) ───
     rect(455, 215, 92, 230, 1.8, "#fff")
     txt(501, 238, "U4 MiCS-6814", 10, "middle", bold=True)
-    txt(501, 252, "(5V MEMS Gas)", 9, "middle")
+    txt(501, 252, "(CJMCU-6814)", 9, "middle")
     txt(462, 275, "VCC", 9, "start")
     txt(462, 435, "GND", 9, "start")
 
@@ -251,14 +251,14 @@ def build_svg() -> tuple[str, int]:
     dot(435, Y_GND)
 
     mics_channels = [
-        ("CO", 285, "R1", "10k", "R2", "15k", "C3", "100n", "A0", 2),
-        ("NO2", 345, "R3", "10k", "R4", "15k", "C4", "100n", "A1", 3),
-        ("NH3", 405, "R5", "10k", "R6", "15k", "C5", "100n", "A2", 4),
+        ("CO", 285, "R1", "100k 1%", 580, "C3", "100n", "A0", 2),
+        ("NO2", 345, "R2", "10k 1%", 625, "C4", "100n", "A1", 3),
+        ("NH3", 405, "R3", "100k 1%", 670, "C5", "100n", "A2", 4),
     ]
 
     rect(760, 215, 130, 240, 1.8, "#fff")
     txt(825, 238, "IC2 ADS1115", 11, "middle", bold=True)
-    txt(825, 253, "16-Bit I2C ADC", 9, "middle")
+    txt(825, 253, "16-Bit ADC (GAIN_ONE)", 9, "middle")
     txt(825, 266, "(Addr: 0x48)", 9, "middle")
 
     line(825, Y_3V3, 825, 215)
@@ -266,38 +266,40 @@ def build_svg() -> tuple[str, int]:
     txt(825, 228, "VDD", 9, "middle")
     txt(833, 210, "8", 9, "start")
 
+    # GND and ADDR tied to Common GND; A3 tied to +3.3V sensor rail for live VDD reference
     line(805, 455, 805, 495)
     line(845, 455, 845, 495)
-    line(760, 438, 735, 438)
-    line(735, 438, 735, 495)
-    line(735, 495, 845, 495)
+    line(805, 495, 845, 495)
     dot(805, 495)
     line(805, 495, 805, Y_GND)
     dot(805, Y_GND)
     txt(805, 448, "GND", 9, "middle")
     txt(845, 448, "ADDR", 9, "middle")
-    txt(766, 441, "A3", 9, "start")
+    txt(766, 441, "A3(3V3)", 8.5, "start", bold=True)
+    line(742, Y_3V3, 742, 438)
+    dot(742, Y_3V3)
+    line(742, 438, 760, 438)
 
-    for ch_name, y_ch, r1_ref, r1_val, r2_ref, r2_val, c_ref, c_val, ads_pin, pin_no in mics_channels:
+    for ch_name, y_ch, rp_ref, rp_val, x_rp, c_ref, c_val, ads_pin, pin_no in mics_channels:
         txt(541, y_ch + 3, ch_name, 9, "end", bold=True)
         line(547, y_ch, 760, y_ch)
-        resistor_h(595, y_ch, r1_ref, r1_val)
-        x_tap = 655
-        dot(x_tap, y_ch)
-        line(x_tap, y_ch, x_tap, y_ch + 48)
-        resistor_v(x_tap, y_ch + 25, r2_ref, r2_val, w=10, h=26)
-        line(632, y_ch + 48, x_tap, y_ch + 48)
-        dot(632, y_ch + 48)
-        x_cap = 710
+        # Per-channel pull-up resistor to +3.3V sensor rail
+        line(x_rp, Y_3V3, x_rp, y_ch)
+        dot(x_rp, Y_3V3)
+        dot(x_rp, y_ch)
+        resistor_v(x_rp, 185, rp_ref, rp_val, w=10, h=26)
+        # 100nF anti-aliasing / charge-bucket capacitor to GND
+        x_cap = 712
         dot(x_cap, y_ch)
-        line(x_cap, y_ch, x_cap, y_ch + 48)
-        cap_v(x_cap, y_ch + 25, c_ref, c_val, gap=5, plate=13)
-        line(x_tap, y_ch + 48, x_cap, y_ch + 48)
+        line(x_cap, y_ch, x_cap, y_ch + 44)
+        cap_v(x_cap, y_ch + 22, c_ref, c_val, gap=5, plate=13)
+        line(692, y_ch + 44, x_cap, y_ch + 44)
+        dot(692, y_ch + 44)
         txt(755, y_ch - 4, str(pin_no), 9, "end")
         txt(766, y_ch + 3, ads_pin, 9, "start", bold=True)
 
-    line(632, 333, 632, Y_GND)
-    dot(632, Y_GND)
+    line(692, 329, 692, Y_GND)
+    dot(692, Y_GND)
 
     Y_ADS_SDA = 310
     Y_ADS_SCL = 350

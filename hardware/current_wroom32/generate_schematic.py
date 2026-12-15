@@ -31,7 +31,7 @@ def build_outputs() -> tuple[Sheet, dict[str, int], dict[str, str]]:
     zone = sheet.zone
 
     text(40, 45, "VOC QUALITY - CURRENT ESP32-WROOM-32 MODULE WIRING", 24, bold=True)
-    text(40, 78, "2026-11-02 | Firmware-aligned design | 38-pin DevKit + IO expansion documented; actual header geometry unverified", 13)
+    text(40, 78, "2026-12-14 | Firmware v1.3.0-aligned design | 38-pin DevKit + IO expansion documented; actual header geometry unverified", 13)
     text(40, 105, "Harness pin numbers below are DESIGN assignments, except PMS5003 native pins. NOT fabrication-ready. Match module SIGNAL labels.", 12, "#a34b15")
 
     zone(40, 140, 880, 470, "01 POWER - regulated 5V input; separate sensor 3.3V")
@@ -76,12 +76,12 @@ def build_outputs() -> tuple[Sheet, dict[str, int], dict[str, str]]:
     passive("C6", "10uF 10V", 2650, 480, "5V_SYS", "GND", "C")
     text(1920, 600, "3.3V UART/control levels; SET HIGH = operating. Verify connector orientation.", 11)
 
-    zone(960, 840, 900, 530, "05 ADS1115 - separate hardware I2C / 0x48")
-    module("J5", "ADS1115 module harness", 1110, 940, [(1, "VDD", "3V3_SENS"), (2, "GND", "GND"), (3, "SDA", "ADS_SDA"), (4, "SCL", "ADS_SCL"), (5, "ADDR", "GND"), (6, "A0 CO/RED", "ADC_RED"), (7, "A1 NO2/OX", "ADC_OX"), (8, "A2 NH3", "ADC_NH3"), (9, "A3 unused", "GND"), (10, "ALERT unused", None)], 295)
+    zone(960, 840, 900, 530, "05 ADS1115 - separate hardware I2C / 0x48 / GAIN_ONE")
+    module("J5", "ADS1115 module harness", 1110, 940, [(1, "VDD", "3V3_SENS"), (2, "GND", "GND"), (3, "SDA", "ADS_SDA"), (4, "SCL", "ADS_SCL"), (5, "ADDR", "GND"), (6, "A0 CO/RED", "ADC_RED"), (7, "A1 NO2/OX", "ADC_OX"), (8, "A2 NH3", "ADC_NH3"), (9, "A3 VDD_REF", "3V3_SENS"), (10, "ALERT unused", None)], 295)
     passive("R6", "4.7k optional pull-up", 1630, 970, "3V3_SENS", "ADS_SDA")
     passive("R7", "4.7k optional pull-up", 1630, 1065, "3V3_SENS", "ADS_SCL")
     passive("C7", "100nF", 1630, 1160, "3V3_SENS", "GND", "C")
-    text(980, 1325, "Firmware reports divided ADC-node mV; do not silently rescale calibration.", 11)
+    text(980, 1325, "GAIN_ONE (+/-4.096V, R_in=6.0MOhm); A3 measures live 3V3_SENS (ratiometric).", 11)
 
     zone(1900, 690, 1000, 680, "06 RELAY MODULES + THREE 5V DC FANS - Sensor Box + Sample Chamber")
     module("K1", "2PH6391A 2-channel module (Sensor Box)", 2070, 760, [(1, "VCC", "5V_SYS"), (2, "GND", "GND"), (3, "IN1 - Intake (GPIO25)", "RELAY_IN1"), (4, "IN2 - Exhaust (GPIO26)", "RELAY_IN2"), (5, "COM1", "5V_SYS"), (6, "NO1", "FAN1_POS"), (7, "NC1 unused", None), (8, "COM2", "5V_SYS"), (9, "NO2", "FAN2_POS"), (10, "NC2 unused", None)], 380)
@@ -95,22 +95,28 @@ def build_outputs() -> tuple[Sheet, dict[str, int], dict[str, str]]:
     ]):
         text(2470, 1225 + i * 24, s, 10, "#a34b15")
 
-    zone(40, 1410, 2860, 620, "07 ANALOG MODULES - 7 x divider/filter channels; no 5V direct to ADC")
-    module("J8", "MiCS-6814 analog module / onboard heater drive", 210, 1510, [(1, "5V", "5V_SYS"), (2, "GND", "GND"), (3, "CO / RED", "RAW_RED"), (4, "NO2 / OX", "RAW_OX"), (5, "NH3", "RAW_NH3")], 390)
-    channels = [("RED", "ADC_RED"), ("OX", "ADC_OX"), ("NH3", "ADC_NH3"), ("MQ2", "ADC_MQ2"), ("MQ3", "ADC_MQ3"), ("MQ8", "ADC_MQ8"), ("MQ135", "ADC_MQ135")]
-    for i, (key, adc) in enumerate(channels):
+    zone(40, 1410, 2860, 620, "07 ANALOG MODULES - MiCS-6814 3.3V pull-ups (100k/10k/100k) + 4x MQ 10k/15k dividers")
+    module("J8", "CJMCU-6814 (MiCS-6814) / 5V heater, no onboard Rp", 210, 1510, [(1, "5V", "5V_SYS"), (2, "GND", "GND"), (3, "CO / RED", "ADC_RED"), (4, "NO2 / OX", "ADC_OX"), (5, "NH3", "ADC_NH3")], 390)
+    mics_pullups = [("RED", "ADC_RED", "100k 1%"), ("OX", "ADC_OX", "10k 1%"), ("NH3", "ADC_NH3", "100k 1%")]
+    for i, (key, adc, rp_val) in enumerate(mics_pullups):
         x = 240 + i * 400
-        if i >= 3:
-            module("J" + str(i + 6), key + " 5V module", x, 1510, [(1, "5V", "5V_SYS"), (2, "GND", "GND"), (3, "AOUT", "RAW_" + key), (4, "DOUT unused", None)], 235)
-        text(x - 160, 1750, key + " -> " + adc, 12, bold=True)
-        passive("R" + str(8 + i * 2), "10k 1%", x, 1800, "RAW_" + key, adc)
-        passive("R" + str(9 + i * 2), "15k 1%", x, 1880, adc, "GND")
-        passive("C" + str(8 + i), "100nF", x, 1960, adc, "GND", "C")
+        text(x - 160, 1750, f"{key} ({rp_val} -> 3V3) -> {adc}", 12, bold=True)
+        passive("R" + str(8 + i), rp_val, x, 1820, "3V3_SENS", adc)
+        passive("C" + str(8 + i), "100nF", x, 1940, adc, "GND", "C")
+    mq_channels = [("MQ2", "ADC_MQ2"), ("MQ3", "ADC_MQ3"), ("MQ8", "ADC_MQ8"), ("MQ135", "ADC_MQ135")]
+    for j, (key, adc) in enumerate(mq_channels):
+        i = j + 3
+        x = 240 + i * 400
+        module("J" + str(i + 6), key + " 5V module", x, 1510, [(1, "5V", "5V_SYS"), (2, "GND", "GND"), (3, "AOUT", "RAW_" + key), (4, "DOUT unused", None)], 235)
+        text(x - 160, 1750, key + " (10k/15k) -> " + adc, 12, bold=True)
+        passive("R" + str(11 + j * 2), "10k 1%", x, 1800, "RAW_" + key, adc)
+        passive("R" + str(12 + j * 2), "15k 1%", x, 1880, adc, "GND")
+        passive("C" + str(11 + j), "100nF", x, 1960, adc, "GND", "C")
     text(40, 2075, "DESIGN STATUS / RELEASE GATES", 16, bold=True)
     for i, s in enumerate([
-        "Based on current voc_esp32.ino pin defines and repository wiring notes; not the proposed SHT40/SGP41/SPS30/ZE03 upgrade.",
-        "Divider gain = 0.6 nominal. At 5.25V and 1% resistor worst case: <=3.176V. Validate analog output limits, loading, noise and calibration.",
-        "All modules must be 3.3V-logic compatible. MQ/MiCS heaters and fans use 5V. Do not feed a bare MiCS heater from 5V.",
+        "Based on voc_esp32.ino v1.3.0 pin defines; Rev A digital backplane documented separately in hardware/pcb/.",
+        "MQ divider gain = 0.6 nominal (10k/15k, RL_eff = 7142.86 Ohm). MiCS-6814 uses 3.3V pull-ups (CO=100k, NO2=10k, NH3=100k) + A3 VDD ref.",
+        "All modules must be 3.3V-logic compatible. Separate 5V sensor heater rail from 5V fan/relay rail with star common GND.",
         "Regulator dissipation = (5V - 3.3V) x sensor current: verify thermal budget. Size PSU/fuse/connectors from actual heater/fan start current.",
         "Footprints, relay polarity/input interface, expansion-board jumpers and module SKUs remain unverified. No Gerber or production release.",
     ]):

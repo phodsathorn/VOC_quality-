@@ -1598,12 +1598,12 @@ async def update_thresholds(
 
 @app.get("/api/model/status")
 async def model_status():
-    """สถานะ AI Model ที่โหลดอยู่"""
+    """สถานะ AI Model ที่โหลดอยู่ (ไม่เปิดเผย Absolute Path ภายในเซิร์ฟเวอร์)"""
     import os
     from model_loader import MODEL_PATH
     return {
-        "loaded":     is_loaded(),
-        "model_path": MODEL_PATH,
+        "loaded":      is_loaded(),
+        "artifact":    os.path.basename(MODEL_PATH),
         "file_exists": os.path.exists(MODEL_PATH),
     }
 
@@ -1635,12 +1635,22 @@ async def upload_model(
 # ==================================================================
 
 @app.get("/api/active-session")
-async def get_active_session(box_id: str = "BOX-001"):
+async def get_active_session(request: Request, box_id: str = "BOX-001"):
     """
     คืน session ที่กำลัง active อยู่ (started_at มีค่า, ended_at เป็น NULL)
     ESP32 เรียก endpoint นี้ก่อนส่งข้อมูล เพื่อแนบ session_id อัตโนมัติ
     """
     pool = await get_pool()
+    device_token = request.headers.get("X-Device-Token")
+    auth_header = request.headers.get("Authorization")
+    if IS_PRODUCTION:
+        dev_ok = await _verify_device_auth(box_id, device_token, pool)
+        user_ok = (await get_current_user_optional(request, auth_header)) is not None
+        if not (dev_ok or user_ok):
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: Valid X-Device-Token or JWT Bearer token required.",
+            )
     if not pool:
         return {"active": False, "session_id": None, "label": None}
     row = await pool.fetchrow(
@@ -1681,9 +1691,9 @@ SENSOR_VALIDATION_RULES = {
     "mq3":     {"label": "MQ-3 ADC", "min": 5, "max": 4090, "unit": "ADC", "source": "ESP32 12-bit ADC / rail check"},
     "mq135":   {"label": "MQ-135 ADC", "min": 5, "max": 4090, "unit": "ADC", "source": "ESP32 12-bit ADC / rail check"},
     "mq8":     {"label": "MQ-8 ADC", "min": 5, "max": 4090, "unit": "ADC", "source": "ESP32 12-bit ADC / rail check"},
-    "mics_co": {"label": "MiCS-6814 CO channel", "min": 0, "max": 3300, "unit": "mV", "source": "ADS1115/3.3V interface"},
-    "no2":     {"label": "MiCS-6814 NO₂ channel", "min": 0, "max": 3300, "unit": "mV", "source": "ADS1115/3.3V interface"},
-    "nh3":     {"label": "MiCS-6814 NH₃ channel", "min": 0, "max": 3300, "unit": "mV", "source": "ADS1115/3.3V interface"},
+    "mics_co": {"label": "MiCS-6814 CO channel", "min": 5, "max": 3300, "unit": "mV", "source": "ADS1115/3.3V interface"},
+    "no2":     {"label": "MiCS-6814 NO₂ channel", "min": 5, "max": 3300, "unit": "mV", "source": "ADS1115/3.3V interface"},
+    "nh3":     {"label": "MiCS-6814 NH₃ channel", "min": 5, "max": 3300, "unit": "mV", "source": "ADS1115/3.3V interface"},
 }
 
 async def _sensor_health(pool, box_id: str, reading_row=None):
@@ -2024,19 +2034,28 @@ async def update_system_settings_config(
     }
 
 
-@app.get("/api/experiment/persisted-state")
-async def get_persisted_experiment_state():
-    """ดึงข้อมูลตารางบันทึกผลการทดลอง (ตารางที่ 2, 3, 4.1, 5) และค่าฟอร์มที่บันทึกไว้ในฐานข้อมูล"""
-    pool = await get_pool()
+_in_memory_experiment_state: Optional[dict] = None
+
+
+async def _load_persisted_experiment_state(pool) -> Optional[dict]:
     if pool:
         try:
             row = await pool.fetchrow("SELECT state FROM maintenance_state WHERE key = 'experiment_user_state'")
             if row and row["state"]:
-                st = json.loads(row["state"]) if isinstance(row["state"], str) else dict(row["state"])
-                return {"status": "ok", "state": st}
+                return json.loads(row["state"]) if isinstance(row["state"], str) else dict(row["state"])
         except Exception:
             pass
-    return {"status": "ok", "state": None}
+    return _in_memory_experiment_state
+
+
+@app.get("/api/experiment/persisted-state")
+async def get_persisted_experiment_state(
+    current_user: dict = Depends(require_roles("admin", "engineer", "operator", "viewer")),
+):
+    """ดึงข้อมูลตารางบันทึกผลการทดลอง (ตารางที่ 1–5) และค่าฟอร์มที่บันทึกไว้ในฐานข้อมูล"""
+    pool = await get_pool()
+    st = await _load_persisted_experiment_state(pool)
+    return {"status": "ok", "state": st}
 
 
 @app.put("/api/experiment/persisted-state")
@@ -2045,11 +2064,15 @@ async def save_persisted_experiment_state(
     current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
 ):
     """บันทึกข้อมูลตารางบันทึกผลการทดลองและค่าฟอร์มการทดลองลงฐานข้อมูลถาวร"""
+    global _in_memory_experiment_state
     try:
         payload = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Experiment state payload must be a JSON object")
 
+    _in_memory_experiment_state = payload
     pool = await get_pool()
     if pool:
         try:
@@ -2133,6 +2156,11 @@ async def get_device_command(box_id: str, request: Request):
                 detail=f"Unauthorized Device: Missing or invalid X-Device-Token for {box_id}"
             )
     if pool:
+        # Expire stale commands (>5 min) so an unacked command never head-of-line blocks newer fan/calibration commands.
+        await pool.execute(
+            "UPDATE device_commands SET status='EXPIRED', completed_at=NOW() WHERE box_id=$1 AND status IN ('PENDING','DELIVERED') AND created_at < NOW() - INTERVAL '5 minutes'",
+            box_id,
+        )
         # DELIVERED remains eligible until the device posts its report; this makes
         # calibration and fan actuation reliable across transient Wi-Fi failures.
         row = await pool.fetchrow(
@@ -2792,8 +2820,12 @@ async def delete_device(
 # ==================================================================
 
 class IngestPayload(BaseModel):
+    model_config = {"protected_namespaces": ()}
+
     box_id: str
+    hw_rev: Optional[str] = "PROTO"
     firmware_ver: Optional[str] = None
+    model_ver: Optional[str] = None
     device_uptime_sec: Optional[int] = None
     seq_no: Optional[int] = None
     wifi_rssi: Optional[int] = None
@@ -2817,6 +2849,9 @@ class IngestPayload(BaseModel):
     mics_co: Optional[int] = None
     no2: Optional[int] = None
     nh3: Optional[int] = None
+    mics_vdd: Optional[int] = None
+    raw_payload: Optional[dict] = None
+    cal_payload: Optional[dict] = None
     session_id: Optional[int] = None
 
 
@@ -3156,18 +3191,16 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     # 5. Auto Alert
     await _auto_alert(pool, payload.box_id, reading_id, reading_dict, ai_result)
 
-    # 6. Check OTA Firmware for ESP32
+    # 6. Check OTA Firmware for ESP32 (SEC-03: Never embed device_token in URL query string)
     ota_info = _load_ota_meta()
     is_ota_avail = bool(ota_info.get("available", False) and OTA_BIN_PATH.exists())
     ota_download_url = ota_info.get("url", "") or ""
-    if is_ota_avail and ota_download_url and device_token:
-        sep = "&" if "?" in ota_download_url else "?"
-        ota_download_url = f"{ota_download_url}{sep}token={device_token}"
 
     ota_resp = {
         "available": is_ota_avail,
         "version": ota_info.get("version", "") or "",
         "url": ota_download_url,
+        "sha256": ota_info.get("sha256", "") or "",
         "rollback": bool(ota_info.get("rollback", False)),
     }
 
@@ -3182,11 +3215,15 @@ async def ingest_reading(payload: IngestPayload, request: Request):
             except Exception:
                 pass
 
-    # 7. Sync PM10 & 3-Fan State (GPIO 25, GPIO 26, GPIO 4)
+    # 7. Sync PM10, Ratiometric mics_vdd & 3-Fan State (GPIO 25, GPIO 26, GPIO 4)
     if payload.box_id not in _box_experiment_extras:
-        _box_experiment_extras[payload.box_id] = {"pm10": None}
+        _box_experiment_extras[payload.box_id] = {"pm10": None, "mics_vdd": None, "hw_rev": "PROTO"}
     if payload.pm10 is not None and payload.pm10 >= 0:
         _box_experiment_extras[payload.box_id]["pm10"] = payload.pm10
+    if payload.mics_vdd is not None and 2500 <= payload.mics_vdd <= 3600:
+        _box_experiment_extras[payload.box_id]["mics_vdd"] = payload.mics_vdd
+    if payload.hw_rev:
+        _box_experiment_extras[payload.box_id]["hw_rev"] = payload.hw_rev
 
     fan_state_entry = _box_fan_states.get(payload.box_id)
     if not fan_state_entry:
@@ -3286,16 +3323,24 @@ from experiment_excel import build_xlsx_bytes, build_ml_csv_string, get_default_
 
 
 @app.get("/api/experiment/tables")
-async def get_experiment_research_tables():
-    """ดึงข้อมูลตารางบันทึกผลการทดลองทั้ง 5 ชีต (ตารางที่ 1, 2, 3, 4/4.1 และ ML Dataset) สำหรับแสดงผลบนหน้าเว็บ"""
-    sheets = get_default_experiment_sheets()
+async def get_experiment_research_tables(
+    current_user: dict = Depends(require_roles("admin", "engineer", "operator", "viewer")),
+):
+    """ดึงข้อมูลตารางบันทึกผลการทดลองทั้ง 5 ชีตจากข้อมูลที่บันทึกจริง (Zero-Hardcode)"""
+    pool = await get_pool()
+    persisted = await _load_persisted_experiment_state(pool)
+    sheets = get_default_experiment_sheets(persisted_state=persisted)
     return {name: rows for name, rows in sheets}
 
 
 @app.get("/api/experiment/export/xlsx")
-async def download_experiment_research_xlsx():
-    """ดาวน์โหลดไฟล์ Excel (.xlsx ครบ 5 ชีต) รูปแบบเดียวกับแบบบันทึกผลการทดลอง พร้อมนำไปใส่ Paper วิจัยและเทรน AI"""
-    xlsx_bytes = build_xlsx_bytes()
+async def download_experiment_research_xlsx(
+    current_user: dict = Depends(require_roles("admin", "engineer", "viewer")),
+):
+    """ดาวน์โหลดไฟล์ Excel (.xlsx ครบ 5 ชีต) จากข้อมูลการทดลองจริงในฐานข้อมูล (Zero-Hardcode)"""
+    pool = await get_pool()
+    persisted = await _load_persisted_experiment_state(pool)
+    xlsx_bytes = build_xlsx_bytes(persisted_state=persisted)
     filename = "VOC_Experiment_And_ML_Dataset.xlsx"
     return StreamingResponse(
         iter([xlsx_bytes]),
@@ -3307,9 +3352,13 @@ async def download_experiment_research_xlsx():
 
 
 @app.get("/api/experiment/export/ml-csv")
-async def download_experiment_ml_csv():
-    """ดาวน์โหลดไฟล์ CSV ชุดข้อมูล Time-Series (พร้อมฟีเจอร์ Vout, Rs/R0, Rs/R_clean) สำหรับเทรนโมเดล AI ทันที"""
-    csv_str = build_ml_csv_string()
+async def download_experiment_ml_csv(
+    current_user: dict = Depends(require_roles("admin", "engineer", "viewer")),
+):
+    """ดาวน์โหลดไฟล์ CSV ชุดข้อมูลเทรน AI จากข้อมูลการทดลองจริงในฐานข้อมูล (Zero-Hardcode)"""
+    pool = await get_pool()
+    persisted = await _load_persisted_experiment_state(pool)
+    csv_str = build_ml_csv_string(persisted_state=persisted)
     filename = "VOC_ML_Training_Ready_Dataset.csv"
     return StreamingResponse(
         iter([csv_str.encode("utf-8")]),

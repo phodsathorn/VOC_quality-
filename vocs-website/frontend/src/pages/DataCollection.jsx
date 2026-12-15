@@ -9,22 +9,23 @@ import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useLive } from '../context/LiveContext';
-import { saveBaseline } from '../utils/ppmConverter';
+import {
+  saveBaseline,
+  mqAdcToVaout,
+  mqVaoutToRs,
+  MQ_BOARD_RL_OHMS,
+  MQ_EFFECTIVE_RL_OHMS,
+  micsMvToRs,
+  micsMvToRsR0,
+} from '../utils/ppmConverter';
 import ExperimentPaperTables from './ExperimentPaperTables';
 
-const RL_OHMS = 10000; // 10 kΩ Load Resistor
-const VC_VOLTS = 5.0;
-const VREF_VOLTS = 3.3;
-const ADC_MAX_COUNTS = 4095;
-
 function adcToVout(adc) {
-  if (!adc || adc <= 0) return 0;
-  return Math.min((adc / ADC_MAX_COUNTS) * VREF_VOLTS, 3.29);
+  return mqAdcToVaout(adc);
 }
 
-function voutToResistance(vout) {
-  if (!vout || vout <= 0.02) return 0;
-  return Math.round(RL_OHMS * ((VC_VOLTS - vout) / vout));
+function voutToResistance(vout, channelKey) {
+  return Math.round(mqVaoutToRs(vout, channelKey));
 }
 
 export default function DataCollection() {
@@ -155,11 +156,7 @@ export default function DataCollection() {
     { id: 'Ambient', labelEn: 'Clean Ambient Air (R0 Baseline)', labelTh: 'อากาศสะอาดบริสุทธิ์ (วัดค่าเริ่มต้น R0)' },
   ];
 
-  const [pastSessions, setPastSessions] = useState([
-    { id: 'SMP-2026-0103', compound: 'Alcohol', compoundTh: 'แอลกอฮอล์', quality: 'OK', isSuspect: false, profile: 'P-Standard' },
-    { id: 'SMP-2026-0102', compound: 'Ambient', compoundTh: 'อากาศปกติ', quality: 'OK', isSuspect: false, profile: 'P-Standard' },
-    { id: 'SMP-2026-0101', compound: 'Thinner', compoundTh: 'ทินเนอร์', quality: 'Suspect', isSuspect: true, profile: 'P-HighTemp' },
-  ]);
+  const [pastSessions, setPastSessions] = useState([]);
 
   function showToast(msg, isErr = false) {
     setToastIsError(isErr);
@@ -231,6 +228,7 @@ export default function DataCollection() {
 
   // ─── Control 3 Fans (GPIO 25, GPIO 26, GPIO 4) ───
   async function handleSetThreeFans(nextF1, nextF2, nextF3, presetName = 'CUSTOM', nextActiveLow = fans.active_low ?? true) {
+    const prevFans = fans;
     const payload = {
       fan1: Boolean(nextF1),
       fan2: Boolean(nextF2),
@@ -247,30 +245,20 @@ export default function DataCollection() {
     } catch { /* ignore */ }
     setIsUpdatingFans(true);
     try {
-      const authToken = token || localStorage.getItem('voc_auth_token') || '';
-      const res = await fetch(`${API}/api/devices/BOX-001/fans`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        showToast(
-          isThai
-            ? `บันทึกและสั่งงานพัดลมแล้ว: IN1(G25)=${nextF1 ? 'ON' : 'OFF'}, IN2(G26)=${nextF2 ? 'ON' : 'OFF'}, IN3(G4)=${nextF3 ? 'ON' : 'OFF'}`
-            : `Fans saved & updated: IN1=${nextF1 ? 'ON' : 'OFF'}, IN2=${nextF2 ? 'ON' : 'OFF'}, IN3=${nextF3 ? 'ON' : 'OFF'}`
-        );
-      } else {
-        const errBody = await res.json().catch(() => ({}));
-        showToast(
-          errBody.detail || (isThai ? `สั่งงานพัดลมไม่สำเร็จ (${res.status})` : `Fan update failed (${res.status})`),
-          true
-        );
-      }
+      await apiClient.post('/api/devices/BOX-001/fans', payload);
+      showToast(
+        isThai
+          ? `บันทึกและสั่งงานพัดลมแล้ว: IN1(G25)=${nextF1 ? 'ON' : 'OFF'}, IN2(G26)=${nextF2 ? 'ON' : 'OFF'}, IN3(G4)=${nextF3 ? 'ON' : 'OFF'}`
+          : `Fans saved & updated: IN1=${nextF1 ? 'ON' : 'OFF'}, IN2=${nextF2 ? 'ON' : 'OFF'}, IN3=${nextF3 ? 'ON' : 'OFF'}`
+      );
     } catch (err) {
       console.warn('Fan control error:', err);
+      // Rollback optimistic UI state on API failure so UI never drifts from hardware/backend
+      setFans(prevFans);
+      lastManualFanChangeRef.current = 0;
+      try {
+        localStorage.setItem('voc_exp_fans_v1', JSON.stringify(prevFans));
+      } catch { /* ignore */ }
       showToast(err.message || (isThai ? 'เกิดข้อผิดพลาดในการสั่งงานพัดลม' : 'Network error updating fans'), true);
     } finally {
       setIsUpdatingFans(false);
@@ -282,13 +270,13 @@ export default function DataCollection() {
     const env = liveTelemetry?.environment || {};
     const sen = liveTelemetry?.sensors || {};
     const newBase = {
-      mq3: sen.mq3 || baselineData.mq3 || 380,
-      mq135: sen.mq135 || baselineData.mq135 || 420,
-      mq2: sen.mq2 || baselineData.mq2 || 350,
-      mq8: sen.mq8 || baselineData.mq8 || 310,
-      mics_co: sen.mics_co || baselineData.mics_co || 1120,
-      no2: sen.no2 || baselineData.no2 || 185,
-      nh3: sen.nh3 || baselineData.nh3 || 980,
+      mq3: sen.mq3 ?? baselineData.mq3 ?? 380,
+      mq135: sen.mq135 ?? baselineData.mq135 ?? 420,
+      mq2: sen.mq2 ?? baselineData.mq2 ?? 350,
+      mq8: sen.mq8 ?? baselineData.mq8 ?? 310,
+      mics_co: sen.mics_co ?? baselineData.mics_co ?? 1120,
+      no2: sen.no2 ?? baselineData.no2 ?? 185,
+      nh3: sen.nh3 ?? baselineData.nh3 ?? 980,
       tvoc: env.tvoc != null ? env.tvoc : 18,
       eco2: env.eco2 != null ? env.eco2 : 412,
       pm25: env.pm25 != null ? env.pm25 : 8,
@@ -328,11 +316,11 @@ export default function DataCollection() {
     showToast(isThai ? 'รีเซ็ตค่าพีคและเริ่มจับเวลา t0 สำหรับรอบการทดลองใหม่แล้ว ✓' : 'Reset peak values & started t0 timer ✓');
   }
 
-  // Live timer for active sampling
+  // Live timer for active sampling (counts continuously without silently wrapping at 180s)
   useEffect(() => {
     if (isSampling) {
       timerRef.current = setInterval(() => {
-        setTimerSeconds((prev) => (prev >= 180 ? 0 : prev + 1));
+        setTimerSeconds((prev) => prev + 1);
       }, 1000);
     } else {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -370,6 +358,18 @@ export default function DataCollection() {
 
   useEffect(() => {
     loadSessions();
+    // Restore active recording session from backend on mount so page refresh never leaves a zombie open session
+    let cancelled = false;
+    apiClient.get('/api/active-session?box_id=BOX-001')
+      .then((res) => {
+        if (!cancelled && res?.active && res?.session_id) {
+          setActiveSessionId(res.session_id);
+          setSampleId(`SMP-${res.session_id}`);
+          setIsSampling(true);
+        }
+      })
+      .catch(() => { /* ignore */ });
+    return () => { cancelled = true; };
   }, [loadSessions]);
 
   async function toggleSampling() {
@@ -377,12 +377,14 @@ export default function DataCollection() {
 
     if (nextState) {
       setTimerSeconds(0);
+      const parsedConc = parseFloat(concentration);
+      const targetPpmValue = Number.isFinite(parsedConc) ? parsedConc : 50;
       try {
         const created = await apiClient.post('/api/training/sessions', {
           box_id: 'BOX-001',
           label: String(compound || 'UNKNOWN').toUpperCase(),
           note: note || undefined,
-          target_ppm: parseFloat(concentration) || 50,
+          target_ppm: targetPpmValue,
           operator: (operator || defaultOperatorName || '').trim() || undefined,
         });
         const createdId = created?.id ?? null;
@@ -516,10 +518,10 @@ export default function DataCollection() {
     const vout = adcToVout(rawAdc);
     const voutBase = adcToVout(baseAdc);
     const voutPeak = adcToVout(peakAdc);
-    const rClean = voutToResistance(voutBase);
+    const rClean = voutToResistance(voutBase, m.key);
     const r0 = rClean > 0 ? Math.round(rClean / m.cleanRatio) : 0;
-    const rsNow = voutToResistance(vout);
-    const rsPeak = voutToResistance(voutPeak);
+    const rsNow = voutToResistance(vout, m.key);
+    const rsPeak = voutToResistance(voutPeak, m.key);
     const rsOverRclean = rClean > 0 && rsPeak > 0 ? (rsPeak / rClean).toFixed(2) : '1.00';
     const rsOverR0 = r0 > 0 && rsPeak > 0 ? (rsPeak / r0).toFixed(2) : m.cleanRatio.toFixed(1);
     const driftPct = baseAdc > 0 ? Math.abs(((rawAdc - baseAdc) / baseAdc) * 100) : 0;
@@ -1281,27 +1283,28 @@ export default function DataCollection() {
           <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-bold text-[#004ac6]">5. MiCS-6814 (ADS1115)</span>
-              <span className="text-[10px] font-mono text-[#505f76]">mV (V / V0)</span>
+              <span className="text-[10px] font-mono text-[#505f76]">mV · Rs/R0 (R_in comp.)</span>
             </div>
             <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
-              <div className="flex justify-between">
-                <span>NH₃:</span>
-                <span>
-                  <b>{liveSen.nh3 ?? baselineData.nh3} mV</b> (V0: {baselineData.nh3})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>CO:</span>
-                <span>
-                  <b>{liveSen.mics_co ?? baselineData.mics_co} mV</b> (V0: {baselineData.mics_co})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>NO₂:</span>
-                <span>
-                  <b>{liveSen.no2 ?? baselineData.no2} mV</b> (V0: {baselineData.no2})
-                </span>
-              </div>
+              {[
+                { label: 'NH₃', key: 'nh3', val: liveSen.nh3 ?? baselineData.nh3, v0: baselineData.nh3 },
+                { label: 'CO', key: 'mics_co', val: liveSen.mics_co ?? baselineData.mics_co, v0: baselineData.mics_co },
+                { label: 'NO₂', key: 'no2', val: liveSen.no2 ?? baselineData.no2, v0: baselineData.no2 },
+              ].map((ch) => {
+                const vdd = liveSen.mics_vdd || 3300;
+                const rsKohm = micsMvToRs(ch.val, ch.key, { vddMv: vdd });
+                const ratio = micsMvToRsR0(ch.val, ch.v0, ch.key, { vddMv: vdd });
+                return (
+                  <div key={ch.key} className="flex justify-between gap-2">
+                    <span>{ch.label}:</span>
+                    <span>
+                      <b>{ch.val} mV</b>
+                      {rsKohm ? ` (${(rsKohm / 1000).toFixed(1)}kΩ` : ''}
+                      {ratio ? `, Rs/R0=${ratio.toFixed(2)})` : rsKohm ? ')' : ` (V0:${ch.v0})`}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -1382,17 +1385,19 @@ export default function DataCollection() {
           </div>
         </div>
 
-        {/* Page 12 Calculation Helper Box (พื้นที่คำนวณหน้า 12 ของแบบบันทึกการทดลอง) */}
+        {/* Page 12 Calculation Helper Box (พื้นที่คำนวณหน้า 12 ของแบบบันทึกการทดลอง — ชดเชยตัวแบ่งแรงดัน 10kΩ/15kΩ) */}
         <div className="p-4 rounded-2xl bg-[#f2f3ff]/70 border border-[#eaedff] grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
           <div className="space-y-1">
             <span className="font-semibold text-[#004ac6] block">
-              {isThai ? 'ตัวอย่างการคำนวณหน้า 12 — MQ-3 (แอลกอฮอล์):' : 'Page 12 Calculation — MQ-3 (Alcohol):'}
+              {isThai
+                ? `ตัวอย่างการคำนวณหน้า 12 — MQ-3 (RL_board=${(MQ_BOARD_RL_OHMS.mq3 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq3).toLocaleString()}Ω):`
+                : `Page 12 Calculation — MQ-3 (RL_board=${(MQ_BOARD_RL_OHMS.mq3 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq3).toLocaleString()}Ω):`}
             </span>
             <p className="font-mono text-[#131b2e]">
               R0 = {mqRows[0].rClean.toLocaleString()} / 60.0 = <b>{mqRows[0].r0.toLocaleString()} Ω</b>
             </p>
             <p className="font-mono text-[#131b2e]">
-              Rs ณ จุดพีค = 10000 × (5.0 - {adcToVout(mqRows[0].peakAdc).toFixed(2)}) / {adcToVout(mqRows[0].peakAdc).toFixed(2)} = <b>{mqRows[0].rsPeak.toLocaleString()} Ω</b>
+              Rs ณ จุดพีค = {Math.round(MQ_EFFECTIVE_RL_OHMS.mq3)} × (5.0 - {adcToVout(mqRows[0].peakAdc).toFixed(2)}) / {adcToVout(mqRows[0].peakAdc).toFixed(2)} = <b>{mqRows[0].rsPeak.toLocaleString()} Ω</b>
             </p>
             <p className="font-mono text-[#131b2e]">
               Rs / R_clean = <b>{mqRows[0].rsOverRclean}</b> &nbsp;|&nbsp; Rs / R0 = <b>{mqRows[0].rsOverR0}</b>
@@ -1400,13 +1405,15 @@ export default function DataCollection() {
           </div>
           <div className="space-y-1">
             <span className="font-semibold text-[#004ac6] block">
-              {isThai ? 'ตัวอย่างการคำนวณหน้า 12 — MQ-135 (แอมโมเนีย/ทินเนอร์):' : 'Page 12 Calculation — MQ-135 (Ammonia/Thinner):'}
+              {isThai
+                ? `ตัวอย่างการคำนวณหน้า 12 — MQ-135 (RL_board=${(MQ_BOARD_RL_OHMS.mq135 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq135).toLocaleString()}Ω):`
+                : `Page 12 Calculation — MQ-135 (RL_board=${(MQ_BOARD_RL_OHMS.mq135 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq135).toLocaleString()}Ω):`}
             </span>
             <p className="font-mono text-[#131b2e]">
               R0 = {mqRows[1].rClean.toLocaleString()} / 3.6 = <b>{mqRows[1].r0.toLocaleString()} Ω</b>
             </p>
             <p className="font-mono text-[#131b2e]">
-              Rs ณ จุดพีค = 10000 × (5.0 - {adcToVout(mqRows[1].peakAdc).toFixed(2)}) / {adcToVout(mqRows[1].peakAdc).toFixed(2)} = <b>{mqRows[1].rsPeak.toLocaleString()} Ω</b>
+              Rs ณ จุดพีค = {Math.round(MQ_EFFECTIVE_RL_OHMS.mq135)} × (5.0 - {adcToVout(mqRows[1].peakAdc).toFixed(2)}) / {adcToVout(mqRows[1].peakAdc).toFixed(2)} = <b>{mqRows[1].rsPeak.toLocaleString()} Ω</b>
             </p>
             <p className="font-mono text-[#131b2e]">
               Rs / R_clean = <b>{mqRows[1].rsOverRclean}</b> &nbsp;|&nbsp; Rs / R0 = <b>{mqRows[1].rsOverR0}</b>

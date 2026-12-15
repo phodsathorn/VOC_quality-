@@ -108,7 +108,7 @@ export default function UserModals({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[12px] font-semibold text-[#131b2e] block mb-1">
                     {lang === 'TH' ? 'บทบาท / Role' : 'Role'} *

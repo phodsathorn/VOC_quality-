@@ -6,6 +6,7 @@ export default function TelemetryDrawer({
   isOpen,
   onClose,
   hasWarning,
+  hasFault,
   allProbes,
   reading,
   boxId,
@@ -55,7 +56,12 @@ export default function TelemetryDrawer({
               <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-medium">
                 {t('realtimeProbeReadings')}
               </span>
-              {hasWarning ? (
+              {hasFault ? (
+                <div className="flex items-center gap-1.5 text-[11px] text-red-700 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
+                  {t('sensorFaultDetected')}
+                </div>
+              ) : hasWarning ? (
                 <div className="flex items-center gap-1.5 text-[11px] text-[#943700] font-medium">
                   <span className="w-2 h-2 rounded-full bg-[#f97316] animate-pulse" />
                   {t('warningExceeded')}
@@ -94,11 +100,13 @@ export default function TelemetryDrawer({
                       <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
-                            probe.isWarning
-                              ? 'bg-amber-50 text-amber-800 border-amber-200/80'
-                              : probe.hasValue === false
-                                ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                            probe.isFault
+                              ? 'bg-red-50 text-red-700 border-red-200/80'
+                              : probe.isWarning
+                                ? 'bg-amber-50 text-amber-800 border-amber-200/80'
+                                : probe.hasValue === false
+                                  ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
                           }`}
                         >
                           {probe.status}

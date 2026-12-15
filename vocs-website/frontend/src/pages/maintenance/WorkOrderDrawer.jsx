@@ -81,7 +81,7 @@ export default function WorkOrderDrawer({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <label className="text-[12px] uppercase tracking-wider text-[#505f76] font-semibold" htmlFor="wo-due">
                 {t('dueDate', 'Due date')}

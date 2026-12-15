@@ -1,7 +1,7 @@
 # CORE_SPEC — กล่อง IoT ตรวจวัดอากาศที่ปล่องตู้พ่นสี พร้อม ML บน ESP32
 
-> **เวอร์ชัน:** 0.1 (ร่างแรก) | **วันที่:** 7 พฤศจิกายน 2569 (2026-11-07)
-> **สถานะ:** ร่างเพื่อทบทวน ยังไม่ใช่ฉบับอนุมัติ
+> **เวอร์ชัน:** 0.3 (อัปเดตตามสถาปัตยกรรม Dual-Track & ฟิสิกส์วงจร `v1.3.0`) | **วันที่อัปเดตล่าสุด:** 14 ธันวาคม 2569 (2026-12-14)
+> **สถานะ:** เอกสารแม่บทสำหรับระบบกล่อง IoT โรงงาน (Track 1) ควบคู่กับแผนวิจัยเชิงวิชาการใน [`docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md`](docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md) (Track 2)
 
 ---
 
@@ -715,6 +715,7 @@ erDiagram
 |---|---|---|
 | 0.1 | 2026-11-07 | ร่างแรกรวมการตัดสินใจจากการทบทวน |
 | 0.2 | 2026-11-07 | ปลดป้าย [รอยืนยัน] ของ GPIO DHT22 เป็น GPIO 27 [ล็อก] ตามโค้ดจริงใน `voc_esp32.ino` และปลดข้อมูลจำลอง (Toluene) บนเว็บให้ตรงกับ Dataset จริง |
+| 0.3 | 2026-12-14 | ยุบรวมข้อมูลภาพรวมจาก `PROJECT_INFO.md`, `tech_stack.md`, `note.md`; แยกขอบเขต **Track 1 (Factory Safety Screening)** กับ **Track 2 (Dual-Chamber Multi-Output Concentration Regression + TinyML `int8`)**; แก้สมการชดเชย Voltage Divider `10kΩ/15kΩ` ($R_{L,\text{eff}} = 7,142.86\,\Omega$) และ `MiCS-6814` Pull-up `100kΩ/10kΩ/100kΩ` + `ADS1115` $R_{\text{in}} = 6.0\text{ M}\Omega$; ล็อกรายการอุปกรณ์ `Rev A` ที่สั่งซื้อจริงตาม [`docs/product/upgrade_VOC_box.md`](docs/product/upgrade_VOC_box.md) (`BME690 + SPS30 + SCD41 + SHT41-F + MiCS-6814/ADS1115 + TCA9548A + INA226 + LR7843`); และบังคับ TLS Verification บน Cloud OTA ในเฟิร์มแวร์ `v1.3.0` |
 
 **ข้อขัดแย้งในเอกสารเดิมและการตัดสิน**
 

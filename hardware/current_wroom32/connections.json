@@ -508,8 +508,8 @@
         ],
         [
           9,
-          "A3 unused",
-          "GND"
+          "A3 VDD_REF",
+          "3V3_SENS"
         ],
         [
           10,
@@ -716,7 +716,7 @@
     },
     {
       "reference": "J8",
-      "value": "MiCS-6814 analog module / onboard heater drive",
+      "value": "CJMCU-6814 (MiCS-6814) / 5V heater, no onboard Rp",
       "scope": "module",
       "pins": [
         [
@@ -732,51 +732,34 @@
         [
           3,
           "CO / RED",
-          "RAW_RED"
+          "ADC_RED"
         ],
         [
           4,
           "NO2 / OX",
-          "RAW_OX"
+          "ADC_OX"
         ],
         [
           5,
           "NH3",
-          "RAW_NH3"
+          "ADC_NH3"
         ]
       ]
     },
     {
       "reference": "R8",
-      "value": "10k 1%",
+      "value": "100k 1%",
       "scope": "carrier",
       "pins": [
         [
           1,
           "1",
-          "RAW_RED"
+          "3V3_SENS"
         ],
         [
           2,
           "2",
           "ADC_RED"
-        ]
-      ]
-    },
-    {
-      "reference": "R9",
-      "value": "15k 1%",
-      "scope": "carrier",
-      "pins": [
-        [
-          1,
-          "1",
-          "ADC_RED"
-        ],
-        [
-          2,
-          "2",
-          "GND"
         ]
       ]
     },
@@ -798,36 +781,19 @@
       ]
     },
     {
-      "reference": "R10",
+      "reference": "R9",
       "value": "10k 1%",
       "scope": "carrier",
       "pins": [
         [
           1,
           "1",
-          "RAW_OX"
+          "3V3_SENS"
         ],
         [
           2,
           "2",
           "ADC_OX"
-        ]
-      ]
-    },
-    {
-      "reference": "R11",
-      "value": "15k 1%",
-      "scope": "carrier",
-      "pins": [
-        [
-          1,
-          "1",
-          "ADC_OX"
-        ],
-        [
-          2,
-          "2",
-          "GND"
         ]
       ]
     },
@@ -849,36 +815,19 @@
       ]
     },
     {
-      "reference": "R12",
-      "value": "10k 1%",
+      "reference": "R10",
+      "value": "100k 1%",
       "scope": "carrier",
       "pins": [
         [
           1,
           "1",
-          "RAW_NH3"
+          "3V3_SENS"
         ],
         [
           2,
           "2",
           "ADC_NH3"
-        ]
-      ]
-    },
-    {
-      "reference": "R13",
-      "value": "15k 1%",
-      "scope": "carrier",
-      "pins": [
-        [
-          1,
-          "1",
-          "ADC_NH3"
-        ],
-        [
-          2,
-          "2",
-          "GND"
         ]
       ]
     },
@@ -927,7 +876,7 @@
       ]
     },
     {
-      "reference": "R14",
+      "reference": "R11",
       "value": "10k 1%",
       "scope": "carrier",
       "pins": [
@@ -944,7 +893,7 @@
       ]
     },
     {
-      "reference": "R15",
+      "reference": "R12",
       "value": "15k 1%",
       "scope": "carrier",
       "pins": [
@@ -1005,7 +954,7 @@
       ]
     },
     {
-      "reference": "R16",
+      "reference": "R13",
       "value": "10k 1%",
       "scope": "carrier",
       "pins": [
@@ -1022,7 +971,7 @@
       ]
     },
     {
-      "reference": "R17",
+      "reference": "R14",
       "value": "15k 1%",
       "scope": "carrier",
       "pins": [
@@ -1083,7 +1032,7 @@
       ]
     },
     {
-      "reference": "R18",
+      "reference": "R15",
       "value": "10k 1%",
       "scope": "carrier",
       "pins": [
@@ -1100,7 +1049,7 @@
       ]
     },
     {
-      "reference": "R19",
+      "reference": "R16",
       "value": "15k 1%",
       "scope": "carrier",
       "pins": [
@@ -1161,7 +1110,7 @@
       ]
     },
     {
-      "reference": "R20",
+      "reference": "R17",
       "value": "10k 1%",
       "scope": "carrier",
       "pins": [
@@ -1178,7 +1127,7 @@
       ]
     },
     {
-      "reference": "R21",
+      "reference": "R18",
       "value": "15k 1%",
       "scope": "carrier",
       "pins": [
@@ -1233,7 +1182,6 @@
       "C6.2 (2)",
       "J5.2 (GND)",
       "J5.5 (ADDR)",
-      "J5.9 (A3 unused)",
       "C7.2 (2)",
       "K1.2 (GND)",
       "K2.2 (GND)",
@@ -1241,23 +1189,20 @@
       "J7.2 (-)",
       "J13.2 (-)",
       "J8.2 (GND)",
-      "R9.2 (2)",
       "C8.2 (2)",
-      "R11.2 (2)",
       "C9.2 (2)",
-      "R13.2 (2)",
       "C10.2 (2)",
       "J9.2 (GND)",
-      "R15.2 (2)",
+      "R12.2 (2)",
       "C11.2 (2)",
       "J10.2 (GND)",
-      "R17.2 (2)",
+      "R14.2 (2)",
       "C12.2 (2)",
       "J11.2 (GND)",
-      "R19.2 (2)",
+      "R16.2 (2)",
       "C13.2 (2)",
       "J12.2 (GND)",
-      "R21.2 (2)",
+      "R18.2 (2)",
       "C14.2 (2)"
     ],
     "5V_SYS": [
@@ -1294,9 +1239,13 @@
       "C4.1 (1)",
       "R5.1 (1)",
       "J5.1 (VDD)",
+      "J5.9 (A3 VDD_REF)",
       "R6.1 (1)",
       "R7.1 (1)",
-      "C7.1 (1)"
+      "C7.1 (1)",
+      "R8.1 (1)",
+      "R9.1 (1)",
+      "R10.1 (1)"
     ],
     "DHT_DATA": [
       "U1.27 (GPIO27 DHT_PIN)",
@@ -1337,26 +1286,26 @@
     ],
     "ADC_MQ2": [
       "U1.33 (GPIO33 MQ2_PIN)",
-      "R14.2 (2)",
-      "R15.1 (1)",
+      "R11.2 (2)",
+      "R12.1 (1)",
       "C11.1 (1)"
     ],
     "ADC_MQ3": [
       "U1.36 (GPIO36 MQ3_PIN)",
-      "R16.2 (2)",
-      "R17.1 (1)",
+      "R13.2 (2)",
+      "R14.1 (1)",
       "C12.1 (1)"
     ],
     "ADC_MQ8": [
       "U1.34 (GPIO34 MQ8_PIN)",
-      "R18.2 (2)",
-      "R19.1 (1)",
+      "R15.2 (2)",
+      "R16.1 (1)",
       "C13.1 (1)"
     ],
     "ADC_MQ135": [
       "U1.39 (GPIO39 MQ135_PIN)",
-      "R20.2 (2)",
-      "R21.1 (1)",
+      "R17.2 (2)",
+      "R18.1 (1)",
       "C14.1 (1)"
     ],
     "RELAY_IN1": [
@@ -1381,20 +1330,20 @@
     ],
     "ADC_RED": [
       "J5.6 (A0 CO/RED)",
+      "J8.3 (CO / RED)",
       "R8.2 (2)",
-      "R9.1 (1)",
       "C8.1 (1)"
     ],
     "ADC_OX": [
       "J5.7 (A1 NO2/OX)",
-      "R10.2 (2)",
-      "R11.1 (1)",
+      "J8.4 (NO2 / OX)",
+      "R9.2 (2)",
       "C9.1 (1)"
     ],
     "ADC_NH3": [
       "J5.8 (A2 NH3)",
-      "R12.2 (2)",
-      "R13.1 (1)",
+      "J8.5 (NH3)",
+      "R10.2 (2)",
       "C10.1 (1)"
     ],
     "FAN1_POS": [
@@ -1409,33 +1358,21 @@
       "K2.5 (NO3)",
       "J13.1 (+)"
     ],
-    "RAW_RED": [
-      "J8.3 (CO / RED)",
-      "R8.1 (1)"
-    ],
-    "RAW_OX": [
-      "J8.4 (NO2 / OX)",
-      "R10.1 (1)"
-    ],
-    "RAW_NH3": [
-      "J8.5 (NH3)",
-      "R12.1 (1)"
-    ],
     "RAW_MQ2": [
       "J9.3 (AOUT)",
-      "R14.1 (1)"
+      "R11.1 (1)"
     ],
     "RAW_MQ3": [
       "J10.3 (AOUT)",
-      "R16.1 (1)"
+      "R13.1 (1)"
     ],
     "RAW_MQ8": [
       "J11.3 (AOUT)",
-      "R18.1 (1)"
+      "R15.1 (1)"
     ],
     "RAW_MQ135": [
       "J12.3 (AOUT)",
-      "R20.1 (1)"
+      "R17.1 (1)"
     ]
   },
   "firmware_pin_defines": {

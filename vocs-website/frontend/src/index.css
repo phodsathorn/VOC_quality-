@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
+@theme {
+  --breakpoint-xs: 420px;
+}
+
 :root {
   /* Core Surfaces & Canvas */
   --bg-color: #f8fafc;

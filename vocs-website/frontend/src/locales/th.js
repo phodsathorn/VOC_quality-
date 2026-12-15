@@ -493,6 +493,7 @@ export default {
     realtimeProbeReadings: 'ค่าที่อ่านได้จากหัววัดแบบเรียลไทม์',
     allSystemsNominal: 'ทุกระบบทำงานปกติ',
     warningExceeded: 'ระดับเกินเกณฑ์เฝ้าระวัง',
+    sensorFaultDetected: 'พบเซนเซอร์สัญญาณขาด/มีปัญหา',
     sensorIdCol: 'รหัสเซนเซอร์',
     locationCol: 'สารเป้าหมายที่ตรวจวัด',
     targetGasCol: 'สารเป้าหมายที่ตรวจวัด',
