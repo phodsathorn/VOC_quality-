@@ -137,3 +137,33 @@
 - **Visual Polish (17:28 ICT):**
   - แยกสถานะ `isFiltering` ใน `ComboBox.jsx` และ `DataCollection.jsx` ให้กดลูกศร/โฟกัสแล้วแสดงตัวเลือกมาตรฐานครบทุกอันเสมอ (กรองเฉพาะเวลาผู้ใช้พิมพ์จริง) และให้ข้อความในป๊อปอัปตัดขึ้นบรรทัดใหม่ได้ (`whitespace-normal break-words`) ไม่ถูกตัด `...`
   - เปลี่ยนค่าเริ่มต้น `actionSelection` ใน `Alerts.jsx` จากโค้ดเก่า `'fan-boost'` เป็น `''` เพื่อให้แสดง Placeholder อ่านง่ายและเปิดดูตัวเลือกมาตรฐานครบ 4 รายการทันที
+
+---
+
+## อัปเดตเวลา 17:58 ICT (16 ธ.ค. 2026) — ทดสอบ OTA & Rollback จริงบนฮาร์ดแวร์ `BOX-001` ผ่าน Wi-Fi + อุดช่องโหว่ความปลอดภัยสำคัญ
+
+### 1. ช่องโหว่ความปลอดภัยที่พบจากการจำลองยิงโจมตีจากภายนอก (External Penetration Test)
+- **Bug / Root Cause (`main.py` — `verify_admin_key`):** โค้ดเดิมมี fallback `return True` เมื่อ `ADMIN_API_KEY` ไม่ถูกตั้งและ `ENVIRONMENT != "production"` ทำให้ Request จากภายนอกที่ไม่ได้ล็อกอินสามารถยิง `POST /api/ota/upload` และ `POST /api/ota/rollback` ผ่านเข้าเซิร์ฟเวอร์ Render ได้โดยไม่ติด `401` และ `routers/ota.py` เดิมยังไม่ได้ตรวจ ESP32 image magic byte `0xE9`
+- **การแก้ไข (`d8592e0`):**
+  - ลบ fallback `return True` ใน `verify_admin_key` ถาวร — บังคับคืน HTTP `401 Unauthorized` เสมอหากไม่มี Admin JWT หรือ `ADMIN_API_KEY` ที่ถูกต้อง
+  - เพิ่มการตรวจ ESP32 Magic Byte (`content[0] == 0xE9`) และจำกัดขนาดไฟล์ไม่เกิน `4 MB` ใน `POST /api/ota/upload` (`routers/ota.py`)
+  - เพิ่ม Regression Test `test_18_ota_blocks_unauthenticated_and_corrupt_binary` (`67/67` backend tests pass)
+
+### 2. ผลทดสอบความปลอดภัยจากภายนอกบน Render จริง (หลัง Deploy `d8592e0`) — ผ่าน `6/6`
+- Unauthenticated `POST /api/ota/upload` (multipart) → **`401 Unauthorized`**
+- Fake Bearer JWT `POST /api/ota/upload` → **`401 Unauthorized`**
+- Fake `X-Admin-Key` `POST /api/ota/upload` → **`401 Unauthorized`**
+- Unauthenticated `POST /api/ota/rollback` → **`401 Unauthorized`**
+- Unauthenticated `GET /api/ota/download` → **`401 Unauthorized`**
+- Fake `X-Device-Token` `GET /api/ota/download` → **`401 Unauthorized`**
+- อัปโหลดไฟล์เสียหาย/ปลอม `corrupt_fake.bin` ผ่านหน้าเว็บ (Admin) → **ถูกปฏิเสธ `400`: `Invalid ESP32 firmware binary: missing 0xE9 image magic byte`**
+
+### 3. ผลทดสอบอัปเดต OTA จริงและ Rollback จริงบนบอร์ด `BOX-001` ผ่าน Wi-Fi (นอกสถานที่)
+- **กลไกป้องกันการแฟลชเสียหาย (`voc_esp32.ino` + Partition `min_spiffs`):**
+  - ใช้ Dual OTA Partition (`app0` / `app1` ขนาดฝั่งละ 1.9 MB): `httpUpdate` เขียนลงพาร์ทิชันสำรองและตรวจ Header/Integrity ก่อนสลับพาร์ทิชันบูต หากไฟล์ขาด/เสียหายระหว่างโหลด บอร์ดจะไม่สลับพาร์ทิชันและรันตัวเดิมต่อทันที
+  - หลังรีบูตเข้าเฟิร์มแวร์ใหม่ สถานะจะเป็น `ESP_OTA_IMG_PENDING_VERIFY` และจะเรียก `esp_ota_mark_app_valid_cancel_rollback()` **หลังต่อ Wi-Fi และซิงก์ NTP สำเร็จเท่านั้น** หากเฟิร์มแวร์ใหม่แครชก่อนต่อ Wi-Fi บูตโหลดเดอร์ฮาร์ดแวร์จะย้อนกลับพาร์ทิชันเดิมให้อัตโนมัติ
+  - ฝั่งอุปกรณ์ตรวจ HTTPS + Domain Whitelist (`isTrustedOtaUrl`) ป้องกันการยิง URL จากเซิร์ฟเวอร์ภายนอก
+- **ลำดับการทดสอบจริงบน `BOX-001`:**
+  1. อัปโหลด `voc_esp32_v1.3.0.bin` (`1,273,904 bytes`, `magic: 0xE9`, SHA-256 `923a5d1e...`) เก็บลง PostgreSQL `BYTEA`
+  2. อัปโหลด `voc_esp32_v1.3.1.bin` (`1,273,904 bytes`, `magic: 0xE9`, SHA-256 `bd7a1eb1...`) → ภายใน ~35 วินาที บอร์ด `BOX-001` โหลดผ่าน Wi-Fi แฟลชตัวเอง รีบูต และรายงานกลับมาเป็น **`firmware: "1.3.1"`**, **`last_ota_status: "SUCCESS"`**, **`ONLINE` (`-41 dBm`)**
+  3. กด **`Rollback`** ไปที่ **`v1.3.0`** บนหน้าเว็บ `/devices` (`rollback: true`) → ภายใน ~35 วินาที บอร์ด `BOX-001` โหลด `1.3.0` แฟลชย้อนกลับ รีบูต และรายงานกลับมาเป็น **`firmware: "1.3.0"`**, **`last_ota_status: "SUCCESS"`**, **`ONLINE` (`-43 dBm`, Free Heap `186 KB`)** สมบูรณ์ครบวงจร!
