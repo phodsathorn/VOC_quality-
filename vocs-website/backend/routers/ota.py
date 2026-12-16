@@ -133,6 +133,13 @@ def create_ota_router(
         content = await file.read()
         if len(content) == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        if len(content) > 4 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Firmware file exceeds 4 MB ESP32 flash limit")
+        if content[0] != 0xE9:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid ESP32 firmware binary: missing 0xE9 image magic byte (corrupted or non-ESP32 file rejected)",
+            )
 
         ver_clean, versioned_file = _resolve_firmware_path(version, strip_v=True)
         with open(versioned_file, "wb") as f:

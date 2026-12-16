@@ -564,6 +564,43 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((dt_end.hour, dt_end.minute, dt_end.second), (23, 59, 59))
         self.assertIsInstance(_parse_date("2026-12-16", date(2026, 1, 1)), date)
 
+    async def test_18_ota_blocks_unauthenticated_and_corrupt_binary(self):
+        """SEC-OTA: Unauthenticated /api/ota/upload & /rollback must return 401; corrupt non-0xE9 .bin must return 400."""
+        self.client.clear_auth_token()
+        r_rb = await self.client.post("/api/ota/rollback", json_body={"version": "1.0.2"})
+        self.assertEqual(r_rb.status, 401)
+
+        # Multipart upload without auth -> 401
+        boundary = "----TestBoundaryOTA"
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="version"\r\n\r\n9.9.9\r\n'
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="evil.bin"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+            "NOT_AN_ESP32_IMAGE\r\n"
+            f"--{boundary}--\r\n"
+        ).encode("utf-8")
+        r_up_unauth = await self.client.request(
+            "POST",
+            "/api/ota/upload",
+            headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+            raw_body=body,
+        )
+        self.assertEqual(r_up_unauth.status, 401)
+
+        # Admin uploading corrupt non-0xE9 .bin -> 400
+        admin_tok = await self._login("admin", "admin1234")
+        self.client.set_auth_token(admin_tok)
+        r_up_corrupt = await self.client.request(
+            "POST",
+            "/api/ota/upload",
+            headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+            raw_body=body,
+        )
+        self.assertEqual(r_up_corrupt.status, 400)
+        self.assertIn("0xE9", r_up_corrupt.json.get("detail", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1356,15 +1356,10 @@ async def verify_admin_key(
             detail=f"Forbidden: Role '{jwt_user.get('role')}' does not have admin privileges."
         )
 
-    if ADMIN_API_KEY or IS_PRODUCTION:
-        raise HTTPException(
-            status_code=401,
-            detail="Unauthorized: Admin privileges or valid Admin API Key required."
-        )
-
-    # ในโหมด Local Development ที่ไม่ได้ตั้ง ADMIN_API_KEY
-    print("[SECURITY WARNING] Admin endpoint accessed without configured ADMIN_API_KEY (Running in development mode).")
-    return True
+    raise HTTPException(
+        status_code=401,
+        detail="Unauthorized: Admin privileges or valid Admin API Key required."
+    )
 
 
 from routers.operational import create_operational_router
