@@ -1,8 +1,9 @@
 import React from 'react';
-import { X, ChevronDown, Lock, ShieldCheck, Clock, AlertTriangle } from 'lucide-react';
+import { X, Lock, ShieldCheck, Clock, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatOfflineAlertMessage, isOfflineAlert } from '../../utils/offlineAlertFormat';
+import ComboBox from '../../components/ui/ComboBox';
 
 function getAlertUnit(text) {
   const upper = String(text || '').trim().toUpperCase();
@@ -332,40 +333,50 @@ export default function IncidentDrawer({
           </div>
         )}
 
-        {/* Action Taken Select */}
+        {/* Action Taken ComboBox (Free-type + Presets) */}
         <div className="mt-5 flex flex-col gap-1.5">
-          <label
-            className="text-[12px] uppercase tracking-wider text-[#434655] font-medium"
-            htmlFor="incident-action"
-          >
-            {isThai ? 'การดำเนินการแก้ไข' : 'Action taken'}
-          </label>
-          <div className="relative">
-            <select
-              id="incident-action"
-              value={actionSelection}
-              onChange={(e) => setActionSelection(e.target.value)}
-              disabled={!canMutate}
-              style={selectResetStyle}
-              className="w-full appearance-none bg-[#f2f3ff] text-[#131b2e] rounded-2xl py-3 px-4 pr-10 text-[14px] font-normal focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer disabled:opacity-60"
+          <div className="flex justify-between items-center">
+            <label
+              className="text-[12px] uppercase tracking-wider text-[#434655] font-medium"
+              htmlFor="incident-action"
             >
-              <option value="fan-boost">
-                {isThai ? 'เร่งพัดลมดูดอากาศ 100% (ฉุกเฉิน)' : 'Exhaust fan boosted to 100%'}
-              </option>
-              <option value="inspection">
-                {isThai ? 'ตรวจสอบห้องพ่นสีด้วยตนเอง' : 'Manual booth inspection'}
-              </option>
-              <option value="filter-log">
-                {isThai ? 'บันทึกการเปลี่ยนแผ่นกรอง' : 'Filter replacement logged'}
-              </option>
-              <option value="dismiss">
-                {isThai ? 'ยกเลิกการเตือน (สัญญาณรบกวน)' : 'False positive dismissed'}
-              </option>
-            </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-[#434655]">
-              <ChevronDown size={18} />
-            </div>
+              {isThai ? 'การดำเนินการแก้ไข' : 'Action taken'}
+            </label>
+            <span className="text-[10px] text-[#004ac6] font-medium">
+              {isThai ? 'พิมพ์เองหรือเลือกได้' : 'Type or pick'}
+            </span>
           </div>
+          <ComboBox
+            id="incident-action"
+            value={actionSelection}
+            onChange={setActionSelection}
+            disabled={!canMutate}
+            isThai={isThai}
+            className="font-normal"
+            placeholder={
+              isThai
+                ? 'พิมพ์วิธีแก้ไขปัญหาหน้างาน หรือเลือกจากรายการ...'
+                : 'Type corrective action or choose preset...'
+            }
+            options={[
+              {
+                value: isThai ? 'เร่งพัดลมดูดอากาศ 100% (ฉุกเฉิน)' : 'Exhaust fan boosted to 100%',
+                label: isThai ? 'เร่งพัดลมดูดอากาศ 100% (ฉุกเฉิน)' : 'Exhaust fan boosted to 100%',
+              },
+              {
+                value: isThai ? 'ตรวจสอบห้องพ่นสีด้วยตนเอง' : 'Manual booth inspection',
+                label: isThai ? 'ตรวจสอบห้องพ่นสีด้วยตนเอง' : 'Manual booth inspection',
+              },
+              {
+                value: isThai ? 'บันทึกการเปลี่ยนแผ่นกรอง' : 'Filter replacement logged',
+                label: isThai ? 'บันทึกการเปลี่ยนแผ่นกรอง' : 'Filter replacement logged',
+              },
+              {
+                value: isThai ? 'ยกเลิกการเตือน (สัญญาณรบกวน)' : 'False positive dismissed',
+                label: isThai ? 'ยกเลิกการเตือน (สัญญาณรบกวน)' : 'False positive dismissed',
+              },
+            ]}
+          />
         </div>
 
         {/* Locked Acting User Display (Strict attribution to logged-in user) */}

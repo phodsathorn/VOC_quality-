@@ -127,3 +127,10 @@
   - เปลี่ยนช่อง `Chemical Compound` จาก `<select>` ล็อกตายตัว เป็น **Searchable ComboBox** ที่พิมพ์ชื่อสารเองได้อิสระ (เช่น `ETHANOL`, `ACETONE`, `THINNER_AAA` ฯลฯ) พร้อมรายการสารแนะนำ + ดึงชื่อสารที่เคยบันทึกจาก `pastSessions` มาแนะนำให้อัตโนมัติ และตรวจสอบไม่ให้ส่งค่าว่าง
   - ปลดล็อกช่อง `Sample ID` ให้แก้ไขรหัสตัวอย่างเองได้ (หากตั้งรหัสเองจะบันทึกแท็ก `[ID]` แนบลงในฟิลด์ `note` ของฐานข้อมูลอัตโนมัติ)
 - **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓`
+
+## อัปเดตเวลา 17:22 ICT (16 ธ.ค. 2026) — ขยาย ComboBox พิมพ์เองได้ไปยังหน้า `/maintenance` และ `/alerts`
+
+- **`components/ui/ComboBox.jsx`:** สร้างคอมโพเนนต์ `ComboBox` กลางแบบพิมพ์เองได้ + กรองและเลือกรายการแนะนำได้
+- **`pages/maintenance/LogDrawer.jsx`:** เปลี่ยนช่อง `Log type` และ `Target sensor / filter` เป็น `ComboBox` (เพิ่มรายการแนะนำ `ESP32 Controller`, `Relay Module & Fans (IN1–IN3)`, `Power Supply`, `Fan / Relay Maintenance`, `Wiring / I2C Check` และพิมพ์เองได้อิสระ)
+- **`pages/alerts/IncidentDrawer.jsx`:** เปลี่ยนช่อง `Action taken` เป็น `ComboBox` ให้พิมพ์วิธีแก้ไขหน้างานเองได้หรือเลือกจากรายการมาตรฐาน
+- **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓ built`

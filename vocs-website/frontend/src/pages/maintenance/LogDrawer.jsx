@@ -1,6 +1,34 @@
 import React from 'react';
 import { X, Wrench } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import ComboBox from '../../components/ui/ComboBox';
+
+const LOG_TYPE_PRESETS = [
+  'Zero Calibration',
+  'Span Calibration',
+  'Filter Replacement',
+  'Sensor Replacement',
+  'Routine Inspection',
+  'Fan / Relay Maintenance',
+  'Wiring / I2C Check',
+];
+
+const TARGET_EQUIPMENT_PRESETS = [
+  'MQ-2 (Smoke / LPG / Methane)',
+  'MQ-3 (Alcohol / Benzene / Thinner)',
+  'MQ-8 (Hydrogen H2)',
+  'MQ-135 (NH3 / Benzene / CO2)',
+  'CCS811 (TVOC / eCO2)',
+  'MiCS-6814 (CO / NO2 / NH3)',
+  'PMS5003 (PM1.0 / PM2.5 / PM10)',
+  'DHT22 (Temperature / Humidity)',
+  'HEPA Filter',
+  'Carbon Filter',
+  'UV Lamp',
+  'ESP32 Controller',
+  'Relay Module & Fans (IN1–IN3)',
+  'Power Supply (5V / 3.3V)',
+];
 
 export default function LogDrawer({
   isOpen,
@@ -49,45 +77,41 @@ export default function LogDrawer({
 
         <form onSubmit={onSubmit} className="p-6 flex-1 flex flex-col gap-5 overflow-y-auto">
           <div className="flex flex-col gap-1.5">
-            <label className="text-[12px] uppercase tracking-wider text-[#505f76] font-semibold" htmlFor="log-type">
-              {t('type', 'Log type')}
-            </label>
-            <select
+            <div className="flex justify-between items-center">
+              <label className="text-[12px] uppercase tracking-wider text-[#505f76] font-semibold" htmlFor="log-type">
+                {t('type', 'Log type')}
+              </label>
+              <span className="text-[10px] text-[#004ac6] font-medium">
+                {lang === 'TH' ? 'พิมพ์เองหรือเลือกได้' : 'Type or pick'}
+              </span>
+            </div>
+            <ComboBox
               id="log-type"
               value={logType}
-              onChange={(e) => setLogType(e.target.value)}
-              className="w-full bg-[#f2f3ff] text-[#131b2e] rounded-2xl py-3 px-4 text-[14px] font-medium focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
-            >
-              <option value="Zero Calibration">Zero Calibration</option>
-              <option value="Span Calibration">Span Calibration</option>
-              <option value="Filter Replacement">Filter Replacement</option>
-              <option value="Sensor Replacement">Sensor Replacement</option>
-              <option value="Routine Inspection">Routine Inspection</option>
-            </select>
+              onChange={setLogType}
+              options={LOG_TYPE_PRESETS}
+              isThai={lang === 'TH'}
+              placeholder={lang === 'TH' ? 'พิมพ์ประเภทงานเอง หรือเลือกจากรายการ...' : 'Type log type or choose preset...'}
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-[12px] uppercase tracking-wider text-[#505f76] font-semibold" htmlFor="log-sensor">
-              {t('targetSensor', 'Target sensor / filter')}
-            </label>
-            <select
+            <div className="flex justify-between items-center">
+              <label className="text-[12px] uppercase tracking-wider text-[#505f76] font-semibold" htmlFor="log-sensor">
+                {t('targetSensor', 'Target sensor / filter')}
+              </label>
+              <span className="text-[10px] text-[#004ac6] font-medium">
+                {lang === 'TH' ? 'พิมพ์เองหรือเลือกได้' : 'Type or pick'}
+              </span>
+            </div>
+            <ComboBox
               id="log-sensor"
               value={logSensor}
-              onChange={(e) => setLogSensor(e.target.value)}
-              className="w-full bg-[#f2f3ff] text-[#131b2e] rounded-2xl py-3 px-4 text-[14px] font-medium focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
-            >
-              <option value="MQ-2 (Smoke / LPG / Methane)">MQ-2 (Smoke / LPG / Methane)</option>
-              <option value="MQ-3 (Alcohol / Benzene / Thinner)">MQ-3 (Alcohol / Benzene / Thinner)</option>
-              <option value="MQ-8 (Hydrogen H2)">MQ-8 (Hydrogen H2)</option>
-              <option value="MQ-135 (NH3 / Benzene / CO2)">MQ-135 (NH3 / Benzene / CO2)</option>
-              <option value="CCS811 (TVOC / eCO2)">CCS811 (TVOC / eCO2)</option>
-              <option value="MiCS-6814 (CO / NO2 / NH3)">MiCS-6814 (CO / NO2 / NH3)</option>
-              <option value="PMS5003 (PM1.0 / PM2.5 / PM10)">PMS5003 (PM1.0 / PM2.5 / PM10)</option>
-              <option value="DHT22 (Temperature / Humidity)">DHT22 (Temperature / Humidity)</option>
-              <option value="HEPA Filter">HEPA Filter</option>
-              <option value="Carbon Filter">Carbon Filter</option>
-              <option value="UV Lamp">UV Lamp</option>
-            </select>
+              onChange={setLogSensor}
+              options={TARGET_EQUIPMENT_PRESETS}
+              isThai={lang === 'TH'}
+              placeholder={lang === 'TH' ? 'พิมพ์ชื่ออุปกรณ์/เซนเซอร์เอง หรือเลือก...' : 'Type sensor/equipment or choose preset...'}
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
