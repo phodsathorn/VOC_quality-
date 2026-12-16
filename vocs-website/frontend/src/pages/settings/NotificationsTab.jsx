@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Send, Bell, Check, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, Send, Bell, Check, AlertCircle, ChevronDown } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import apiClient from '../../services/apiClient';
 
@@ -70,12 +70,12 @@ export default function NotificationsTab({
     <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-[#eaedff] flex flex-col gap-8">
       {/* Section 1: LINE Messaging API */}
       <div className="flex flex-col gap-4 pb-6 border-b border-[#eaedff]">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#06C755]/15 text-[#06C755] flex items-center justify-center font-bold">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-full bg-[#06C755]/15 text-[#06C755] flex items-center justify-center font-bold">
               LINE
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-[16px] text-[#131b2e] font-semibold">
                 {t('lineMessagingApi', 'LINE Messaging API')}
               </h3>
@@ -85,7 +85,7 @@ export default function NotificationsTab({
             </div>
           </div>
           <span
-            className={`inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider ${
+            className={`inline-flex items-center shrink-0 whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider ${
               isLineConfigured
                 ? 'bg-[#06C755]/10 text-[#06C755]'
                 : 'bg-amber-50 text-amber-700'
@@ -188,12 +188,12 @@ export default function NotificationsTab({
 
       {/* Section 2: Telegram Bot */}
       <div className="flex flex-col gap-4 pb-6 border-b border-[#eaedff]">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#229ED9]/15 text-[#229ED9] flex items-center justify-center">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-full bg-[#229ED9]/15 text-[#229ED9] flex items-center justify-center">
               <Send size={18} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-[16px] text-[#131b2e] font-semibold">
                 {t('telegramBot', 'Telegram Bot')}
               </h3>
@@ -202,7 +202,7 @@ export default function NotificationsTab({
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
+          <span className="inline-flex items-center shrink-0 whitespace-nowrap px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
             {telegramConfig.botToken?.trim() && telegramConfig.chatId?.trim()
               ? (lang === 'TH' ? 'บันทึกไว้ (ยังไม่เชื่อม Sender)' : 'Stored (No active sender)')
               : (lang === 'TH' ? 'ยังไม่ตั้งค่า' : 'Not configured')}
@@ -243,12 +243,12 @@ export default function NotificationsTab({
 
       {/* Section 3: Email Digest */}
       <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#e2e7ff] text-[#004ac6] flex items-center justify-center">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-full bg-[#e2e7ff] text-[#004ac6] flex items-center justify-center">
               <Bell size={18} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-[16px] text-[#131b2e] font-semibold">
                 {t('emailDigest', 'Email Digest & Escalation')}
               </h3>
@@ -257,7 +257,7 @@ export default function NotificationsTab({
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center px-3 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
+          <span className="inline-flex items-center shrink-0 whitespace-nowrap px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
             {emailConfig.recipients?.trim()
               ? (lang === 'TH' ? 'บันทึกไว้ (ยังไม่เชื่อม SMTP)' : 'Stored (No SMTP)')
               : (lang === 'TH' ? 'ยังไม่ตั้งค่า' : 'Not configured')}
@@ -283,18 +283,21 @@ export default function NotificationsTab({
             <label className="text-[12px] text-[#505f76] font-medium">
               {t('digestInterval', 'Digest Interval')}
             </label>
-            <select
-              value={emailConfig.interval}
-              onChange={(e) => {
-                setEmailConfig({ ...emailConfig, interval: e.target.value });
-                setHasChanges(true);
-              }}
-              className="w-full h-10 px-3 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
-            >
-              <option value="Immediate (Real-time)">{t('immediateRealtime', 'Immediate (Real-time)')}</option>
-              <option value="Hourly Summary">{t('hourlySummary', 'Hourly Summary')}</option>
-              <option value="Shift Handover (8 hrs)">{t('shiftHandover', 'Shift Handover (8 hrs)')}</option>
-            </select>
+            <div className="relative flex items-center">
+              <select
+                value={emailConfig.interval}
+                onChange={(e) => {
+                  setEmailConfig({ ...emailConfig, interval: e.target.value });
+                  setHasChanges(true);
+                }}
+                className="w-full h-10 pl-3 pr-9 py-0 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer appearance-none leading-[2.5rem]"
+              >
+                <option value="Immediate (Real-time)">{t('immediateRealtime', 'Immediate (Real-time)')}</option>
+                <option value="Hourly Summary">{t('hourlySummary', 'Hourly Summary')}</option>
+                <option value="Shift Handover (8 hrs)">{t('shiftHandover', 'Shift Handover (8 hrs)')}</option>
+              </select>
+              <ChevronDown size={16} className="pointer-events-none absolute right-3 text-[#505f76]" />
+            </div>
           </div>
         </div>
       </div>

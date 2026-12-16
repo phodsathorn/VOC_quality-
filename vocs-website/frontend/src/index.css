@@ -89,6 +89,16 @@
     color: var(--color-on-surface);
     -webkit-font-smoothing: antialiased;
   }
+
+  /* Keep text vertically centered inside inputs & selects across macOS WebKit/Safari and narrow viewports */
+  input[type="text"],
+  input[type="password"],
+  input[type="email"],
+  input[type="number"],
+  select {
+    line-height: 1.25;
+    vertical-align: middle;
+  }
 }
 
 /* Tabular numbers for telemetry metrics */
