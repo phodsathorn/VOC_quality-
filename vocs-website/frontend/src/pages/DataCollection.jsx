@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Play, Square, ChevronDown, Check, Download,
-  Tag, FlaskConical, AlertTriangle, CheckCircle2,
+  Play, Square, ChevronDown, ChevronUp, Check, Download,
+  Tag, FlaskConical, AlertTriangle, Activity, Table2, Wrench,
   Sliders, User, Edit3, Thermometer, Fan, RotateCcw, Crosshair
 } from 'lucide-react';
-import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -19,6 +18,7 @@ import {
   micsMvToRsR0,
 } from '../utils/ppmConverter';
 import ExperimentPaperTables from './ExperimentPaperTables';
+import ModelTrainingCard from '../components/ModelTrainingCard';
 
 function adcToVout(adc) {
   return mqAdcToVaout(adc);
@@ -29,11 +29,16 @@ function voutToResistance(vout, channelKey) {
 }
 
 export default function DataCollection() {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const { t, lang } = useLanguage();
   const { liveData: liveTelemetry } = useLive();
   const isThai = lang === 'TH';
   const defaultOperatorName = user?.full_name || user?.username || 'Operator';
+
+  // Progressive disclosure accordions (all collapsed by default for a calm primary view)
+  const [showFanControls, setShowFanControls] = useState(false);
+  const [showSensorDatasheet, setShowSensorDatasheet] = useState(false);
+  const [showPaperTables, setShowPaperTables] = useState(false);
 
   const [compound, setCompound] = useState(() => {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.compound || 'Powder_Dust'; } catch { return 'Powder_Dust'; }
@@ -568,170 +573,6 @@ export default function DataCollection() {
         </div>
       </div>
 
-      {/* ── 3-Fan Hardware Controller Card (GPIO 25, GPIO 26, GPIO 4) ── */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-[#eaedff] flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#f2f3ff] pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#e2e7ff] flex items-center justify-center text-[#004ac6]">
-              <Fan size={20} className={fans.fan1 || fans.fan2 || fans.fan3 ? 'animate-spin' : ''} />
-            </div>
-            <div>
-              <h2 className="text-[15px] font-semibold text-[#131b2e]">
-                {isThai
-                  ? 'แผงควบคุมพัดลมการทดลอง 3 ตัว (Remote 3-Fan Relay Controller)'
-                  : '3-Fan Experiment Relay Controller (GPIO 25, 26, 4)'}
-              </h2>
-              <p className="text-[12px] text-[#505f76]">
-                {isThai
-                  ? 'สั่งเปิด-ปิดพัดลมแต่ละตัวผ่านเว็บ หรือเลือกสเตจตามใบงาน 25 นาที (ซิงก์กับบอร์ด ESP32 ทุก 1–3 วินาที)'
-                  : 'Toggle individual fans or select 25-minute experiment stage presets'}
-              </p>
-            </div>
-          </div>
-
-          {/* 1-Click 25-Minute Lab Stage Presets */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF')}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                !fans.fan1 && !fans.fan2 && !fans.fan3
-                  ? 'bg-[#004ac6] text-white border-[#004ac6]'
-                  : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
-              }`}
-            >
-              {isThai ? '1. วัด Baseline / Gate (ปิดทั้งหมด)' : '1. Baseline / Gate (All OFF)'}
-            </button>
-            <button
-              type="button"
-              disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(true, false, false, 'STAGE2_EXPOSURE_IN1')}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.fan1 && !fans.fan2 && !fans.fan3
-                  ? 'bg-[#004ac6] text-white border-[#004ac6]'
-                  : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
-              }`}
-            >
-              {isThai ? '2. ดูดสารเข้า (เปิด IN1)' : '2. Exposure (IN1 Only)'}
-            </button>
-            <button
-              type="button"
-              disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(true, false, true, 'STAGE3_CIRCULATE_IN1_G4')}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.fan1 && !fans.fan2 && fans.fan3
-                  ? 'bg-[#004ac6] text-white border-[#004ac6]'
-                  : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
-              }`}
-            >
-              {isThai ? '3. ดูดเข้า + พัดลมตัวที่ 3 (IN1 + GPIO4)' : '3. Exposure + Fan 3 (IN1 + GPIO4)'}
-            </button>
-            <button
-              type="button"
-              disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(true, true, true, 'STAGE4_PURGE_ALL')}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.fan1 && fans.fan2 && fans.fan3
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-              }`}
-            >
-              {isThai ? '4. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)' : '4. Purge Exhaust (All 3 ON)'}
-            </button>
-            <button
-              type="button"
-              disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(fans.fan1, fans.fan2, fans.fan3, 'TOGGLE_POLARITY', !fans.active_low)}
-              title={isThai ? 'สลับโหมดทริกรีเลย์ Active HIGH <-> Active LOW (ถ้ารีเลย์ทำงานสลับทิศ)' : 'Toggle Relay Trigger Active HIGH / Active LOW'}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.active_low
-                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                  : 'bg-white text-[#505f76] border-[#c3c6d7] hover:bg-[#f2f3ff]'
-              }`}
-            >
-              {isThai
-                ? `ทริกรีเลย์: ${fans.active_low ? 'Active LOW (0V=ติด)' : 'Active HIGH (3.3V=ติด)'}`
-                : `Relay: ${fans.active_low ? 'Active LOW' : 'Active HIGH'}`}
-            </button>
-          </div>
-        </div>
-
-        {/* 3 Individual Fan Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {[
-            {
-              key: 'fan1',
-              pin: 'GPIO 25',
-              titleTh: 'พัดลมตัวที่ 1 (IN1 — ดูดเข้า)',
-              titleEn: 'Fan 1 (IN1 — Transfer / Intake)',
-              descTh: 'ดูดมวลไอระเหยเข้าสู่ห้องเซนเซอร์ (นาทีที่ 03:30–10:00)',
-              descEn: 'Draws chemical vapor into sensor chamber',
-              active: fans.fan1,
-            },
-            {
-              key: 'fan2',
-              pin: 'GPIO 26',
-              titleTh: 'พัดลมตัวที่ 2 (IN2 — ระบายออก)',
-              titleEn: 'Fan 2 (IN2 — Exhaust Stack)',
-              descTh: 'ดูดไล่ไอสารเคมีทิ้งออกนอกกล่อง (นาทีที่ 10:00–22:00)',
-              descEn: 'Purges chemical vapor out of chamber',
-              active: fans.fan2,
-            },
-            {
-              key: 'fan3',
-              pin: 'GPIO 4',
-              titleTh: 'พัดลมตัวที่ 3 (IN3 — พัดลมเสริม GPIO 4)',
-              titleEn: 'Fan 3 (IN3 — Auxiliary Fan GPIO 4)',
-              descTh: 'พัดลมตัวที่ 3 สำหรับช่วยกระจายไอสารหรือช่วยเร่งระบายอากาศ',
-              descEn: 'Third fan on GPIO 4 for circulation / auxiliary purge',
-              active: fans.fan3,
-            },
-          ].map((item) => (
-            <div
-              key={item.key}
-              className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
-                item.active
-                  ? 'bg-emerald-50/60 border-emerald-200/90'
-                  : 'bg-[#f8f9ff] border-[#eaedff]'
-              }`}
-            >
-              <div className="flex flex-col min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[13px] font-semibold text-[#131b2e] leading-snug">
-                    {isThai ? item.titleTh : item.titleEn}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-[#e2e8f0] font-mono text-[10px] font-bold text-[#004ac6] shrink-0">
-                    {item.pin}
-                  </span>
-                </div>
-                <span className="text-[11px] text-[#505f76] mt-0.5 leading-snug">
-                  {isThai ? item.descTh : item.descEn}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                disabled={isUpdatingFans}
-                onClick={() => {
-                  if (item.key === 'fan1') handleSetThreeFans(!fans.fan1, fans.fan2, fans.fan3, 'MANUAL_FAN1');
-                  else if (item.key === 'fan2') handleSetThreeFans(fans.fan1, !fans.fan2, fans.fan3, 'MANUAL_FAN2');
-                  else handleSetThreeFans(fans.fan1, fans.fan2, !fans.fan3, 'MANUAL_FAN3');
-                }}
-                className={`px-3.5 py-2 rounded-xl text-[12px] font-semibold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  item.active
-                    ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-xs'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${item.active ? 'bg-white animate-pulse' : 'bg-slate-400'}`} />
-                <span>{item.active ? (isThai ? 'เปิด (ON)' : 'ON') : (isThai ? 'ปิด (OFF)' : 'OFF')}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* ── Strict 2-Card Layout (Left ~1/3, Right ~2/3) matching Stitch ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT CARD: Acquisition Initiation (4 cols) */}
@@ -1188,251 +1029,521 @@ export default function DataCollection() {
         </div>
       </div>
 
-      {/* ── Live 8-Sensor Experiment Datasheet Monitor (ตรงตามแบบบันทึกผลการทดลอง ตารางที่ 1–4 และหน้า 12) ── */}
-      <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xs border border-[#eaedff] flex flex-col gap-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#f2f3ff] pb-4">
+      {/* ── One-Click AI Model Training & 4-Model Benchmark Card ── */}
+      <ModelTrainingCard onToast={showToast} />
+
+      {/* ── Advanced Hardware & Research Tools (Progressive Disclosure Accordions — Collapsed by Default) ── */}
+      <div className="flex flex-col gap-3 pt-1">
+        <div className="flex items-center gap-2 px-1">
+          <Wrench size={15} className="text-[#505f76]" />
           <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-bold uppercase tracking-wider">
-                {isThai ? 'ใบงานบันทึกผลการทดลองสด' : 'Live Lab Datasheet'}
+            <h2 className="text-[14px] font-semibold text-[#131b2e]">
+              {t('dcAdvancedSectionTitle', 'Hardware & Research Tools (Advanced)')}
+            </h2>
+            <p className="text-[11px] text-[#505f76]">
+              {t(
+                'dcAdvancedSectionSubtitle',
+                'Expand when calibrating fans, checking raw R0 formulas, or exporting workbook tables'
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Accordion 1: 3-Fan Relay Controller */}
+        <div className="bg-white rounded-3xl shadow-xs border border-[#eaedff] overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={showFanControls}
+            onClick={() => setShowFanControls((prev) => !prev)}
+            className="w-full px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#f8f9ff] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#e2e7ff] flex items-center justify-center text-[#004ac6]">
+                <Fan size={17} className={fans.fan1 || fans.fan2 || fans.fan3 ? 'animate-spin' : ''} />
+              </div>
+              <span className="text-[14px] font-semibold text-[#131b2e]">
+                {t('dcAccordionFansTitle', '3-Fan Relay Controller')}
               </span>
-              {baselineData.capturedAt && (
-                <span className="text-[11px] text-emerald-700 font-medium">
-                  {isThai ? `จับค่า R0 ล่าสุดเมื่อ ${baselineData.capturedAt}` : `R0 captured at ${baselineData.capturedAt}`}
+            </div>
+            <div className="flex items-center gap-2">
+              {[
+                { label: 'IN1', active: fans.fan1 },
+                { label: 'IN2', active: fans.fan2 },
+                { label: 'IN3', active: fans.fan3 },
+              ].map((pill) => (
+                <span
+                  key={pill.label}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                    pill.active
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-[#f2f3ff] text-[#505f76] border-[#eaedff]'
+                  }`}
+                >
+                  {pill.label}: {pill.active ? 'ON' : 'OFF'}
                 </span>
+              ))}
+              {showFanControls ? (
+                <ChevronUp size={18} className="text-[#505f76] ml-1" />
+              ) : (
+                <ChevronDown size={18} className="text-[#505f76] ml-1" />
               )}
             </div>
-            <h2 className="text-[16px] font-semibold text-[#131b2e] mt-1">
-              {isThai
-                ? 'ตารางมอนิเตอร์ค่าเซนเซอร์ทั้ง 8 ตัว (Vout, R_clean, R0, ค่าพีค, Rs/R0 และเกตคืนตัว ±5%)'
-                : '8-Sensor Live Experiment Telemetry & R0 / Peak / Baseline Gate Calculator'}
-            </h2>
-          </div>
+          </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCaptureBaseline}
-              className="px-4 py-2 rounded-2xl bg-[#004ac6] text-white hover:bg-[#003ea8] text-[12px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all"
-            >
-              <Crosshair size={15} />
-              <span>{isThai ? 'Capture Baseline (บันทึกค่า R0 ตารางที่ 1)' : 'Capture R0 Baseline (Table 1)'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleResetPeaks}
-              className="px-4 py-2 rounded-2xl bg-[#f2f3ff] text-[#131b2e] hover:bg-[#eaedff] border border-[#c3c6d7] text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
-            >
-              <RotateCcw size={15} />
-              <span>{isThai ? 'รีเซ็ตค่าพีค & เริ่มรอบใหม่ (t0)' : 'Reset Peaks & Start Run'}</span>
-            </button>
-          </div>
-        </div>
+          {showFanControls && (
+            <div className="px-5 sm:px-6 pb-6 pt-2 border-t border-[#f2f3ff] flex flex-col gap-4">
+              {/* 1-Click 25-Minute Lab Stage Presets */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isUpdatingFans}
+                  onClick={() => handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                    !fans.fan1 && !fans.fan2 && !fans.fan3
+                      ? 'bg-[#004ac6] text-white border-[#004ac6]'
+                      : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
+                  }`}
+                >
+                  {isThai ? '1. วัด Baseline / Gate (ปิดทั้งหมด)' : '1. Baseline / Gate (All OFF)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingFans}
+                  onClick={() => handleSetThreeFans(true, false, false, 'STAGE2_EXPOSURE_IN1')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                    fans.fan1 && !fans.fan2 && !fans.fan3
+                      ? 'bg-[#004ac6] text-white border-[#004ac6]'
+                      : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
+                  }`}
+                >
+                  {isThai ? '2. ดูดสารเข้า (เปิด IN1)' : '2. Exposure (IN1 Only)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingFans}
+                  onClick={() => handleSetThreeFans(true, false, true, 'STAGE3_CIRCULATE_IN1_G4')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                    fans.fan1 && !fans.fan2 && fans.fan3
+                      ? 'bg-[#004ac6] text-white border-[#004ac6]'
+                      : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
+                  }`}
+                >
+                  {isThai ? '3. ดูดเข้า + พัดลมตัวที่ 3 (IN1 + GPIO4)' : '3. Exposure + Fan 3 (IN1 + GPIO4)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingFans}
+                  onClick={() => handleSetThreeFans(true, true, true, 'STAGE4_PURGE_ALL')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                    fans.fan1 && fans.fan2 && fans.fan3
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  {isThai ? '4. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)' : '4. Purge Exhaust (All 3 ON)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingFans}
+                  onClick={() => handleSetThreeFans(fans.fan1, fans.fan2, fans.fan3, 'TOGGLE_POLARITY', !fans.active_low)}
+                  title={isThai ? 'สลับโหมดทริกรีเลย์ Active HIGH <-> Active LOW (ถ้ารีเลย์ทำงานสลับทิศ)' : 'Toggle Relay Trigger Active HIGH / Active LOW'}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                    fans.active_low
+                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                      : 'bg-white text-[#505f76] border-[#c3c6d7] hover:bg-[#f2f3ff]'
+                  }`}
+                >
+                  {isThai
+                    ? `ทริกรีเลย์: ${fans.active_low ? 'Active LOW (0V=ติด)' : 'Active HIGH (3.3V=ติด)'}`
+                    : `Relay: ${fans.active_low ? 'Active LOW' : 'Active HIGH'}`}
+                </button>
+              </div>
 
-        {/* Table 1 & 2 Combined Live Readout for 4 MQ Sensors */}
-        <div className="overflow-x-auto rounded-2xl border border-[#eaedff]">
-          <table className="w-full text-left text-[12px] border-collapse">
-            <thead className="bg-[#f2f3ff] text-[#505f76] font-semibold text-[11px]">
-              <tr>
-                <th className="py-3 px-3.5">{isThai ? 'เซนเซอร์ (MQ 1–4)' : 'Sensor'}</th>
-                <th className="py-3 px-3">{isThai ? 'ADC ปัจจุบัน (counts)' : 'Current ADC'}</th>
-                <th className="py-3 px-3">{isThai ? 'แรงดัน Vout (V)' : 'Vout (V)'}</th>
-                <th className="py-3 px-3">{isThai ? 'R_clean (Ω)' : 'R_clean (Ω)'}</th>
-                <th className="py-3 px-3">{isThai ? 'Clean Ratio' : 'Clean Ratio'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าอ้างอิง R0 (Ω)' : 'R0 (Ω)'}</th>
-                <th className="py-3 px-3">{isThai ? 'ค่าพีคสูงสุด (Peak ADC)' : 'Peak ADC'}</th>
-                <th className="py-3 px-3">{isThai ? 'Rs/R_clean (เทียบ=1.0)' : 'Rs/R_clean'}</th>
-                <th className="py-3 px-3">{isThai ? 'Rs/R0 (Datasheet)' : 'Rs/R0'}</th>
-                <th className="py-3 px-3.5 text-center">{isThai ? 'เกตคืนตัว ±5% (ตารางที่ 4)' : 'Baseline Gate ±5%'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#eaedff] text-[#131b2e] font-mono">
-              {mqRows.map((row) => (
-                <tr key={row.key} className="hover:bg-[#f8f9ff]">
-                  <td className="py-3 px-3.5 font-sans font-semibold text-[#004ac6]">{row.name}</td>
-                  <td className="py-3 px-3 font-bold">{row.rawAdc}</td>
-                  <td className="py-3 px-3">{row.vout} V</td>
-                  <td className="py-3 px-3">{row.rClean.toLocaleString()} Ω</td>
-                  <td className="py-3 px-3 text-[#505f76]">{row.cleanRatio}</td>
-                  <td className="py-3 px-3 font-semibold">{row.r0.toLocaleString()} Ω</td>
-                  <td className="py-3 px-3 font-bold text-[#ba1a1a]">{row.peakAdc}</td>
-                  <td className="py-3 px-3 font-bold text-[#004ac6]">{row.rsOverRclean}</td>
-                  <td className="py-3 px-3">{row.rsOverR0}</td>
-                  <td className="py-3 px-3.5 text-center font-sans">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                        row.gatePassed
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
+              {/* 3 Individual Fan Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[
+                  {
+                    key: 'fan1',
+                    pin: 'GPIO 25',
+                    titleTh: 'พัดลมตัวที่ 1 (IN1 — ดูดเข้า)',
+                    titleEn: 'Fan 1 (IN1 — Transfer / Intake)',
+                    descTh: 'ดูดมวลไอระเหยเข้าสู่ห้องเซนเซอร์ (นาทีที่ 03:30–10:00)',
+                    descEn: 'Draws chemical vapor into sensor chamber',
+                    active: fans.fan1,
+                  },
+                  {
+                    key: 'fan2',
+                    pin: 'GPIO 26',
+                    titleTh: 'พัดลมตัวที่ 2 (IN2 — ระบายออก)',
+                    titleEn: 'Fan 2 (IN2 — Exhaust Stack)',
+                    descTh: 'ดูดไล่ไอสารเคมีทิ้งออกนอกกล่อง (นาทีที่ 10:00–22:00)',
+                    descEn: 'Purges chemical vapor out of chamber',
+                    active: fans.fan2,
+                  },
+                  {
+                    key: 'fan3',
+                    pin: 'GPIO 4',
+                    titleTh: 'พัดลมตัวที่ 3 (IN3 — พัดลมเสริม GPIO 4)',
+                    titleEn: 'Fan 3 (IN3 — Auxiliary Fan GPIO 4)',
+                    descTh: 'พัดลมตัวที่ 3 สำหรับช่วยกระจายไอสารหรือช่วยเร่งระบายอากาศ',
+                    descEn: 'Third fan on GPIO 4 for circulation / auxiliary purge',
+                    active: fans.fan3,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                      item.active
+                        ? 'bg-emerald-50/60 border-emerald-200/90'
+                        : 'bg-[#f8f9ff] border-[#eaedff]'
+                    }`}
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[13px] font-semibold text-[#131b2e] leading-snug">
+                          {isThai ? item.titleTh : item.titleEn}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-[#e2e8f0] font-mono text-[10px] font-bold text-[#004ac6] shrink-0">
+                          {item.pin}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-[#505f76] mt-0.5 leading-snug">
+                        {isThai ? item.descTh : item.descEn}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isUpdatingFans}
+                      onClick={() => {
+                        if (item.key === 'fan1') handleSetThreeFans(!fans.fan1, fans.fan2, fans.fan3, 'MANUAL_FAN1');
+                        else if (item.key === 'fan2') handleSetThreeFans(fans.fan1, !fans.fan2, fans.fan3, 'MANUAL_FAN2');
+                        else handleSetThreeFans(fans.fan1, fans.fan2, !fans.fan3, 'MANUAL_FAN3');
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-[12px] font-semibold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                        item.active
+                          ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                       }`}
                     >
-                      {row.gatePassed
-                        ? (isThai ? `ผ่าน (±${row.driftPct}%)` : `PASS (±${row.driftPct}%)`)
-                        : (isThai ? `รอระบาย (±${row.driftPct}%)` : `PURGE (±${row.driftPct}%)`)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      <span className={`w-2 h-2 rounded-full ${item.active ? 'bg-white animate-pulse' : 'bg-slate-400'}`} />
+                      <span>{item.active ? (isThai ? 'เปิด (ON)' : 'ON') : (isThai ? 'ปิด (OFF)' : 'OFF')}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Sensors 5 to 8: MiCS-6814 (3 Channels), CCS811, PMS5003 (PM2.5 & PM10), DHT22 */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Sensor 5: MiCS-6814 */}
-          <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-bold text-[#004ac6]">5. MiCS-6814 (ADS1115)</span>
-              <span className="text-[10px] font-mono text-[#505f76]">mV · Rs/R0 (R_in comp.)</span>
+        {/* Accordion 2: 8-Sensor Live Datasheet & R0 Calculator */}
+        <div className="bg-white rounded-3xl shadow-xs border border-[#eaedff] overflow-hidden">
+          <div className="px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#f8f9ff] transition-colors">
+            <button
+              type="button"
+              aria-expanded={showSensorDatasheet}
+              onClick={() => setShowSensorDatasheet((prev) => !prev)}
+              className="flex items-center gap-3 text-left flex-1 min-w-0 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-xl bg-[#e2e7ff] flex items-center justify-center text-[#004ac6] shrink-0">
+                <Activity size={17} />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[14px] font-semibold text-[#131b2e] block truncate">
+                  {t('dcAccordionSensorsTitle', '8-Sensor Live Datasheet & R0 Calculator')}
+                </span>
+                <span className="text-[11px] text-[#505f76]">
+                  {baselineData.capturedAt
+                    ? isThai
+                      ? `จับค่า R0 ล่าสุดเมื่อ ${baselineData.capturedAt}`
+                      : `R0 captured at ${baselineData.capturedAt}`
+                    : t('dcR0NotCaptured', 'R0 not captured')}
+                </span>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleCaptureBaseline()}
+                className="px-3 py-1.5 rounded-xl bg-[#f2f3ff] text-[#004ac6] hover:bg-[#e2e7ff] border border-[#dbe1ff] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Crosshair size={13} />
+                <span>{t('dcQuickCaptureR0', 'Capture R0')}</span>
+              </button>
+              <button
+                type="button"
+                aria-expanded={showSensorDatasheet}
+                onClick={() => setShowSensorDatasheet((prev) => !prev)}
+                className="p-1 text-[#505f76] cursor-pointer"
+              >
+                {showSensorDatasheet ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              </button>
             </div>
-            <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
-              {[
-                { label: 'NH₃', key: 'nh3', val: liveSen.nh3 ?? baselineData.nh3, v0: baselineData.nh3 },
-                { label: 'CO', key: 'mics_co', val: liveSen.mics_co ?? baselineData.mics_co, v0: baselineData.mics_co },
-                { label: 'NO₂', key: 'no2', val: liveSen.no2 ?? baselineData.no2, v0: baselineData.no2 },
-              ].map((ch) => {
-                const vdd = liveSen.mics_vdd || 3300;
-                const rsKohm = micsMvToRs(ch.val, ch.key, { vddMv: vdd });
-                const ratio = micsMvToRsR0(ch.val, ch.v0, ch.key, { vddMv: vdd });
-                return (
-                  <div key={ch.key} className="flex justify-between gap-2">
-                    <span>{ch.label}:</span>
-                    <span>
-                      <b>{ch.val} mV</b>
-                      {rsKohm ? ` (${(rsKohm / 1000).toFixed(1)}kΩ` : ''}
-                      {ratio ? `, Rs/R0=${ratio.toFixed(2)})` : rsKohm ? ')' : ` (V0:${ch.v0})`}
+          </div>
+
+          {showSensorDatasheet && (
+            <div className="px-5 sm:px-6 pb-6 pt-4 border-t border-[#f2f3ff] flex flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-bold tracking-wider">
+                    {isThai ? 'ใบงานบันทึกผลการทดลองสด' : 'Live Lab Datasheet'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCaptureBaseline()}
+                    className="px-4 py-2 rounded-2xl bg-[#004ac6] text-white hover:bg-[#003ea8] text-[12px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all"
+                  >
+                    <Crosshair size={15} />
+                    <span>{isThai ? 'บันทึกค่า R0 ตารางที่ 1' : 'Capture R0 Baseline (Table 1)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResetPeaks()}
+                    className="px-4 py-2 rounded-2xl bg-[#f2f3ff] text-[#131b2e] hover:bg-[#eaedff] border border-[#c3c6d7] text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
+                  >
+                    <RotateCcw size={15} />
+                    <span>{isThai ? 'รีเซ็ตค่าพีค & เริ่มรอบใหม่ (t0)' : 'Reset Peaks & Start Run'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Table 1 & 2 Combined Live Readout for 4 MQ Sensors */}
+              <div className="overflow-x-auto rounded-2xl border border-[#eaedff]">
+                <table className="w-full text-left text-[12px] border-collapse">
+                  <thead className="bg-[#f2f3ff] text-[#505f76] font-semibold text-[11px]">
+                    <tr>
+                      <th className="py-3 px-3.5">{isThai ? 'เซนเซอร์ (MQ 1–4)' : 'Sensor'}</th>
+                      <th className="py-3 px-3">{isThai ? 'ADC ปัจจุบัน (counts)' : 'Current ADC'}</th>
+                      <th className="py-3 px-3">{isThai ? 'แรงดัน Vout (V)' : 'Vout (V)'}</th>
+                      <th className="py-3 px-3">{isThai ? 'R_clean (Ω)' : 'R_clean (Ω)'}</th>
+                      <th className="py-3 px-3">{isThai ? 'Clean Ratio' : 'Clean Ratio'}</th>
+                      <th className="py-3 px-3">{isThai ? 'ค่าอ้างอิง R0 (Ω)' : 'R0 (Ω)'}</th>
+                      <th className="py-3 px-3">{isThai ? 'ค่าพีคสูงสุด (Peak ADC)' : 'Peak ADC'}</th>
+                      <th className="py-3 px-3">{isThai ? 'Rs/R_clean (เทียบ=1.0)' : 'Rs/R_clean'}</th>
+                      <th className="py-3 px-3">{isThai ? 'Rs/R0 (Datasheet)' : 'Rs/R0'}</th>
+                      <th className="py-3 px-3.5 text-center">{isThai ? 'เกตคืนตัว ±5% (ตารางที่ 4)' : 'Baseline Gate ±5%'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eaedff] text-[#131b2e] font-mono">
+                    {mqRows.map((row) => (
+                      <tr key={row.key} className="hover:bg-[#f8f9ff]">
+                        <td className="py-3 px-3.5 font-sans font-semibold text-[#004ac6]">{row.name}</td>
+                        <td className="py-3 px-3 font-bold">{row.rawAdc}</td>
+                        <td className="py-3 px-3">{row.vout} V</td>
+                        <td className="py-3 px-3">{row.rClean.toLocaleString()} Ω</td>
+                        <td className="py-3 px-3 text-[#505f76]">{row.cleanRatio}</td>
+                        <td className="py-3 px-3 font-semibold">{row.r0.toLocaleString()} Ω</td>
+                        <td className="py-3 px-3 font-bold text-[#ba1a1a]">{row.peakAdc}</td>
+                        <td className="py-3 px-3 font-bold text-[#004ac6]">{row.rsOverRclean}</td>
+                        <td className="py-3 px-3">{row.rsOverR0}</td>
+                        <td className="py-3 px-3.5 text-center font-sans">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              row.gatePassed
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {row.gatePassed
+                              ? (isThai ? `ผ่าน (±${row.driftPct}%)` : `PASS (±${row.driftPct}%)`)
+                              : (isThai ? `รอระบาย (±${row.driftPct}%)` : `PURGE (±${row.driftPct}%)`)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Sensors 5 to 8: MiCS-6814 (3 Channels), CCS811, PMS5003 (PM2.5 & PM10), DHT22 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Sensor 5: MiCS-6814 */}
+                <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-bold text-[#004ac6]">5. MiCS-6814 (ADS1115)</span>
+                    <span className="text-[10px] font-mono text-[#505f76]">mV · Rs/R0 (R_in comp.)</span>
+                  </div>
+                  <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
+                    {[
+                      { label: 'NH₃', key: 'nh3', val: liveSen.nh3 ?? baselineData.nh3, v0: baselineData.nh3 },
+                      { label: 'CO', key: 'mics_co', val: liveSen.mics_co ?? baselineData.mics_co, v0: baselineData.mics_co },
+                      { label: 'NO₂', key: 'no2', val: liveSen.no2 ?? baselineData.no2, v0: baselineData.no2 },
+                    ].map((ch) => {
+                      const vdd = liveSen.mics_vdd || 3300;
+                      const rsKohm = micsMvToRs(ch.val, ch.key, { vddMv: vdd });
+                      const ratio = micsMvToRsR0(ch.val, ch.v0, ch.key, { vddMv: vdd });
+                      return (
+                        <div key={ch.key} className="flex justify-between gap-2">
+                          <span>{ch.label}:</span>
+                          <span>
+                            <b>{ch.val} mV</b>
+                            {rsKohm ? ` (${(rsKohm / 1000).toFixed(1)}kΩ` : ''}
+                            {ratio ? `, Rs/R0=${ratio.toFixed(2)})` : rsKohm ? ')' : ` (V0:${ch.v0})`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Sensor 6: CCS811 */}
+                <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-bold text-[#004ac6]">6. CCS811 (Digital I2C)</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                        curTvoc < 50 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {curTvoc < 50 ? (isThai ? 'เกต < 50 ผ่าน' : 'Gate < 50 OK') : (isThai ? 'เกิน 50 ppb' : '> 50 ppb')}
                     </span>
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                  <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
+                    <div className="flex justify-between">
+                      <span>TVOC:</span>
+                      <span>
+                        <b>{curTvoc} ppb</b> (Peak: {Math.max(peakData.tvoc, curTvoc)})
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>eCO₂:</span>
+                      <span>
+                        <b>{curEco2} ppm</b> (Peak: {Math.max(peakData.eco2, curEco2)})
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-          {/* Sensor 6: CCS811 */}
-          <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-bold text-[#004ac6]">6. CCS811 (Digital I2C)</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                  curTvoc < 50 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
-              >
-                {curTvoc < 50 ? (isThai ? 'เกต < 50 ผ่าน' : 'Gate < 50 OK') : (isThai ? 'เกิน 50 ppb' : '> 50 ppb')}
-              </span>
-            </div>
-            <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
-              <div className="flex justify-between">
-                <span>TVOC:</span>
-                <span>
-                  <b>{curTvoc} ppb</b> (Peak: {Math.max(peakData.tvoc, curTvoc)})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>eCO₂:</span>
-                <span>
-                  <b>{curEco2} ppm</b> (Peak: {Math.max(peakData.eco2, curEco2)})
-                </span>
-              </div>
-            </div>
-          </div>
+                {/* Sensor 7: PMS5003 (PM2.5 & PM10) */}
+                <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-bold text-[#004ac6]">7. PMS5003 (Laser Dust)</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                        curPm25 < 15 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {curPm25 < 15 ? (isThai ? 'เกต < 15 ผ่าน' : 'Gate < 15 OK') : (isThai ? 'ฝุ่นยังค้าง' : '> 15 µg/m³')}
+                    </span>
+                  </div>
+                  <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
+                    <div className="flex justify-between">
+                      <span>PM2.5:</span>
+                      <span>
+                        <b>{curPm25} µg/m³</b> (Peak: {Math.max(peakData.pm25, curPm25)})
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>PM10:</span>
+                      <span>
+                        <b>{curPm10} µg/m³</b> (Peak: {Math.max(peakData.pm10, curPm10)})
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-          {/* Sensor 7: PMS5003 (PM2.5 & PM10) */}
-          <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-bold text-[#004ac6]">7. PMS5003 (Laser Dust)</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                  curPm25 < 15 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
-              >
-                {curPm25 < 15 ? (isThai ? 'เกต < 15 ผ่าน' : 'Gate < 15 OK') : (isThai ? 'ฝุ่นยังค้าง' : '> 15 µg/m³')}
-              </span>
-            </div>
-            <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
-              <div className="flex justify-between">
-                <span>PM2.5:</span>
-                <span>
-                  <b>{curPm25} µg/m³</b> (Peak: {Math.max(peakData.pm25, curPm25)})
-                </span>
+                {/* Sensor 8: DHT22 */}
+                <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-bold text-[#004ac6]">8. DHT22 (Temp / RH)</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {isThai ? 'นิ่ง' : 'Stable'}
+                    </span>
+                  </div>
+                  <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
+                    <div className="flex justify-between">
+                      <span>{isThai ? 'อุณหภูมิ (T):' : 'Temp (T):'}</span>
+                      <b>{curTemp} °C</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>{isThai ? 'ความชื้น (RH):' : 'Humidity (RH):'}</span>
+                      <b>{curRh} %RH</b>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span>PM10:</span>
-                <span>
-                  <b>{curPm10} µg/m³</b> (Peak: {Math.max(peakData.pm10, curPm10)})
-                </span>
-              </div>
-            </div>
-          </div>
 
-          {/* Sensor 8: DHT22 */}
-          <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-bold text-[#004ac6]">8. DHT22 (Temp / RH)</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                {isThai ? 'นิ่ง' : 'Stable'}
-              </span>
-            </div>
-            <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
-              <div className="flex justify-between">
-                <span>{isThai ? 'อุณหภูมิ (T):' : 'Temp (T):'}</span>
-                <b>{curTemp} °C</b>
+              {/* Page 12 Calculation Helper Box */}
+              <div className="p-4 rounded-2xl bg-[#f2f3ff]/70 border border-[#eaedff] grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
+                <div className="space-y-1">
+                  <span className="font-semibold text-[#004ac6] block">
+                    {isThai
+                      ? `ตัวอย่างการคำนวณหน้า 12 — MQ-3 (RL_board=${(MQ_BOARD_RL_OHMS.mq3 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq3).toLocaleString()}Ω):`
+                      : `Page 12 Calculation — MQ-3 (RL_board=${(MQ_BOARD_RL_OHMS.mq3 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq3).toLocaleString()}Ω):`}
+                  </span>
+                  <p className="font-mono text-[#131b2e]">
+                    R0 = {mqRows[0].rClean.toLocaleString()} / 60.0 = <b>{mqRows[0].r0.toLocaleString()} Ω</b>
+                  </p>
+                  <p className="font-mono text-[#131b2e]">
+                    Rs @ Peak = {Math.round(MQ_EFFECTIVE_RL_OHMS.mq3)} × (5.0 - {adcToVout(mqRows[0].peakAdc).toFixed(2)}) / {adcToVout(mqRows[0].peakAdc).toFixed(2)} = <b>{mqRows[0].rsPeak.toLocaleString()} Ω</b>
+                  </p>
+                  <p className="font-mono text-[#131b2e]">
+                    Rs / R_clean = <b>{mqRows[0].rsOverRclean}</b> &nbsp;|&nbsp; Rs / R0 = <b>{mqRows[0].rsOverR0}</b>
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <span className="font-semibold text-[#004ac6] block">
+                    {isThai
+                      ? `ตัวอย่างการคำนวณหน้า 12 — MQ-135 (RL_board=${(MQ_BOARD_RL_OHMS.mq135 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq135).toLocaleString()}Ω):`
+                      : `Page 12 Calculation — MQ-135 (RL_board=${(MQ_BOARD_RL_OHMS.mq135 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq135).toLocaleString()}Ω):`}
+                  </span>
+                  <p className="font-mono text-[#131b2e]">
+                    R0 = {mqRows[1].rClean.toLocaleString()} / 3.6 = <b>{mqRows[1].r0.toLocaleString()} Ω</b>
+                  </p>
+                  <p className="font-mono text-[#131b2e]">
+                    Rs @ Peak = {Math.round(MQ_EFFECTIVE_RL_OHMS.mq135)} × (5.0 - {adcToVout(mqRows[1].peakAdc).toFixed(2)}) / {adcToVout(mqRows[1].peakAdc).toFixed(2)} = <b>{mqRows[1].rsPeak.toLocaleString()} Ω</b>
+                  </p>
+                  <p className="font-mono text-[#131b2e]">
+                    Rs / R_clean = <b>{mqRows[1].rsOverRclean}</b> &nbsp;|&nbsp; Rs / R0 = <b>{mqRows[1].rsOverR0}</b>
+                  </p>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span>{isThai ? 'ความชื้น (RH):' : 'Humidity (RH):'}</span>
-                <b>{curRh} %RH</b>
-              </div>
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Page 12 Calculation Helper Box (พื้นที่คำนวณหน้า 12 ของแบบบันทึกการทดลอง — ชดเชยตัวแบ่งแรงดัน 10kΩ/15kΩ) */}
-        <div className="p-4 rounded-2xl bg-[#f2f3ff]/70 border border-[#eaedff] grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
-          <div className="space-y-1">
-            <span className="font-semibold text-[#004ac6] block">
-              {isThai
-                ? `ตัวอย่างการคำนวณหน้า 12 — MQ-3 (RL_board=${(MQ_BOARD_RL_OHMS.mq3 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq3).toLocaleString()}Ω):`
-                : `Page 12 Calculation — MQ-3 (RL_board=${(MQ_BOARD_RL_OHMS.mq3 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq3).toLocaleString()}Ω):`}
-            </span>
-            <p className="font-mono text-[#131b2e]">
-              R0 = {mqRows[0].rClean.toLocaleString()} / 60.0 = <b>{mqRows[0].r0.toLocaleString()} Ω</b>
-            </p>
-            <p className="font-mono text-[#131b2e]">
-              Rs ณ จุดพีค = {Math.round(MQ_EFFECTIVE_RL_OHMS.mq3)} × (5.0 - {adcToVout(mqRows[0].peakAdc).toFixed(2)}) / {adcToVout(mqRows[0].peakAdc).toFixed(2)} = <b>{mqRows[0].rsPeak.toLocaleString()} Ω</b>
-            </p>
-            <p className="font-mono text-[#131b2e]">
-              Rs / R_clean = <b>{mqRows[0].rsOverRclean}</b> &nbsp;|&nbsp; Rs / R0 = <b>{mqRows[0].rsOverR0}</b>
-            </p>
-          </div>
-          <div className="space-y-1">
-            <span className="font-semibold text-[#004ac6] block">
-              {isThai
-                ? `ตัวอย่างการคำนวณหน้า 12 — MQ-135 (RL_board=${(MQ_BOARD_RL_OHMS.mq135 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq135).toLocaleString()}Ω):`
-                : `Page 12 Calculation — MQ-135 (RL_board=${(MQ_BOARD_RL_OHMS.mq135 / 1000).toFixed(2)}kΩ || 25kΩ → RL_eff=${Math.round(MQ_EFFECTIVE_RL_OHMS.mq135).toLocaleString()}Ω):`}
-            </span>
-            <p className="font-mono text-[#131b2e]">
-              R0 = {mqRows[1].rClean.toLocaleString()} / 3.6 = <b>{mqRows[1].r0.toLocaleString()} Ω</b>
-            </p>
-            <p className="font-mono text-[#131b2e]">
-              Rs ณ จุดพีค = {Math.round(MQ_EFFECTIVE_RL_OHMS.mq135)} × (5.0 - {adcToVout(mqRows[1].peakAdc).toFixed(2)}) / {adcToVout(mqRows[1].peakAdc).toFixed(2)} = <b>{mqRows[1].rsPeak.toLocaleString()} Ω</b>
-            </p>
-            <p className="font-mono text-[#131b2e]">
-              Rs / R_clean = <b>{mqRows[1].rsOverRclean}</b> &nbsp;|&nbsp; Rs / R0 = <b>{mqRows[1].rsOverR0}</b>
-            </p>
-          </div>
+        {/* Accordion 3: Paper & ML Research Workbook Tables */}
+        <div className="bg-white rounded-3xl shadow-xs border border-[#eaedff] overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={showPaperTables}
+            onClick={() => setShowPaperTables((prev) => !prev)}
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#f8f9ff] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#e2e7ff] flex items-center justify-center text-[#004ac6]">
+                <Table2 size={17} />
+              </div>
+              <span className="text-[14px] font-semibold text-[#131b2e]">
+                {t('dcAccordionPaperTitle', 'Paper & ML Research Workbook Tables')}
+              </span>
+            </div>
+            {showPaperTables ? (
+              <ChevronUp size={18} className="text-[#505f76]" />
+            ) : (
+              <ChevronDown size={18} className="text-[#505f76]" />
+            )}
+          </button>
+
+          {showPaperTables && (
+            <div className="px-4 sm:px-6 pb-6 pt-3 border-t border-[#f2f3ff]">
+              <ExperimentPaperTables
+                isThai={isThai}
+                baselineData={baselineData}
+                mqRows={mqRows}
+                liveEnv={liveEnv}
+                liveSen={liveSen}
+                peakData={peakData}
+                fans={fans}
+                onToast={showToast}
+              />
+            </div>
+          )}
         </div>
       </div>
-
-      {/* ── Standardized Paper & ML Workbook Tables (ตารางที่ 1–4.1 และชุดข้อมูลเทรน AI พร้อมปุ่ม Export Excel / CSV) ── */}
-      <ExperimentPaperTables
-        isThai={isThai}
-        baselineData={baselineData}
-        mqRows={mqRows}
-        liveEnv={liveEnv}
-        liveSen={liveSen}
-        peakData={peakData}
-        fans={fans}
-        onToast={showToast}
-      />
 
       {/* Toast Alert */}
       {toastMsg && (
