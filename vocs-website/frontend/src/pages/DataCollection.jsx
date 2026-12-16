@@ -44,6 +44,7 @@ export default function DataCollection() {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.compound || 'Ambient'; } catch { return 'Ambient'; }
   });
   const [compoundDropdownOpen, setCompoundDropdownOpen] = useState(false);
+  const [compoundFiltering, setCompoundFiltering] = useState(false);
   const [concentration, setConcentration] = useState(() => {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.concentration || '50'; } catch { return '50'; }
   });
@@ -614,10 +615,11 @@ export default function DataCollection() {
                     type="text"
                     autoComplete="off"
                     value={compound}
-                    onFocus={() => setCompoundDropdownOpen(true)}
-                    onBlur={() => setTimeout(() => setCompoundDropdownOpen(false), 150)}
+                    onFocus={() => { setCompoundFiltering(false); setCompoundDropdownOpen(true); }}
+                    onBlur={() => setTimeout(() => { setCompoundDropdownOpen(false); setCompoundFiltering(false); }, 150)}
                     onChange={(e) => {
                       setCompound(e.target.value);
+                      setCompoundFiltering(true);
                       setCompoundDropdownOpen(true);
                     }}
                     placeholder={
@@ -632,6 +634,7 @@ export default function DataCollection() {
                     aria-label={lang === 'TH' ? 'เปิดรายการสารแนะนำ' : 'Toggle compound suggestions'}
                     onMouseDown={(e) => {
                       e.preventDefault();
+                      setCompoundFiltering(false);
                       setCompoundDropdownOpen((prev) => !prev);
                     }}
                     className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#505f76] hover:text-[#131b2e] cursor-pointer"
@@ -652,7 +655,7 @@ export default function DataCollection() {
                       )
                     ).map((lbl) => ({ id: lbl, labelEn: `${lbl} (Recent)`, labelTh: `${lbl} (เคยบันทึก)` }));
                     const allOptions = [...pastCustom, ...compounds];
-                    const filtered = q
+                    const filtered = compoundFiltering && q
                       ? allOptions.filter(
                           (c) =>
                             c.id.toLowerCase().includes(q) ||
@@ -662,7 +665,7 @@ export default function DataCollection() {
                       : allOptions;
                     const exactMatch = allOptions.some((c) => c.id.toLowerCase() === q);
                     return (
-                      <div className="absolute left-0 right-0 mt-1.5 max-h-60 overflow-y-auto bg-white rounded-2xl border border-[#eaedff] shadow-lg py-1.5 z-30">
+                      <div className="absolute left-0 right-0 mt-1.5 max-h-64 overflow-y-auto bg-white rounded-2xl border border-[#eaedff] shadow-lg py-1.5 z-30">
                         {q && !exactMatch && (
                           <button
                             type="button"
@@ -670,13 +673,14 @@ export default function DataCollection() {
                               e.preventDefault();
                               setCompound(compound.trim());
                               setCompoundDropdownOpen(false);
+                              setCompoundFiltering(false);
                             }}
-                            className="w-full px-3.5 py-2 text-left text-[13px] text-[#004ac6] font-semibold bg-[#f2f3ff]/60 hover:bg-[#eaedff] cursor-pointer flex items-center justify-between"
+                            className="w-full px-3.5 py-2 text-left text-[13px] leading-snug text-[#004ac6] font-semibold bg-[#f2f3ff]/60 hover:bg-[#eaedff] cursor-pointer flex items-start justify-between gap-2"
                           >
-                            <span>
+                            <span className="whitespace-normal break-words">
                               {lang === 'TH' ? `ใช้ชื่อสารใหม่: "${compound.trim()}"` : `Use custom: "${compound.trim()}"`}
                             </span>
-                            <span className="text-[11px] uppercase tracking-wider">Custom</span>
+                            <span className="text-[10px] uppercase tracking-wider shrink-0 mt-0.5">Custom</span>
                           </button>
                         )}
                         {filtered.map((c) => (
@@ -687,15 +691,16 @@ export default function DataCollection() {
                               e.preventDefault();
                               setCompound(c.id);
                               setCompoundDropdownOpen(false);
+                              setCompoundFiltering(false);
                             }}
-                            className={`w-full px-3.5 py-2 text-left text-[13px] transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            className={`w-full px-3.5 py-2 text-left text-[13px] leading-snug transition-colors cursor-pointer flex flex-col gap-0.5 ${
                               String(compound).toLowerCase() === c.id.toLowerCase()
                                 ? 'bg-[#eaedff] text-[#004ac6] font-semibold'
                                 : 'text-[#131b2e] hover:bg-[#f2f3ff]'
                             }`}
                           >
-                            <span className="truncate">{lang === 'TH' ? c.labelTh : c.labelEn}</span>
-                            <span className="text-[11px] font-mono text-[#737686] shrink-0">{c.id}</span>
+                            <span className="whitespace-normal break-words">{lang === 'TH' ? c.labelTh : c.labelEn}</span>
+                            <span className="text-[11px] font-mono text-[#737686]">{c.id}</span>
                           </button>
                         ))}
                       </div>

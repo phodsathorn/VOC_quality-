@@ -70,7 +70,7 @@ export default function Alerts() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selectedIncident, setSelectedIncident] = useState(null);
-  const [actionSelection, setActionSelection] = useState('fan-boost');
+  const [actionSelection, setActionSelection] = useState('');
   const [mitigationNote, setMitigationNote] = useState('');
   const [toastAck, setToastAck] = useState(null);
   const [summaryCounts, setSummaryCounts] = useState({ critical: 0, warning: 0, resolved: 0 });

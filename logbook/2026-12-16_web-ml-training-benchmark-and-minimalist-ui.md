@@ -134,3 +134,6 @@
 - **`pages/maintenance/LogDrawer.jsx`:** เปลี่ยนช่อง `Log type` และ `Target sensor / filter` เป็น `ComboBox` (เพิ่มรายการแนะนำ `ESP32 Controller`, `Relay Module & Fans (IN1–IN3)`, `Power Supply`, `Fan / Relay Maintenance`, `Wiring / I2C Check` และพิมพ์เองได้อิสระ)
 - **`pages/alerts/IncidentDrawer.jsx`:** เปลี่ยนช่อง `Action taken` เป็น `ComboBox` ให้พิมพ์วิธีแก้ไขหน้างานเองได้หรือเลือกจากรายการมาตรฐาน
 - **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓ built`
+- **Visual Polish (17:28 ICT):**
+  - แยกสถานะ `isFiltering` ใน `ComboBox.jsx` และ `DataCollection.jsx` ให้กดลูกศร/โฟกัสแล้วแสดงตัวเลือกมาตรฐานครบทุกอันเสมอ (กรองเฉพาะเวลาผู้ใช้พิมพ์จริง) และให้ข้อความในป๊อปอัปตัดขึ้นบรรทัดใหม่ได้ (`whitespace-normal break-words`) ไม่ถูกตัด `...`
+  - เปลี่ยนค่าเริ่มต้น `actionSelection` ใน `Alerts.jsx` จากโค้ดเก่า `'fan-boost'` เป็น `''` เพื่อให้แสดง Placeholder อ่านง่ายและเปิดดูตัวเลือกมาตรฐานครบ 4 รายการทันที
