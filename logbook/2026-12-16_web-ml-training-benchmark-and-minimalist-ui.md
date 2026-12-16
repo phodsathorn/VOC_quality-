@@ -127,6 +127,10 @@
   - เปลี่ยนช่อง `Chemical Compound` จาก `<select>` ล็อกตายตัว เป็น **Searchable ComboBox** ที่พิมพ์ชื่อสารเองได้อิสระ (เช่น `ETHANOL`, `ACETONE`, `THINNER_AAA` ฯลฯ) พร้อมรายการสารแนะนำ + ดึงชื่อสารที่เคยบันทึกจาก `pastSessions` มาแนะนำให้อัตโนมัติ และตรวจสอบไม่ให้ส่งค่าว่าง
   - ปลดล็อกช่อง `Sample ID` ให้แก้ไขรหัสตัวอย่างเองได้ (หากตั้งรหัสเองจะบันทึกแท็ก `[ID]` แนบลงในฟิลด์ `note` ของฐานข้อมูลอัตโนมัติ)
 - **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓`
+- **อัปเดตโฟลว์ Push–Pull + Static Hold & ชื่อพัดลมภาษาคน (19:33 ICT):**
+  - ปรับขั้นที่ 2 เป็น **Push–Pull** (เปิด `พัดลมห้องวางสาร` + `พัดลมดูดเข้าห้องเซนเซอร์` พร้อมกัน) และขั้นที่ 3 เป็น **Static Equilibrium Hold** (ปิดพัดลมทั้งหมดให้ไอก๊าซนิ่งบนผิวเซนเซอร์ MOS โดยไม่กวน Heater)
+  - ลบชื่อ `IN1`/`IN2`/`IN3` ออกจาก UI หน้า `/data-collection` เปลี่ยนเป็น `ห้องวางสาร` / `ดูดเข้าห้องเซนเซอร์` / `ระบายออก` ทั้งแถบสถานะ ปุ่ม Preset การ์ดพัดลม และ Toast
+  - **ตรวจสอบ RBAC บน Render จริง:** ยิง `POST /api/devices/BOX-001/fans`, `POST /api/training/sessions`, `PATCH /api/training/sessions/1/end` โดยไม่ล็อกอิน → โดนบล็อก **`401 Unauthorized`** ทั้งหมด และหน้า `/data-collection` หุ้มด้วย `RoleProtectedRoute allowedRoles={['admin', 'engineer']}` เรียบร้อย
 
 ## อัปเดตเวลา 17:22 ICT (16 ธ.ค. 2026) — ขยาย ComboBox พิมพ์เองได้ไปยังหน้า `/maintenance` และ `/alerts`
 
@@ -198,3 +202,7 @@
     4. **ขั้นที่ 4 ระบายอากาศทิ้ง (`STAGE4_PURGE_ALL`):** ปิด Session บันทึกข้อมูลก่อน (เพื่อไม่ให้อากาศช่วงไล่ก๊าซปนเปื้อนชุดข้อมูลเทรน AI) → เปิดพัดลมทั้ง 3 ตัวไล่ก๊าซออก 100% → ปิดพัดลมทั้งหมดอัตโนมัติเมื่อจบ
   - รองรับ Preset **เร็ว 3 นาที** (`20s/60s/60s/40s`), **มาตรฐาน 10 นาที** (`60s/180s/180s/180s`), ตั้งเวลาเองได้, มีแถบความคืบหน้าสด + นับถอยหลัง + ปุ่ม **หยุดฉุกเฉิน (Abort)** ที่ปิดบันทึกและปิดพัดลมทั้งหมดทันที
 - **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓`
+- **อัปเดตโฟลว์ Push–Pull + Static Hold & ชื่อพัดลมภาษาคน (19:33 ICT):**
+  - ปรับขั้นที่ 2 เป็น **Push–Pull** (เปิด `พัดลมห้องวางสาร` + `พัดลมดูดเข้าห้องเซนเซอร์` พร้อมกัน) และขั้นที่ 3 เป็น **Static Equilibrium Hold** (ปิดพัดลมทั้งหมดให้ไอก๊าซนิ่งบนผิวเซนเซอร์ MOS โดยไม่กวน Heater)
+  - ลบชื่อ `IN1`/`IN2`/`IN3` ออกจาก UI หน้า `/data-collection` เปลี่ยนเป็น `ห้องวางสาร` / `ดูดเข้าห้องเซนเซอร์` / `ระบายออก` ทั้งแถบสถานะ ปุ่ม Preset การ์ดพัดลม และ Toast
+  - **ตรวจสอบ RBAC บน Render จริง:** ยิง `POST /api/devices/BOX-001/fans`, `POST /api/training/sessions`, `PATCH /api/training/sessions/1/end` โดยไม่ล็อกอิน → โดนบล็อก **`401 Unauthorized`** ทั้งหมด และหน้า `/data-collection` หุ้มด้วย `RoleProtectedRoute allowedRoles={['admin', 'engineer']}` เรียบร้อย

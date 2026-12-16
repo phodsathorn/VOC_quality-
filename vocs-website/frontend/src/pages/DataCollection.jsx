@@ -263,8 +263,8 @@ export default function DataCollection() {
       await apiClient.post('/api/devices/BOX-001/fans', payload);
       showToast(
         isThai
-          ? `บันทึกและสั่งงานพัดลมแล้ว: IN1(G25)=${nextF1 ? 'ON' : 'OFF'}, IN2(G26)=${nextF2 ? 'ON' : 'OFF'}, IN3(G4)=${nextF3 ? 'ON' : 'OFF'}`
-          : `Fans saved & updated: IN1=${nextF1 ? 'ON' : 'OFF'}, IN2=${nextF2 ? 'ON' : 'OFF'}, IN3=${nextF3 ? 'ON' : 'OFF'}`
+          ? `สั่งงานพัดลมแล้ว: ห้องวางสาร=${nextF1 ? 'เปิด' : 'ปิด'}, ดูดเข้าห้องเซนเซอร์=${nextF3 ? 'เปิด' : 'ปิด'}, ระบายออก=${nextF2 ? 'เปิด' : 'ปิด'}`
+          : `Fans updated: Sample Ch.1=${nextF1 ? 'ON' : 'OFF'}, Sensor Intake=${nextF3 ? 'ON' : 'OFF'}, Exhaust=${nextF2 ? 'ON' : 'OFF'}`
       );
     } catch (err) {
       console.warn('Fan control error:', err);
@@ -406,25 +406,25 @@ export default function DataCollection() {
       {
         idx: 0,
         sec: Math.max(5, Number(autoDurations.s1) || 20),
-        titleTh: '1. วัด Baseline อากาศสะอาด (พัดลมปิด)',
-        titleEn: '1. Clean-Air Baseline (Fans OFF)',
+        titleTh: '1. วัดอากาศสะอาด Baseline (ปิดพัดลมทั้งหมด)',
+        titleEn: '1. Clean-Air Baseline (All Fans OFF)',
       },
       {
         idx: 1,
         sec: Math.max(5, Number(autoDurations.s2) || 60),
-        titleTh: '2. ดูดสารเข้า + กำลังบันทึกค่า (IN1 ON)',
-        titleEn: '2. Vapor Exposure + Recording (IN1 ON)',
+        titleTh: '2. ดูดสารเข้า Chamber 2 + บันทึกค่า (เปิดพัดลมห้องวางสาร + พัดลมดูดเข้า)',
+        titleEn: '2. Push-Pull Exposure + Recording (Sample + Intake ON)',
       },
       {
         idx: 2,
         sec: Math.max(5, Number(autoDurations.s3) || 60),
-        titleTh: '3. กวนอากาศ + กำลังบันทึกค่า (IN1+IN3 ON)',
-        titleEn: '3. Circulate Hold + Recording (IN1+IN3 ON)',
+        titleTh: '3. แช่สารให้นิ่ง + บันทึกค่า (ปิดพัดลมทั้งหมด)',
+        titleEn: '3. Static Equilibrium Hold + Recording (All Fans OFF)',
       },
       {
         idx: 3,
         sec: Math.max(5, Number(autoDurations.s4) || 40),
-        titleTh: '4. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)',
+        titleTh: '4. ระบายอากาศทิ้ง 100% (เปิดพัดลมทั้ง 3 ตัว)',
         titleEn: '4. Purge Exhaust 100% (All 3 Fans ON)',
       },
     ];
@@ -450,8 +450,8 @@ export default function DataCollection() {
       if (!(await waitStage(stages[0]))) return;
       handleCaptureBaseline();
 
-      // Stage 2: Exposure (IN1 ON) + Start DB Recording Session
-      await handleSetThreeFans(true, false, false, 'STAGE2_EXPOSURE_IN1');
+      // Stage 2: Push-Pull Exposure (Chamber 1 Fan + Chamber 2 Intake Fan ON) + Start DB Recording Session
+      await handleSetThreeFans(true, false, true, 'STAGE2_EXPOSURE_PUSH_PULL');
       const parsedConc = parseFloat(concentration);
       const targetPpmValue = Number.isFinite(parsedConc) ? parsedConc : 50;
       const customSampleTag =
@@ -473,8 +473,8 @@ export default function DataCollection() {
 
       if (!(await waitStage(stages[1]))) return;
 
-      // Stage 3: Circulate / Hold (IN1 + IN3 ON) — continue recording
-      await handleSetThreeFans(true, false, true, 'STAGE3_CIRCULATE_IN1_G4');
+      // Stage 3: Static Equilibrium Hold (All Fans OFF) — vapor settles steadily on MOS heaters while recording continues
+      await handleSetThreeFans(false, false, false, 'STAGE3_STATIC_HOLD_OFF');
       if (!(await waitStage(stages[2]))) return;
 
       // Stage 4: Stop DB Recording FIRST (keep dataset pure!), then Purge Exhaust (All 3 ON)
@@ -1077,7 +1077,7 @@ export default function DataCollection() {
                     {[
                       { k: 's1', lbl: lang === 'TH' ? '1.ฐาน(วิ)' : '1.Base(s)' },
                       { k: 's2', lbl: lang === 'TH' ? '2.ดูด(วิ)' : '2.Exp(s)' },
-                      { k: 's3', lbl: lang === 'TH' ? '3.กวน(วิ)' : '3.Hold(s)' },
+                      { k: 's3', lbl: lang === 'TH' ? '3.แช่นิ่ง(วิ)' : '3.Hold(s)' },
                       { k: 's4', lbl: lang === 'TH' ? '4.ไล่(วิ)' : '4.Purge(s)' },
                     ].map((st) => (
                       <label key={st.k} className="flex flex-col gap-0.5 text-[#505f76] font-medium">
@@ -1462,21 +1462,21 @@ export default function DataCollection() {
                 {t('dcAccordionFansTitle', '3-Fan Relay Controller')}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {[
-                { label: 'IN1', active: fans.fan1 },
-                { label: 'IN2', active: fans.fan2 },
-                { label: 'IN3', active: fans.fan3 },
+                { label: isThai ? 'ห้องวางสาร' : 'Sample Ch.1', active: fans.fan1 },
+                { label: isThai ? 'ดูดเข้าเซนเซอร์' : 'Sensor Intake', active: fans.fan3 },
+                { label: isThai ? 'ระบายออก' : 'Exhaust Out', active: fans.fan2 },
               ].map((pill) => (
                 <span
                   key={pill.label}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
                     pill.active
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-[#f2f3ff] text-[#505f76] border-[#eaedff]'
                   }`}
                 >
-                  {pill.label}: {pill.active ? 'ON' : 'OFF'}
+                  {pill.label}: {pill.active ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
                 </span>
               ))}
               {showFanControls ? (
@@ -1489,7 +1489,7 @@ export default function DataCollection() {
 
           {showFanControls && (
             <div className="px-5 sm:px-6 pb-6 pt-2 border-t border-[#f2f3ff] flex flex-col gap-4">
-              {/* 1-Click 25-Minute Lab Stage Presets */}
+              {/* 1-Click 4-Stage Lab Presets */}
               <div className="flex flex-wrap items-center gap-1.5 pt-2">
                 <button
                   type="button"
@@ -1501,31 +1501,19 @@ export default function DataCollection() {
                       : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
                   }`}
                 >
-                  {isThai ? '1. วัด Baseline / Gate (ปิดทั้งหมด)' : '1. Baseline / Gate (All OFF)'}
+                  {isThai ? '1. วัดอากาศสะอาด / แช่สารให้นิ่ง (ปิดทั้งหมด)' : '1. Baseline / Static Hold (All OFF)'}
                 </button>
                 <button
                   type="button"
                   disabled={isUpdatingFans}
-                  onClick={() => handleSetThreeFans(true, false, false, 'STAGE2_EXPOSURE_IN1')}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                    fans.fan1 && !fans.fan2 && !fans.fan3
-                      ? 'bg-[#004ac6] text-white border-[#004ac6]'
-                      : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
-                  }`}
-                >
-                  {isThai ? '2. ดูดสารเข้า (เปิด IN1)' : '2. Exposure (IN1 Only)'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isUpdatingFans}
-                  onClick={() => handleSetThreeFans(true, false, true, 'STAGE3_CIRCULATE_IN1_G4')}
+                  onClick={() => handleSetThreeFans(true, false, true, 'STAGE2_EXPOSURE_PUSH_PULL')}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
                     fans.fan1 && !fans.fan2 && fans.fan3
                       ? 'bg-[#004ac6] text-white border-[#004ac6]'
                       : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
                   }`}
                 >
-                  {isThai ? '3. ดูดเข้า + พัดลมตัวที่ 3 (IN1 + GPIO4)' : '3. Exposure + Fan 3 (IN1 + GPIO4)'}
+                  {isThai ? '2. ดูดสารเข้า Chamber 2 (ห้องวางสาร + ดูดเข้า)' : '2. Push-Pull Exposure (Sample + Intake)'}
                 </button>
                 <button
                   type="button"
@@ -1537,7 +1525,7 @@ export default function DataCollection() {
                       : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                   }`}
                 >
-                  {isThai ? '4. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)' : '4. Purge Exhaust (All 3 ON)'}
+                  {isThai ? '3. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)' : '3. Purge Exhaust (All 3 ON)'}
                 </button>
                 <button
                   type="button"
@@ -1561,30 +1549,30 @@ export default function DataCollection() {
                 {[
                   {
                     key: 'fan1',
-                    pin: 'GPIO 25',
-                    titleTh: 'พัดลมตัวที่ 1 (IN1 — ดูดเข้า)',
-                    titleEn: 'Fan 1 (IN1 — Transfer / Intake)',
-                    descTh: 'ดูดมวลไอระเหยเข้าสู่ห้องเซนเซอร์ (นาทีที่ 03:30–10:00)',
-                    descEn: 'Draws chemical vapor into sensor chamber',
+                    pin: 'Chamber 1',
+                    titleTh: 'พัดลมห้องวางสาร (Chamber 1)',
+                    titleEn: 'Sample Chamber Fan (Ch.1)',
+                    descTh: 'ดันไอสารเคมีจากห้องวางสาร (Chamber 1) เข้าสู่ท่อเชื่อม',
+                    descEn: 'Pushes chemical vapor from Chamber 1 toward Chamber 2',
                     active: fans.fan1,
                   },
                   {
-                    key: 'fan2',
-                    pin: 'GPIO 26',
-                    titleTh: 'พัดลมตัวที่ 2 (IN2 — ระบายออก)',
-                    titleEn: 'Fan 2 (IN2 — Exhaust Stack)',
-                    descTh: 'ดูดไล่ไอสารเคมีทิ้งออกนอกกล่อง (นาทีที่ 10:00–22:00)',
-                    descEn: 'Purges chemical vapor out of chamber',
-                    active: fans.fan2,
+                    key: 'fan3',
+                    pin: 'Chamber 2 · Intake',
+                    titleTh: 'พัดลมดูดเข้าห้องเซนเซอร์ (Chamber 2)',
+                    titleEn: 'Sensor Chamber Intake Fan (Ch.2)',
+                    descTh: 'ดูดไอสารเคมีจากท่อเชื่อมเข้ามาในห้องเซนเซอร์ (ทำงานคู่กับห้องวางสาร)',
+                    descEn: 'Pulls chemical vapor into Chamber 2 across the sensor array',
+                    active: fans.fan3,
                   },
                   {
-                    key: 'fan3',
-                    pin: 'GPIO 4',
-                    titleTh: 'พัดลมตัวที่ 3 (IN3 — พัดลมเสริม GPIO 4)',
-                    titleEn: 'Fan 3 (IN3 — Auxiliary Fan GPIO 4)',
-                    descTh: 'พัดลมตัวที่ 3 สำหรับช่วยกระจายไอสารหรือช่วยเร่งระบายอากาศ',
-                    descEn: 'Third fan on GPIO 4 for circulation / auxiliary purge',
-                    active: fans.fan3,
+                    key: 'fan2',
+                    pin: 'Chamber 2 · Exhaust',
+                    titleTh: 'พัดลมเป่าออก / ระบายทิ้ง (Chamber 2)',
+                    titleEn: 'Chamber 2 Exhaust / Purge Fan',
+                    descTh: 'ดูดไล่ไอสารเคมีออกจากห้องเซนเซอร์ทิ้งไปภายนอก (Purge)',
+                    descEn: 'Purges chemical vapor out of the sensor chamber to exhaust',
+                    active: fans.fan2,
                   },
                 ].map((item) => (
                   <div
