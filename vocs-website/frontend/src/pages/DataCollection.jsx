@@ -352,6 +352,11 @@ export default function DataCollection() {
     };
   }, []);
 
+  const formatTimer = (totalSec) => {
+    const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  };
+
   function selectAutoPreset(presetKey) {
     setAutoPreset(presetKey);
     if (presetKey === 'standard') {
