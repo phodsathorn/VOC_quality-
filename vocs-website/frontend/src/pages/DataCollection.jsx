@@ -926,7 +926,7 @@ export default function DataCollection() {
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#8B5CF6]" />
                     <span className="text-[12px] font-semibold text-[#131b2e]">
-                      MiCS-5524 <span className="text-[#505f76] font-normal">(CO)</span>
+                      MiCS-6814 <span className="text-[#505f76] font-normal">(CO)</span>
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">

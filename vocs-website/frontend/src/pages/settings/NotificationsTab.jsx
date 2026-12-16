@@ -10,6 +10,7 @@ export default function NotificationsTab({
   setTelegramConfig,
   emailConfig,
   setEmailConfig,
+  smtpConfigured = false,
   setHasChanges,
 }) {
   const { t, lang } = useLanguage();
@@ -17,8 +18,41 @@ export default function NotificationsTab({
   const [showSecret, setShowSecret] = useState(false);
   const [testStatus, setTestStatus] = useState(null); // { type: 'ok' | 'error', msg: string }
   const [testing, setTesting] = useState(false);
+  const [emailTestStatus, setEmailTestStatus] = useState(null);
+  const [testingEmail, setTestingEmail] = useState(false);
 
   const isLineConfigured = Boolean(lineConfig.token?.trim() && lineConfig.groupId?.trim());
+
+  const handleTestEmail = async () => {
+    setEmailTestStatus(null);
+    const trimmedRecipients = (emailConfig.recipients || '').trim();
+    if (!trimmedRecipients) {
+      setEmailTestStatus({
+        type: 'error',
+        msg: lang === 'TH'
+          ? 'กรุณาระบุอีเมลผู้รับก่อนส่งทดสอบ'
+          : 'Please enter at least one recipient email before sending a test.',
+      });
+      return;
+    }
+    setTestingEmail(true);
+    try {
+      const res = await apiClient.post('/api/email/test', {
+        recipients: trimmedRecipients,
+      });
+      setEmailTestStatus({
+        type: 'ok',
+        msg: res?.message || (lang === 'TH' ? 'ส่งอีเมลทดสอบสำเร็จ ✓' : 'Test email sent successfully ✓'),
+      });
+    } catch (err) {
+      setEmailTestStatus({
+        type: 'error',
+        msg: err.message || (lang === 'TH' ? 'ไม่สามารถส่งอีเมลทดสอบได้' : 'Could not send test email.'),
+      });
+    } finally {
+      setTestingEmail(false);
+    }
+  };
 
   const handleTestNotification = async () => {
     setTestStatus(null);
@@ -257,9 +291,17 @@ export default function NotificationsTab({
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center shrink-0 whitespace-nowrap px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold uppercase tracking-wider">
+          <span
+            className={`inline-flex items-center shrink-0 whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider ${
+              smtpConfigured && emailConfig.recipients?.trim()
+                ? 'bg-emerald-50 text-emerald-700'
+                : 'bg-amber-50 text-amber-700'
+            }`}
+          >
             {emailConfig.recipients?.trim()
-              ? (lang === 'TH' ? 'บันทึกไว้ (ยังไม่เชื่อม SMTP)' : 'Stored (No SMTP)')
+              ? (smtpConfigured
+                  ? (lang === 'TH' ? 'เชื่อมต่อ SMTP แล้ว' : 'SMTP Connected')
+                  : (lang === 'TH' ? 'บันทึกไว้ (ยังไม่เชื่อม SMTP)' : 'Stored (No SMTP)'))
               : (lang === 'TH' ? 'ยังไม่ตั้งค่า' : 'Not configured')}
           </span>
         </div>
@@ -269,15 +311,26 @@ export default function NotificationsTab({
             <label className="text-[12px] text-[#505f76] font-medium">
               {t('recipients', 'Recipients (comma separated)')}
             </label>
-            <input
-              type="text"
-              value={emailConfig.recipients}
-              onChange={(e) => {
-                setEmailConfig({ ...emailConfig, recipients: e.target.value });
-                setHasChanges(true);
-              }}
-              className="w-full h-10 px-3 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={emailConfig.recipients}
+                onChange={(e) => {
+                  setEmailConfig({ ...emailConfig, recipients: e.target.value });
+                  setHasChanges(true);
+                }}
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20"
+              />
+              <button
+                type="button"
+                disabled={testingEmail}
+                onClick={handleTestEmail}
+                className="px-3.5 h-10 shrink-0 rounded-xl border border-[#c3c6d7] hover:bg-[#eaedff] text-[#131b2e] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {emailTestStatus?.type === 'ok' ? <Check size={15} className="text-emerald-600" /> : <Send size={15} />}
+                <span>{testingEmail ? (lang === 'TH' ? 'กำลังส่ง...' : 'Sending...') : t('sendTest', 'Send Test')}</span>
+              </button>
+            </div>
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-[12px] text-[#505f76] font-medium">
@@ -290,7 +343,8 @@ export default function NotificationsTab({
                   setEmailConfig({ ...emailConfig, interval: e.target.value });
                   setHasChanges(true);
                 }}
-                className="w-full h-10 pl-3 pr-9 py-0 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer appearance-none leading-[2.5rem]"
+                style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
+                className="w-full h-10 pl-3 pr-9 py-0 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer appearance-none bg-none"
               >
                 <option value="Immediate (Real-time)">{t('immediateRealtime', 'Immediate (Real-time)')}</option>
                 <option value="Hourly Summary">{t('hourlySummary', 'Hourly Summary')}</option>
@@ -299,6 +353,18 @@ export default function NotificationsTab({
               <ChevronDown size={16} className="pointer-events-none absolute right-3 text-[#505f76]" />
             </div>
           </div>
+          {emailTestStatus && (
+            <div
+              className={`md:col-span-2 p-2.5 rounded-xl text-[12px] font-medium flex items-center gap-2 ${
+                emailTestStatus.type === 'error'
+                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              }`}
+            >
+              {emailTestStatus.type === 'error' ? <AlertCircle size={15} className="shrink-0" /> : <Check size={15} className="shrink-0" />}
+              <span>{emailTestStatus.msg}</span>
+            </div>
+          )}
         </div>
       </div>
     </div>

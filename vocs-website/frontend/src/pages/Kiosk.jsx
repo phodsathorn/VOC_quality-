@@ -269,6 +269,7 @@ export default function Kiosk() {
   const tvocWarn = data?.probe_statuses?.tvoc?.warn ?? settingsThresholds?.tvoc?.warn ?? 200;
   const tvocCrit = data?.probe_statuses?.tvoc?.critical ?? settingsThresholds?.tvoc?.crit ?? 400;
   const pm25Warn = data?.probe_statuses?.pm25?.warn ?? settingsThresholds?.pm25?.warn ?? 35;
+  const pm25Crit = data?.probe_statuses?.pm25?.critical ?? settingsThresholds?.pm25?.crit ?? 75;
   const eco2Warn = data?.probe_statuses?.eco2?.warn ?? settingsThresholds?.eco2?.warn ?? 1500;
 
   const tvocVal = rawTvoc != null ? Math.round(rawTvoc) : null;
@@ -299,6 +300,19 @@ export default function Kiosk() {
       : tvocVal >= tvocWarn
         ? 'warning'
         : 'normal';
+  const pm25Status = isPm25Fault
+    ? 'fault'
+    : !isSensorAvailable || pm25Val == null
+      ? 'stale'
+      : pm25Val >= pm25Crit
+        ? 'critical'
+        : pm25Val >= pm25Warn
+          ? 'warning'
+          : 'normal';
+  const showDemoControls = Boolean(
+    import.meta.env.DEV ||
+      (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1')
+  );
   const tempStatus = !isSensorAvailable || tempVal == null
     ? 'stale'
     : (tempVal < 20 || tempVal > 32)
@@ -345,7 +359,8 @@ export default function Kiosk() {
     <div className="w-full min-h-screen bg-[#faf8ff] flex flex-col justify-start px-4 md:px-6 pt-4 pb-10">
       <div className="flex flex-col w-full max-w-7xl mx-auto select-none gap-6">
 
-        {/* ── Demo / Simulation Mode State Switcher ── */}
+        {/* ── Demo / Simulation Mode State Switcher (DEV or ?demo=1 only) ── */}
+        {showDemoControls && (
         <div className="w-full flex items-center justify-between bg-white/80 backdrop-blur rounded-2xl p-2.5 shadow-sm border border-[#e2e8f0]/60 flex-wrap gap-2">
           <div className="flex items-center gap-2 px-3">
             <Sliders size={20} className="text-[#004ac6]" />
@@ -438,6 +453,7 @@ export default function Kiosk() {
             )}
           </div>
         </div>
+        )}
 
         {/* ── Top Section: Status Banner Card ── */}
         <div className={`w-full rounded-3xl shadow-sm p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-5 transition-all border ${
@@ -592,17 +608,13 @@ export default function Kiosk() {
                 {isThai ? 'ฝุ่นละอองละเอียด (PM2.5)' : 'Fine Particulate (PM2.5)'}
               </span>
               <span className={`px-3 py-1 rounded-full text-[13px] font-bold ${
-                isPm25Fault
+                pm25Status === 'fault'
                   ? 'bg-rose-100 text-rose-700'
-                  : !isSensorAvailable
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-[#dcfce7] text-[#16a34a]'
+                  : statusBadgeClass(pm25Status)
               }`}>
-                {isPm25Fault
+                {pm25Status === 'fault'
                   ? (isThai ? 'เซนเซอร์มีปัญหา' : 'Sensor Fault')
-                  : !isSensorAvailable
-                    ? (isThai ? 'ข้อมูลค้าง' : 'Stale')
-                    : (isThai ? 'ปกติ' : 'Normal')}
+                  : statusBadgeLabel(pm25Status)}
               </span>
             </div>
             <div className="relative w-44 h-44 flex items-center justify-center my-1">
@@ -617,7 +629,13 @@ export default function Kiosk() {
                   strokeWidth="14"
                 />
                 <circle
-                  className={isPm25Fault ? 'text-rose-500' : 'text-[#2563eb]'}
+                  className={
+                    pm25Status === 'fault' || pm25Status === 'critical'
+                      ? 'text-rose-500'
+                      : pm25Status === 'warning'
+                        ? 'text-amber-500'
+                        : 'text-[#2563eb]'
+                  }
                   cx="100"
                   cy="100"
                   fill="none"

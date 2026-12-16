@@ -19,6 +19,19 @@ test('formatOfflineDuration formats seconds, minutes, hours, and days accurately
   assert.equal(formatOfflineDuration(93600, false), '1d 2h');
 });
 
+test('resolved Thai offline duration translates นาที/วินาที cleanly without วิm corruption', () => {
+  const alert = {
+    id: 99,
+    box_id: 'BOX-001',
+    status: 'Resolved',
+    message: '⚠️ กล่องตรวจจับ BOX-001 ขาดการเชื่อมต่อ (Offline นาน 2 นาที 32 วินาที)',
+  };
+  assert.equal(
+    formatOfflineAlertMessage(alert, { isThai: false }),
+    '⚠️ Sensor Box BOX-001 disconnected (Offline for 2m 32s)'
+  );
+});
+
 test('open offline alert ticks live from offline_since and translates cleanly to EN', () => {
   const since = '2026-12-01T13:00:00.000Z';
   const alert = {

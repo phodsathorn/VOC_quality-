@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Depends, Header, Query
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Depends, Header, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel
@@ -2132,6 +2132,47 @@ class SystemConfigUpdateBody(BaseModel):
     generalConfig: Optional[dict] = None
 
 
+def _is_smtp_configured() -> bool:
+    return bool(
+        (os.getenv("SMTP_HOST") or "").strip()
+        and (os.getenv("SMTP_USER") or "").strip()
+        and (os.getenv("SMTP_PASS") or "").strip()
+    )
+
+
+def _send_smtp_email_sync(recipients: list[str], subject: str, body_text: str) -> None:
+    import smtplib
+    from email.message import EmailMessage
+
+    host = (os.getenv("SMTP_HOST") or "").strip()
+    port = int((os.getenv("SMTP_PORT") or "587").strip())
+    user = (os.getenv("SMTP_USER") or "").strip()
+    password = (os.getenv("SMTP_PASS") or "").strip()
+    sender = (os.getenv("SMTP_FROM") or user).strip()
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = ", ".join(recipients)
+    msg.set_content(body_text)
+
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+            server.login(user, password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(user, password)
+            server.send_message(msg)
+
+
+class EmailTestBody(BaseModel):
+    recipients: Optional[str] = None
+
+
 @app.get("/api/settings/config")
 async def get_system_settings_config(
     current_user: dict = Depends(require_roles("admin", "engineer")),
@@ -2151,6 +2192,7 @@ async def get_system_settings_config(
         "status": "ok",
         "config": _mask_sensitive_config(_SYSTEM_CONFIG_STATE),
         "active_thresholds": THRESHOLDS,
+        "smtp_configured": _is_smtp_configured(),
     }
 
 
@@ -2212,6 +2254,65 @@ async def update_system_settings_config(
         "status": "saved",
         "config": _mask_sensitive_config(_SYSTEM_CONFIG_STATE),
         "active_thresholds": THRESHOLDS,
+        "smtp_configured": _is_smtp_configured(),
+    }
+
+
+@app.post("/api/email/test")
+async def test_email_notification(
+    body: Optional[EmailTestBody] = Body(default=None),
+    current_user: dict = Depends(require_roles("admin", "engineer")),
+):
+    """ส่งอีเมลทดสอบผ่าน SMTP (ใช้ค่า SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS บน Server)"""
+    raw_recipients = (body.recipients if body and body.recipients else "") or (
+        (_SYSTEM_CONFIG_STATE.get("emailConfig") or {}).get("recipients") or ""
+    )
+    recipients = [r.strip() for r in raw_recipients.split(",") if r.strip()]
+    email_re = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    invalid = [r for r in recipients if not email_re.match(r)]
+    if not recipients:
+        raise HTTPException(
+            status_code=400,
+            detail="กรุณาระบุอีเมลผู้รับอย่างน้อย 1 รายการก่อนส่งทดสอบ (Please enter at least one recipient email).",
+        )
+    if invalid:
+        raise HTTPException(
+            status_code=400,
+            detail=f"รูปแบบอีเมลไม่ถูกต้อง: {', '.join(invalid)}",
+        )
+    if not _is_smtp_configured():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "ยังไม่ได้ตั้งค่า SMTP บนเซิร์ฟเวอร์ — กรุณาเพิ่ม Environment Variables "
+                "SMTP_HOST (เช่น smtp.gmail.com), SMTP_PORT (587), SMTP_USER และ SMTP_PASS (Gmail App Password) บน Render"
+            ),
+        )
+
+    now_th = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M:%S ICT")
+    subject = "[VOC / E-Nose] Test Alert Email Verification"
+    body_text = (
+        "This is a test notification from the VOC / E-Nose Telemetry Platform.\n\n"
+        f"Triggered by: {current_user.get('username', 'admin')}\n"
+        f"Timestamp: {now_th}\n"
+        f"Recipients: {', '.join(recipients)}\n\n"
+        "SMTP email delivery is configured and working properly."
+    )
+    try:
+        await asyncio.to_thread(_send_smtp_email_sync, recipients, subject, body_text)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"SMTP send failed: {e}")
+
+    await log_activity(
+        "NOTIFICATION",
+        "TEST_EMAIL",
+        "SUCCESS",
+        f"Sent test email to {', '.join(recipients)} by {current_user.get('username', 'admin')}",
+    )
+    return {
+        "status": "ok",
+        "recipients": recipients,
+        "message": f"ส่งอีเมลทดสอบไปยัง {', '.join(recipients)} สำเร็จ ✓",
     }
 
 
@@ -2807,19 +2908,31 @@ async def get_dashboard_history(box_id: str = "BOX-001", range: str = "1h"):
     pool = await get_pool()
     if not pool:
         return []
-    range_map = {"15m": "15 minutes", "1h": "1 hour", "24h": "24 hours"}
-    interval = range_map.get(range, "1 hour")
+    range_map = {"15m": ("15 minutes", 60), "1h": ("1 hour", 60), "24h": ("24 hours", 300)}
+    interval, bucket_sec = range_map.get(range, ("1 hour", 60))
     rows = await pool.fetch(
         f"""
-        SELECT to_char(recorded_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS time,
-               tvoc, pm25
+        SELECT
+            to_char(to_timestamp(floor(extract(epoch FROM recorded_at) / {bucket_sec}) * {bucket_sec}) AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS time,
+            to_timestamp(floor(extract(epoch FROM recorded_at) / {bucket_sec}) * {bucket_sec}) AS recorded_at,
+            ROUND(AVG(tvoc)::numeric, 2)::float AS tvoc,
+            ROUND(AVG(pm25)::numeric, 2)::float AS pm25
         FROM sensor_readings
         WHERE box_id = $1 AND recorded_at >= NOW() - INTERVAL '{interval}'
-        ORDER BY recorded_at ASC
+        GROUP BY 1, 2
+        ORDER BY 2 ASC
         """,
         box_id,
     )
-    return [dict(r) for r in rows]
+    return [
+        {
+            "time": r["time"],
+            "recorded_at": r["recorded_at"].isoformat() if r["recorded_at"] else None,
+            "tvoc": r["tvoc"],
+            "pm25": r["pm25"],
+        }
+        for r in rows
+    ]
 
 
 # ==================================================================
@@ -3566,14 +3679,28 @@ async def _fetch_export_records(box_id: Optional[str] = None, session_id: Option
             if box_id:
                 vals.append(box_id)
                 where_clauses.append(f"sr.box_id = ${len(vals)}")
+            bkk_tz = timezone(timedelta(hours=7))
             if date_from:
-                vals.append(date_from.strip())
+                s_from = date_from.strip()
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s_from):
+                    y, m, d = (int(p) for p in s_from.split("-"))
+                    dt_from_val = datetime(y, m, d, 0, 0, 0, 0, tzinfo=bkk_tz)
+                else:
+                    dt_from_val = datetime.fromisoformat(s_from.replace("Z", "+00:00").replace(" ", "T", 1))
+                    if dt_from_val.tzinfo is None:
+                        dt_from_val = dt_from_val.replace(tzinfo=bkk_tz)
+                vals.append(dt_from_val)
                 where_clauses.append(f"sr.recorded_at >= ${len(vals)}::timestamptz")
             if date_to:
-                dt_to = date_to.strip()
-                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt_to):
-                    dt_to = f"{dt_to} 23:59:59.999999"
-                vals.append(dt_to)
+                s_to = date_to.strip()
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s_to):
+                    y, m, d = (int(p) for p in s_to.split("-"))
+                    dt_to_val = datetime(y, m, d, 23, 59, 59, 999999, tzinfo=bkk_tz)
+                else:
+                    dt_to_val = datetime.fromisoformat(s_to.replace("Z", "+00:00").replace(" ", "T", 1))
+                    if dt_to_val.tzinfo is None:
+                        dt_to_val = dt_to_val.replace(tzinfo=bkk_tz)
+                vals.append(dt_to_val)
                 where_clauses.append(f"sr.recorded_at <= ${len(vals)}::timestamptz")
 
             where_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
@@ -3774,6 +3901,8 @@ def _calculate_maintenance_view():
             "noise": noise,
             "hi": hi,
             "rul": rul,
+            "lastCalDaysAgo": st["lastCalDaysAgo"],
+            "nextCalDays": max(0, meta["calInterval"] - st["lastCalDaysAgo"]),
             "lastCal": f"{st['lastCalDaysAgo']} วันที่แล้ว",
             "nextCal": f"ในอีก {max(0, meta['calInterval'] - st['lastCalDaysAgo'])} วัน",
             "calOverdue": cal_overdue,

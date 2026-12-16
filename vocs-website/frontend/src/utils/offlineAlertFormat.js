@@ -107,8 +107,8 @@ export function formatOfflineAlertMessage(alert, { nowMs = Date.now(), isThai = 
       const normalizedDur = durationParen[1]
         .replace(/\s*วัน\s*/g, 'd ')
         .replace(/\s*ชม\.\s*/g, 'h ')
-        .replace(/\s*นาที\s*/g, 'm ')
         .replace(/\s*วินาที\s*/g, 's')
+        .replace(/\s*นาที\s*/g, 'm ')
         .trim();
       return `⚠️ Sensor Box ${boxId} disconnected (Offline for ${normalizedDur})`;
     }

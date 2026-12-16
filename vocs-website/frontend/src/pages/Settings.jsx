@@ -109,11 +109,15 @@ export default function Settings() {
 
   // Tab 5: General System Config
   const [generalConfig, setGeneralConfig] = useState(() => cached?.generalConfig || DEFAULT_GENERAL_CONFIG);
+  const [smtpConfigured, setSmtpConfigured] = useState(false);
 
   // Load persisted settings from Backend PostgreSQL on mount
   const fetchSystemConfig = useCallback(async () => {
     try {
       const res = await apiClient.get('/api/settings/config');
+      if (typeof res?.smtp_configured === 'boolean') {
+        setSmtpConfigured(res.smtp_configured);
+      }
       const cfg = res?.config;
       if (cfg && cfg.updated_at) {
         if (cfg.thresholds) setThresholds(cfg.thresholds);
@@ -356,6 +360,7 @@ export default function Settings() {
           setTelegramConfig={setTelegramConfig}
           emailConfig={emailConfig}
           setEmailConfig={setEmailConfig}
+          smtpConfigured={smtpConfigured}
           setHasChanges={setHasChanges}
         />
       )}

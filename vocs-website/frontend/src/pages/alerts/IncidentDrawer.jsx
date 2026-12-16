@@ -4,6 +4,18 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatOfflineAlertMessage, isOfflineAlert } from '../../utils/offlineAlertFormat';
 
+function getAlertUnit(text) {
+  const upper = String(text || '').trim().toUpperCase();
+  if (upper.startsWith('PM25') || upper.startsWith('PM2.5') || upper.startsWith('PM10')) return 'µg/m³';
+  if (upper.startsWith('TVOC')) return 'ppb';
+  if (upper.startsWith('ECO2') || upper.startsWith('CO2')) return 'ppm';
+  if (upper.startsWith('MICS') || upper.startsWith('NO2') || upper.startsWith('NH3')) return 'mV';
+  if (upper.startsWith('MQ2') || upper.startsWith('MQ3') || upper.startsWith('MQ8') || upper.startsWith('MQ135')) return 'ADC';
+  if (upper.startsWith('TEMP')) return '°C';
+  if (upper.startsWith('RH') || upper.startsWith('HUM')) return '%RH';
+  return '';
+}
+
 export function formatAlertCondition(incident, { nowMs, isThai }) {
   if (!incident) return '';
   if (isOfflineAlert(incident)) {
@@ -11,16 +23,18 @@ export function formatAlertCondition(incident, { nowMs, isThai }) {
   }
   let text = incident.condition || incident.message || '';
   if (!isThai) {
+    const unit = getAlertUnit(text);
+    const unitSuffix = unit ? ` ${unit})` : ')';
     if (text.includes('สูงเกินวิกฤต')) {
       text = text
         .replace('สูงเกินวิกฤต:', 'Critical:')
         .replace('(เกณฑ์', '(Threshold')
-        .replace(')', ' ppb)');
+        .replace(/\)$/, unitSuffix);
     } else if (text.includes('สูงเกินปกติ')) {
       text = text
         .replace('สูงเกินปกติ:', 'Elevated:')
         .replace('(เกณฑ์', '(Threshold')
-        .replace(')', ' ppb)');
+        .replace(/\)$/, unitSuffix);
     } else if (text.includes('AI ตรวจพบ')) {
       text = text.replace('AI ตรวจพบ', 'AI detected');
     }

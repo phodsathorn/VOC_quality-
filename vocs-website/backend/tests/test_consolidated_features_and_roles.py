@@ -272,15 +272,17 @@ class TestConsolidatedFeaturesAndRoles(unittest.IsolatedAsyncioTestCase):
                 params={"box_id": "BOX-001", "date_from": "2026-12-01", "date_to": "2026-12-08"},
             )
             self.assertEqual(res.status, 200, res.text)
+            from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+            expected_end = _dt(2026, 12, 8, 23, 59, 59, 999999, tzinfo=_tz(_td(hours=7)))
             self.assertIn("percentile_cont(0.95)", captured["sql"])
-            self.assertIn("2026-12-08 23:59:59.999999", captured["args"])
+            self.assertIn(expected_end, captured["args"])
             row = res.json[0]
             self.assertEqual(row["p95"], 230.0)
             self.assertTrue(row["is_warning"])
 
-            # Verify _fetch_export_records date_to includes full day
+            # Verify _fetch_export_records date_to includes full day as tz-aware datetime
             await main._fetch_export_records(box_id="BOX-001", date_from="2026-12-01", date_to="2026-12-08")
-            self.assertIn("2026-12-08 23:59:59.999999", captured["args"])
+            self.assertIn(expected_end, captured["args"])
 
     # ------------------------------------------------------------------
     # 4. Maintenance: filter components, calibrate standard, work orders

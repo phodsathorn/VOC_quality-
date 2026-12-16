@@ -8,7 +8,7 @@ Downsampled Long-term Trends & Daily Air Quality Aggregation:
 - GET /api/air-quality/daily
 """
 import csv
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import html
 import io
@@ -37,11 +37,37 @@ def _get_thresholds(thresholds_getter=None) -> dict:
     }
 
 
+BANGKOK_TZ = timezone(timedelta(hours=7))
+
+
 def _normalize_date_to(date_to: str) -> str:
     s = date_to.strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
         return f"{s} 23:59:59.999999"
     return s
+
+
+def _parse_timestamptz(raw: str, *, end_of_day: bool = False) -> datetime:
+    """Parse YYYY-MM-DD or ISO-8601 string into timezone-aware datetime for asyncpg $N::timestamptz."""
+    s = raw.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        y, m, d = (int(p) for p in s.split("-"))
+        if end_of_day:
+            return datetime(y, m, d, 23, 59, 59, 999999, tzinfo=BANGKOK_TZ)
+        return datetime(y, m, d, 0, 0, 0, 0, tzinfo=BANGKOK_TZ)
+    normalized = s.replace("Z", "+00:00").replace(" ", "T", 1)
+    dt = datetime.fromisoformat(normalized)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=BANGKOK_TZ)
+    return dt
+
+
+def _parse_date(raw: str, fallback: date) -> date:
+    """Parse YYYY-MM-DD string into Python date for asyncpg $N::date."""
+    try:
+        return date.fromisoformat(raw.strip()[:10])
+    except Exception:
+        return fallback
 
 
 def create_exports_router(
@@ -370,10 +396,10 @@ def create_exports_router(
                 where_clauses = ["box_id = $1"]
                 vals = [box_id]
                 if date_from and date_from.strip():
-                    vals.append(date_from.strip())
+                    vals.append(_parse_timestamptz(date_from, end_of_day=False))
                     where_clauses.append(f"recorded_at >= ${len(vals)}::timestamptz")
                 if date_to and date_to.strip():
-                    vals.append(_normalize_date_to(date_to))
+                    vals.append(_parse_timestamptz(date_to, end_of_day=True))
                     where_clauses.append(f"recorded_at <= ${len(vals)}::timestamptz")
 
                 where_str = " AND ".join(where_clauses)
@@ -488,7 +514,9 @@ def create_exports_router(
                     GROUP BY (recorded_at AT TIME ZONE 'Asia/Bangkok')::date
                     ORDER BY date ASC
                 """
-                rows = await pool.fetch(query, box_id, from_date, to_date)
+                from_dt = _parse_date(from_date, (now_th - timedelta(days=6)).date())
+                to_dt = _parse_date(to_date, now_th.date())
+                rows = await pool.fetch(query, box_id, from_dt, to_dt)
                 return [
                     {
                         "date": r["date"],

@@ -15,7 +15,7 @@ import CalibrationModal from './maintenance/CalibrationModal';
 
 export default function Maintenance() {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, isThai } = useLanguage();
   const [activeTab, setActiveTab] = useState('sensors'); // 'sensors' | 'workorders'
   const [expandedRow, setExpandedRow] = useState(null);
 
@@ -103,12 +103,16 @@ export default function Maintenance() {
         name: s.label || s.id,
         gasType: Array.isArray(s.measurands) ? s.measurands.join(', ') : (s.type || '—'),
         serial: s.pin || s.type || '—',
-        last: s.lastCal || '—',
+        last: typeof s.lastCalDaysAgo === 'number'
+          ? (isThai ? `${s.lastCalDaysAgo} วันที่แล้ว` : `${s.lastCalDaysAgo} days ago`)
+          : (s.lastCal || '—'),
         technician: s.lastCalibratedBy || s.technician || '—',
         drift: driftPct,
         spanGas: s.lastStandard || s.notes || '—',
         lastStandard: s.lastStandard || null,
-        next: s.nextCal || '—',
+        next: typeof s.nextCalDays === 'number'
+          ? (isThai ? `ในอีก ${s.nextCalDays} วัน` : `In ${s.nextCalDays} days`)
+          : (s.nextCal || '—'),
         status: isDueSoon ? 'Due soon' : 'Calibrated',
         isDueSoon,
         hi: s.hi,

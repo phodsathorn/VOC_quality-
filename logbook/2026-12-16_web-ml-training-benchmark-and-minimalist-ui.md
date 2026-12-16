@@ -72,3 +72,38 @@
   - เพิ่มคอลัมน์ `ota_firmwares.binary_data BYTEA` และ `maintenance_state.updated_at TIMESTAMPTZ` ใน migration `007` (รันอัตโนมัติตอนบูต)
   - บันทึก `.bin` ลง PostgreSQL ทุกครั้งที่ Upload และกู้คืนอัตโนมัติใน `POST /api/ota/rollback` (แก้ `strip_v=True`), `GET /api/ota/status`, และ `GET /api/ota/download` เพื่อให้ Rollback ทำงานได้ถาวรแม้ Render รีสตาร์ต Container
 - **QA Gate:** Backend `64/64` ผ่าน, Frontend `27/27` ผ่าน, `oxlint 0 errors`, `vite build ✓ built`
+
+---
+
+## อัปเดตเวลา 16:45 ICT (16 ธ.ค. 2026) — แก้บัคจริง 4 กลุ่มจาก Live Walkthrough + เพิ่มระบบทดสอบส่ง Email SMTP
+
+### 1. ข้อผิดพลาดที่พบและสาเหตุรากเหง้า (Root Cause Analysis)
+1. **หน้า `/history` และกราฟ 24 ชม. บน `/` ขึ้นว่าไม่มีข้อมูลย้อนหลัง:**
+   - **สาเหตุ 1 (`/api/readings/trends`, `/api/air-quality/daily`, `_fetch_export_records`):** โค้ดส่งสตริง `YYYY-MM-DD` เข้าพารามิเตอร์ `$N::timestamptz` และ `$N::date` ของ `asyncpg` ซึ่ง `asyncpg` บังคับรับ `datetime.datetime` / `datetime.date` จริงเท่านั้น ทำให้เกิด `DataError` และถูกจับคืน `[]`
+   - **สาเหตุ 2 (`/api/dashboard/history?range=24h`):** ดึงแถวดิบทุกเฟรมย้อนหลัง 24 ชม. โดยไม่มีการ Downsample (สูงถึง ~43,000 แถว) ทำให้โหลดช้าและหน่วงบนเบราว์เซอร์
+2. **หน้า `/alerts` DOM บวม + หน่วยผิด + คำปนภาษา:**
+   - `Alerts.jsx` ใช้ `Array.from({ length: totalPages })` เรนเดอร์ปุ่มเลขหน้าพร้อมกันทุกหน้า (3,959 ปุ่ม)
+   - `IncidentDrawer.jsx` ฮาร์ดโค้ด `.replace(')', ' ppb)')` กับทุกเซนเซอร์ ทำให้ `PM25` และ `MQ8` แสดงหน่วยเป็น `ppb` แทน `µg/m³` / `ADC`
+   - `offlineAlertFormat.js` แทนที่คำว่า `นาที` ก่อน `วินาที` ทำให้ `2 นาที 32 วินาที` เพี้ยนเป็น `2m 32 วิm`
+3. **หน้า `/kiosk`:**
+   - แถบ `Demo Mode:` แสดงค้างอยู่บนหน้า Production
+   - ป้ายสถานะ `Fine Particulate (PM2.5)` ฮาร์ดโค้ดสีเขียว `Normal` โดยไม่เช็คเกณฑ์ `pm25Warn` / `pm25Crit`
+4. **ความเรียบร้อย UI/i18n และ Email SMTP:**
+   - `DataCollection.jsx` พิมพ์ชื่อเซนเซอร์ `MiCS-5524 (CO)` แทน `MiCS-6814 (CO)`
+   - `NotificationsTab.jsx` มีลูกศร native ซ้อนกับไอคอน `ChevronDown` บน `<select>` และยังไม่มีปุ่มส่งอีเมลทดสอบ (`POST /api/email/test`)
+   - `Maintenance.jsx` แสดงข้อความ `70 วันที่แล้ว` / `ในอีก 20 วัน` เป็นภาษาไทยแม้เปิดโหมด EN
+
+### 2. การแก้ไขที่ดำเนินการ
+- **Backend (`routers/exports.py`, `main.py`):**
+  - เพิ่ม `_parse_timestamptz()` (Asia/Bangkok `+07:00`) และ `_parse_date()` ส่ง `datetime`/`date` จริงให้ `asyncpg` ใน `/api/readings/trends`, `/api/air-quality/daily`, และ `_fetch_export_records()`
+  - Downsample `/api/dashboard/history` เป็น Bucket 5 นาทีสำหรับ `24h` และ 1 นาทีสำหรับ `1h`/`15m` (ลดจาก ~43,000 แถวเหลือ ≤ 288 จุด)
+  - เพิ่ม `POST /api/email/test` (`Depends(require_roles("admin", "engineer"))`) ส่งอีเมลผ่าน `smtplib` ด้วย `asyncio.to_thread()` (ใช้ `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`) พร้อมส่งสถานะ `smtp_configured` ใน `/api/settings/config`
+  - ส่ง `lastCalDaysAgo` และ `nextCalDays` เป็นตัวเลขจาก `/api/maintenance/status`
+- **Frontend (`Alerts.jsx`, `IncidentDrawer.jsx`, `offlineAlertFormat.js`, `Kiosk.jsx`, `DataCollection.jsx`, `Maintenance.jsx`, `Settings.jsx`, `NotificationsTab.jsx`):**
+  - เปลี่ยน Pagination หน้า `/alerts` เป็นแบบย่อ (`1 … prev curr next … last` สูงสุด 7 ปุ่ม), แมพหน่วยตามเซนเซอร์จริง (`µg/m³`, `ppb`, `ppm`, `mV`, `ADC`), และสลับลำดับ replace `วินาที` ก่อน `นาที`
+  - ซ่อนแถบ `Demo Mode:` บน Production (แสดงเฉพาะ `DEV` หรือ `?demo=1`) และคำนวณสถานะ `pm25Status` (`Warning` / `Critical`) บน `/kiosk`
+  - แก้ `MiCS-6814 (CO)`, ลบลูกศรซ้อนบน `<select>`, แปล `lastCal`/`nextCal` ตามภาษา TH/EN, และเพิ่มปุ่ม `Send Test` สำหรับ Email Digest
+
+### 3. การตรวจสอบ (Verification & QA Gate)
+- **Frontend:** `28/28` tests pass, `oxlint 0 errors`, `vite build ✓ built`
+- **Backend:** เพิ่ม Regression Test `test_16_email_test_rbac_and_smtp_validation` และ `test_17_trends_date_parsing_returns_datetime_objects` (`66/66` tests)

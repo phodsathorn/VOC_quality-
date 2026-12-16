@@ -503,6 +503,57 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("model_path", res.json)
         self.assertEqual(res.json.get("artifact"), "voc_model.pkl")
 
+    async def test_16_email_test_rbac_and_smtp_validation(self):
+        """POST /api/email/test enforces RBAC (401/403), validates email, and uses async SMTP."""
+        import main as main_mod
+
+        # Anonymous -> 401
+        self.client.clear_auth_token()
+        r_anon = await self.client.post("/api/email/test", json_body={"recipients": "test@example.com"})
+        self.assertEqual(r_anon.status, 401)
+
+        # Viewer -> 403
+        viewer_tok = await self._login("viewer", "viewer1234")
+        self.client.set_auth_token(viewer_tok)
+        r_viewer = await self.client.post("/api/email/test", json_body={"recipients": "test@example.com"})
+        self.assertEqual(r_viewer.status, 403)
+
+        # Admin -> invalid email -> 400
+        admin_tok = await self._login("admin", "admin1234")
+        self.client.set_auth_token(admin_tok)
+        r_bad = await self.client.post("/api/email/test", json_body={"recipients": "not-an-email"})
+        self.assertEqual(r_bad.status, 400)
+
+        # Admin without SMTP env -> 400 with actionable SMTP_HOST message
+        with patch.dict(os.environ, {"SMTP_HOST": "", "SMTP_USER": "", "SMTP_PASS": ""}, clear=False):
+            r_no_smtp = await self.client.post("/api/email/test", json_body={"recipients": "nuchninrat@gmail.com"})
+            self.assertEqual(r_no_smtp.status, 400)
+            self.assertIn("SMTP_HOST", r_no_smtp.json.get("detail", ""))
+
+        # Admin with SMTP env + mocked sender -> 200
+        with patch.dict(
+            os.environ,
+            {"SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "587", "SMTP_USER": "bot@example.com", "SMTP_PASS": "apppass"},
+            clear=False,
+        ), patch.object(main_mod, "_send_smtp_email_sync") as mock_send:
+            r_ok = await self.client.post("/api/email/test", json_body={"recipients": "nuchninrat@gmail.com"})
+            self.assertEqual(r_ok.status, 200)
+            self.assertEqual(r_ok.json.get("recipients"), ["nuchninrat@gmail.com"])
+            mock_send.assert_called_once()
+
+    async def test_17_trends_date_parsing_returns_datetime_objects(self):
+        """routers/exports.py must pass real datetime/date objects to asyncpg ($N::timestamptz / $N::date)."""
+        from datetime import date, datetime
+        from routers.exports import _parse_date, _parse_timestamptz
+
+        dt_start = _parse_timestamptz("2026-12-16", end_of_day=False)
+        dt_end = _parse_timestamptz("2026-12-16", end_of_day=True)
+        self.assertIsInstance(dt_start, datetime)
+        self.assertIsNotNone(dt_start.tzinfo)
+        self.assertEqual((dt_start.hour, dt_start.minute, dt_start.second), (0, 0, 0))
+        self.assertEqual((dt_end.hour, dt_end.minute, dt_end.second), (23, 59, 59))
+        self.assertIsInstance(_parse_date("2026-12-16", date(2026, 1, 1)), date)
+
 
 if __name__ == "__main__":
     unittest.main()

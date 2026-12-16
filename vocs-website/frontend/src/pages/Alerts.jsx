@@ -641,18 +641,41 @@ export default function Alerts() {
               >
                 ‹
               </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                <button
-                  key={pageNum}
-                  type="button"
-                  onClick={() => setCurrentPage(pageNum)}
-                  className={`w-7 h-7 rounded-xl font-medium flex items-center justify-center transition-colors cursor-pointer ${
-                    safePage === pageNum ? 'bg-[#004ac6] text-white shadow-xs' : 'hover:bg-[#f2f3ff] text-[#131b2e]'
-                  }`}
-                >
-                  {pageNum}
-                </button>
-              ))}
+              {(() => {
+                const pages = [];
+                if (totalPages <= 7) {
+                  for (let i = 1; i <= totalPages; i += 1) pages.push(i);
+                } else {
+                  pages.push(1);
+                  if (safePage > 3) pages.push('ellipsis-start');
+                  const start = Math.max(2, safePage - 1);
+                  const end = Math.min(totalPages - 1, safePage + 1);
+                  for (let i = start; i <= end; i += 1) pages.push(i);
+                  if (safePage < totalPages - 2) pages.push('ellipsis-end');
+                  pages.push(totalPages);
+                }
+                return pages.map((item) =>
+                  typeof item === 'string' ? (
+                    <span
+                      key={item}
+                      className="px-1.5 h-7 inline-flex items-center justify-center text-[#737686] select-none"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setCurrentPage(item)}
+                      className={`min-w-7 px-1.5 h-7 rounded-xl font-medium flex items-center justify-center transition-colors cursor-pointer ${
+                        safePage === item ? 'bg-[#004ac6] text-white shadow-xs' : 'hover:bg-[#f2f3ff] text-[#131b2e]'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                );
+              })()}
               <button
                 type="button"
                 aria-label="Next page"
