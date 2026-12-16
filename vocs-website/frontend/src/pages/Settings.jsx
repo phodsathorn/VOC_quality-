@@ -178,7 +178,16 @@ export default function Settings() {
     };
     setToastError('');
     try {
-      await updateSettings(payload);
+      const saveRes = await updateSettings(payload);
+      const savedCfg = saveRes?.config;
+      if (savedCfg) {
+        if (savedCfg.thresholds) setThresholds(savedCfg.thresholds);
+        if (savedCfg.lineConfig) setLineConfig(savedCfg.lineConfig);
+        if (savedCfg.telegramConfig) setTelegramConfig(savedCfg.telegramConfig);
+        if (savedCfg.emailConfig) setEmailConfig(savedCfg.emailConfig);
+        if (savedCfg.sla) setSla(savedCfg.sla);
+        if (savedCfg.generalConfig) setGeneralConfig(savedCfg.generalConfig);
+      }
       await refreshSettings();
 
       setSaved(true);

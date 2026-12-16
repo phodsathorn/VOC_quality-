@@ -167,13 +167,13 @@ def create_ota_router(
                 await pool.execute("UPDATE ota_firmwares SET status = 'ARCHIVED' WHERE status = 'ACTIVE'")
                 await pool.execute(
                     """
-                    INSERT INTO ota_firmwares (version, filename, size_bytes, status, release_notes, sha256_checksum, signature_ecdsa, signed_by, is_signed)
-                    VALUES ($1, $2, $3, 'ACTIVE', $4, $5, $6, 'admin', TRUE)
+                    INSERT INTO ota_firmwares (version, filename, size_bytes, status, release_notes, sha256_checksum, signature_ecdsa, signed_by, is_signed, binary_data)
+                    VALUES ($1, $2, $3, 'ACTIVE', $4, $5, $6, 'admin', TRUE, $7)
                     ON CONFLICT (version) DO UPDATE SET
                         filename = $2, size_bytes = $3, status = 'ACTIVE', created_at = NOW(),
-                        sha256_checksum = $5, signature_ecdsa = $6, signed_by = 'admin', is_signed = TRUE
+                        sha256_checksum = $5, signature_ecdsa = $6, signed_by = 'admin', is_signed = TRUE, binary_data = $7
                     """,
-                    ver_clean, file.filename, len(content), f"Release v{ver_clean}", sha256_checksum, signature_ecdsa,
+                    ver_clean, file.filename, len(content), f"Release v{ver_clean}", sha256_checksum, signature_ecdsa, content,
                 )
                 await log_activity(
                     "OTA", "UPLOAD", "SUCCESS",
@@ -196,12 +196,31 @@ def create_ota_router(
         request: Request,
         _auth: bool = Depends(verify_admin_key),
     ):
-        """ถอยกลับ (Rollback) สู่เวอร์ชันก่อนหน้าทันทีใน 1-click"""
-        target_ver, target_file = _resolve_firmware_path(body.version, strip_v=False)
-        if not target_file.exists():
-            raise HTTPException(status_code=404, detail=f"ไม่พบไฟล์ไบนารีของเวอร์ชัน {target_ver} บนเซิร์ฟเวอร์")
+        """ถอยกลับ (Rollback) สู่เวอร์ชันก่อนหน้าทันทีใน 1-click (รองรับกู้คืนไฟล์ .bin จาก PostgreSQL BYTEA)"""
+        target_ver, target_file = _resolve_firmware_path(body.version, strip_v=True)
+        pool = await get_pool()
+        content = None
+        if target_file.exists():
+            content = target_file.read_bytes()
+        elif pool:
+            try:
+                db_row = await pool.fetchrow(
+                    "SELECT binary_data FROM ota_firmwares WHERE version = $1 AND binary_data IS NOT NULL",
+                    target_ver,
+                )
+                if db_row and db_row["binary_data"]:
+                    content = bytes(db_row["binary_data"])
+                    with open(target_file, "wb") as f_restore:
+                        f_restore.write(content)
+            except Exception as e:
+                print(f"[Rollback DB Binary Lookup Notice] {e}")
 
-        content = target_file.read_bytes()
+        if not content:
+            raise HTTPException(
+                status_code=404,
+                detail=f"ไม่พบไฟล์ไบนารีของเวอร์ชัน {target_ver} บนเซิร์ฟเวอร์ (กรุณาอัปโหลด .bin เวอร์ชันนี้ใหม่อีกครั้งเพื่อเก็บถาวรลงฐานข้อมูล)",
+            )
+
         with open(ota_bin_path, "wb") as f_dst:
             f_dst.write(content)
 
@@ -309,10 +328,48 @@ def create_ota_router(
                 print(f"[OTA Report Error] {e}")
         return {"status": "ok"}
 
+    async def _restore_active_ota_from_db():
+        """Restore latest ACTIVE OTA .bin + meta from PostgreSQL if ephemeral disk was wiped."""
+        if ota_bin_path.exists():
+            return load_ota_meta()
+        pool = await get_pool()
+        if not pool:
+            return load_ota_meta()
+        try:
+            row = await pool.fetchrow(
+                """
+                SELECT version, filename, size_bytes, sha256_checksum, signature_ecdsa, binary_data
+                FROM ota_firmwares
+                WHERE status = 'ACTIVE' AND binary_data IS NOT NULL
+                ORDER BY id DESC LIMIT 1
+                """
+            )
+            if row and row["binary_data"]:
+                content = bytes(row["binary_data"])
+                ver_clean, versioned_file = _resolve_firmware_path(row["version"], strip_v=True)
+                with open(versioned_file, "wb") as f_v:
+                    f_v.write(content)
+                with open(ota_bin_path, "wb") as f_l:
+                    f_l.write(content)
+                restored_meta = {
+                    "available": True,
+                    "version": ver_clean,
+                    "filename": row["filename"] or f"firmware_{ver_clean}.bin",
+                    "size": len(content),
+                    "sha256": row["sha256_checksum"] or hashlib.sha256(content).hexdigest(),
+                    "signature": row["signature_ecdsa"] or "",
+                    "signed_by": "System Admin (Root CA)",
+                }
+                save_ota_meta(restored_meta)
+                return restored_meta
+        except Exception as e:
+            print(f"[OTA DB Restore Notice] {e}")
+        return load_ota_meta()
+
     @router.get("/api/ota/status")
     async def get_ota_status(request: Request):
         """ส่งข้อมูลสถานะเฟิร์มแวร์ล่าสุดที่มีบน Cloud"""
-        meta = load_ota_meta()
+        meta = await _restore_active_ota_from_db()
         if meta.get("available") and ota_bin_path.exists():
             download_url = f"{str(request.base_url).rstrip('/')}/api/ota/download"
             if "onrender.com" in download_url and download_url.startswith("http://"):
@@ -324,9 +381,9 @@ def create_ota_router(
     @router.get("/api/ota/download")
     async def download_ota_firmware(_client_auth: dict = Depends(_verify_ota_client_auth)):
         """ESP32 ยิง GET มาโหลดไฟล์ไบนารี .bin พร้อมรับค่า Signed Headers"""
+        meta = await _restore_active_ota_from_db()
         if not ota_bin_path.exists():
             raise HTTPException(status_code=404, detail="No firmware available for OTA download")
-        meta = load_ota_meta()
         headers = {
             "X-Firmware-SHA256": meta.get("sha256", ""),
             "X-Firmware-Signature": meta.get("signature", ""),

@@ -44,3 +44,31 @@
 
 ## 4. Next Steps
 - Hand off to `@architect` for diff audit, live browser visual inspection (1440×900), and final approval before any git commit/push.
+
+---
+
+## อัปเดตเวลา 16:04 ICT (16 ธ.ค. 2026) — ผลทดสอบท่อ ML 8 สารแบบแยก Sandbox (ไม่ปนข้อมูลจริง)
+
+- **พื้นที่ทดสอบแยกเด็ดขาด:** `data/sandbox_sim_8classes/` (`README_SIMULATION_ONLY.md`, `sim_8classes_raw.csv`, `run_8class_sandbox_test.py`, `voc_edge_model.h`, `benchmark_report.json`) — ไม่เขียนลง PostgreSQL จริง และไม่ทับ `voc_model.pkl` จริง
+- **การล้างข้อมูลอัตโนมัติ (`ml_trainer.clean_sensor_dataframe`):**
+  - ข้อมูลดิบ `1,030 แถว` → ตัด Session `SUSPECT` ออก `40 แถว` เหลือ `990` → จับและตัดเฟรมเสียที่แทรกไว้ (`0 ADC / 0 mV / null`) ออกครบ **`30 / 30 แถว`** → ตัดขอบรอยต่อพัดลม (`10%` หัว-ท้าย × 24 sessions) ออก **`192 แถว`** → เหลือข้อมูลสะอาด **`768 แถว` (8 สาร × 96 แถว/สาร)**
+- **ผล Benchmark 4 โมเดล (`GroupKFold(5)` ตาม `session_id`):**
+  - `RandomForest` (Cloud): **Macro-F1 = `98.56%`**, Acc = `98.57%`, `187.4 ms` (**Winner**)
+  - `HistGradientBoosting` (Cloud): Macro-F1 = `97.64%`, Acc = `97.66%`, `3,530.6 ms`
+  - `MLP` (Cloud): Macro-F1 = `88.16%`, Acc = `88.28%`, `553.5 ms`
+  - `LogisticRegression` (Cloud + Edge): Macro-F1 = `87.42%`, Acc = `87.50%`, `24.3 ms`
+- **การยืนยันโค้ด ESP32 Edge AI (`voc_edge_model.h` ขนาด `5,217 bytes`):**
+  - คอมไพล์ผ่านด้วย `g++ -std=c++17 -Wall -Wextra` **0 warnings / 0 errors** และทำนายตรงกับ Python `scikit-learn` **`80 / 80` (100%)**
+- **เว็บจริง (`voc-quality.vercel.app/data-collection`):** กด `Stop sampling` ปิด Session อากาศสะอาด `SMP-2` (`AMBIENT`) เรียบร้อย เก็บ `SMP-1` และ `SMP-2` ไว้อย่างสมบูรณ์ (`0` console/HTTP errors)
+
+---
+
+## อัปเดตเวลา 16:25 ICT (16 ธ.ค. 2026) — แก้บัคบันทึก Settings ไม่ลง DB + เก็บไฟล์ OTA `.bin` ถาวรลง PostgreSQL (`BYTEA`)
+
+- **`PUT /api/settings/config` (`main.py`, `Settings.jsx`):**
+  - ลบการกลืน DB Exception (เดิมจับ `except Exception` แล้วคืน `200 OK` ทำให้หน้าเว็บขึ้น "บันทึกแล้ว" แต่พอรีเฟรชค่าหายกลับเป็นของเก่า) เปลี่ยนเป็นคืน HTTP `500` ทันทีหาก DB มีปัญหา + ใช้ `json.dumps(..., default=str)`
+  - เพิ่ม `no2`, `nh3` เข้า `_sync_thresholds_from_config()` และให้ `Settings.jsx` อัปเดต state จากผลตอบกลับของ Server ทันทีหลังกด Save
+- **OTA Binary Persistence & Rollback (`routers/ota.py`, `migrations/007_ota_binary_persistence.sql`):**
+  - เพิ่มคอลัมน์ `ota_firmwares.binary_data BYTEA` และ `maintenance_state.updated_at TIMESTAMPTZ` ใน migration `007` (รันอัตโนมัติตอนบูต)
+  - บันทึก `.bin` ลง PostgreSQL ทุกครั้งที่ Upload และกู้คืนอัตโนมัติใน `POST /api/ota/rollback` (แก้ `strip_v=True`), `GET /api/ota/status`, และ `GET /api/ota/download` เพื่อให้ Rollback ทำงานได้ถาวรแม้ Render รีสตาร์ต Container
+- **QA Gate:** Backend `64/64` ผ่าน, Frontend `27/27` ผ่าน, `oxlint 0 errors`, `vite build ✓ built`

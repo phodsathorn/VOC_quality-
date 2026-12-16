@@ -273,7 +273,7 @@ def _merge_preserving_masked_secrets(existing: Optional[dict], incoming: dict) -
 def _sync_thresholds_from_config(cfg: dict):
     """อัปเดตตัวแปร THRESHOLDS ของระบบตรวจจับ Alert ให้ตรงกับค่าที่ผู้ใช้ตั้งในหน้า Settings ทันที"""
     th = cfg.get("thresholds") or {}
-    for key in ("tvoc", "pm25", "eco2", "mq3", "mq135", "mq2", "mq8", "mics"):
+    for key in ("tvoc", "pm25", "eco2", "mq3", "mq135", "mq2", "mq8", "mics", "no2", "nh3"):
         item = th.get(key)
         if isinstance(item, dict):
             w = item.get("warn")
@@ -2192,10 +2192,14 @@ async def update_system_settings_config(
                 VALUES ('system_config', $1::jsonb, NOW())
                 ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
                 """,
-                json.dumps(_SYSTEM_CONFIG_STATE),
+                json.dumps(_SYSTEM_CONFIG_STATE, default=str),
             )
         except Exception as e:
-            print(f"[System Config DB Save Notice] {e}")
+            print(f"[System Config DB Save Error] {e}")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to persist system settings to database: {e}",
+            )
 
     await log_activity(
         "SETTINGS",
