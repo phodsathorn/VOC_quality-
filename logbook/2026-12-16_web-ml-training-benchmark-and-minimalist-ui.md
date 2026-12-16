@@ -178,3 +178,10 @@
 | **3. หลัง Rollback กลับ `v1.3.0`** | `1.3.0` (`ONLINE`, `SUCCESS`) | `1,273,904 bytes` | `12:00:18.08` → `12:00:21.07` → `12:00:24.08` | **`2.99s`, `3.01s`** |
 
 - **สรุปผล:** ยืนยัน 100% ว่าบอร์ด `BOX-001` แฟลชและรันไบนารีใหม่จริงทั้งขาอัปเดต (`3.0s → 10.0s`) และขากด Rollback ย้อนกลับ (`10.0s → 3.0s`) ผ่าน Wi-Fi นอกสถานที่โดยไม่ต้องเสียบสาย USB!
+
+### 5. พักแจ้งเตือน Offline ระหว่าง OTA + เพิ่มการแจ้งเตือนสถานะ OTA ครบวงจร (Alerts + LINE OA + Email)
+- **สาเหตุที่พบ:** ระหว่างแฟลช OTA + รีบูต (~70 วินาที) ตัว Watchdog (`DEVICE_OFFLINE_THRESHOLD_SEC = 45s`) เข้าใจผิดว่าบอร์ดดับ จึงเด้งแจ้งเตือน Offline หลอกขึ้นมา
+- **การแก้ไข (`main.py`, `routers/ota.py`):**
+  - เพิ่ม **OTA Maintenance Grace Window (`180 วินาที`)** (`mark_ota_in_progress` / `is_ota_in_progress` / `clear_ota_in_progress`): พักการแจ้งเตือน Offline อัตโนมัติทันทีที่มีการอัปโหลด, Rollback หรือ ESP32 ดาวน์โหลด OTA และปลดออกทันทีเมื่อบอร์ดรายงาน `SUCCESS` หรือ `FAILED`
+  - เพิ่ม `notify_ota_event()` ส่งแจ้งเตือนสถานะ OTA ครบทั้ง 4 เหตุการณ์ (`OTA_PUBLISHED`, `OTA_ROLLBACK`, `OTA_SUCCESS`, `OTA_FAILED`) ไปยังหน้า `/alerts`, **LINE OA**, และ **Email (Resend/SMTP)**
+  - เพิ่ม Regression Test `test_19_ota_grace_suppresses_false_offline_alarm` (`68/68` backend tests pass)

@@ -562,6 +562,99 @@ async def sla_escalation_monitor_task():
         await asyncio.sleep(15)
 
 
+_OTA_GRACE_UNTIL: dict[str, float] = {}
+OTA_OFFLINE_GRACE_SEC = 180.0
+
+
+def mark_ota_in_progress(box_id: Optional[str] = None, duration_sec: float = OTA_OFFLINE_GRACE_SEC) -> None:
+    """Suppress false offline alerts while an ESP32 node is downloading, flashing, and rebooting for OTA."""
+    key = (box_id or "*").strip() or "*"
+    _OTA_GRACE_UNTIL[key] = time.time() + max(30.0, float(duration_sec))
+
+
+def clear_ota_in_progress(box_id: Optional[str] = None) -> None:
+    if box_id:
+        _OTA_GRACE_UNTIL.pop(box_id.strip(), None)
+    _OTA_GRACE_UNTIL.pop("*", None)
+
+
+def is_ota_in_progress(box_id: str) -> bool:
+    now = time.time()
+    if now < _OTA_GRACE_UNTIL.get("*", 0.0):
+        return True
+    return now < _OTA_GRACE_UNTIL.get(box_id, 0.0)
+
+
+async def notify_ota_event(
+    *,
+    event_type: str,
+    box_id: str,
+    version: str,
+    message: str,
+    level: str = "Info",
+    pool=None,
+) -> None:
+    """Broadcast OTA lifecycle events (publish/rollback/success/failed) to Alerts audit trail, LINE OA, and Email."""
+    now_utc = datetime.now(timezone.utc)
+    if pool:
+        try:
+            # Record resolved Info entry in alerts so operators see OTA history without a false red alarm
+            if level != "Critical":
+                await pool.execute(
+                    """
+                    INSERT INTO alerts (box_id, level, message, status, resolved_at, resolved_by, source_screen)
+                    VALUES ($1, $2, $3, 'Resolved', NOW(), 'OTA System', 'OTA System')
+                    """,
+                    box_id, level, message,
+                )
+        except Exception as e:
+            print(f"[OTA Notify DB Notice] {e}")
+
+    # LINE OA push (best-effort, non-blocking)
+    try:
+        sub_ids: list[str] = []
+        if pool:
+            subs = await pool.fetch("SELECT line_user_id FROM line_subscribers WHERE is_active = TRUE")
+            sub_ids = [s["line_user_id"] for s in subs if s.get("line_user_id")]
+        cfg_group = ((_SYSTEM_CONFIG_STATE.get("lineConfig") or {}).get("groupId") or "").strip()
+        if cfg_group and cfg_group not in sub_ids:
+            sub_ids.append(cfg_group)
+        if sub_ids:
+            await send_escalation_alert_async(
+                {
+                    "id": 0,
+                    "box_id": box_id,
+                    "level": level,
+                    "message": message,
+                    "created_at": now_utc.isoformat(),
+                },
+                sub_ids,
+            )
+    except Exception as e:
+        print(f"[OTA LINE Notify Notice] {e}")
+
+    # Email push via Resend/SMTP (best-effort, non-blocking)
+    try:
+        raw_rcpts = ((_SYSTEM_CONFIG_STATE.get("emailConfig") or {}).get("recipients") or "").strip()
+        rcpts = [r.strip() for r in raw_rcpts.split(",") if "@" in r]
+        if rcpts and _is_email_configured():
+            now_th = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M:%S ICT")
+            subj = f"[VOC / E-Nose OTA] {event_type} — {box_id} (v{version})"
+            body = (
+                f"{message}\n\n"
+                f"Device: {box_id}\n"
+                f"Version: v{version}\n"
+                f"Event: {event_type}\n"
+                f"Timestamp: {now_th}\n"
+            )
+            if _is_resend_configured():
+                await asyncio.to_thread(_send_resend_email_sync, rcpts, subj, body)
+            else:
+                await asyncio.to_thread(_send_smtp_email_sync, rcpts, subj, body)
+    except Exception as e:
+        print(f"[OTA Email Notify Notice] {e}")
+
+
 async def check_offline_devices_once(pool) -> None:
     """Single watchdog sweep: trigger new offline alerts and keep existing open offline durations up to date."""
     if not pool:
@@ -580,6 +673,8 @@ async def check_offline_devices_once(pool) -> None:
     )
     for dev in offline_rows:
         b_id = dev["box_id"]
+        if is_ota_in_progress(b_id):
+            continue
         sec_off = max(0, int(dev["seconds_offline"] or 0))
         msg = build_offline_alert_message(b_id, sec_off)
         existing = await pool.fetchrow(
@@ -1493,6 +1588,9 @@ app.include_router(
         ota_bin_path=OTA_BIN_PATH,
         ota_meta_path=OTA_META_PATH,
         is_production=IS_PRODUCTION,
+        mark_ota_in_progress=mark_ota_in_progress,
+        clear_ota_in_progress=clear_ota_in_progress,
+        notify_ota_event=notify_ota_event,
     )
 )
 

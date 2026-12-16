@@ -64,6 +64,9 @@ def create_ota_router(
     ota_bin_path: Path,
     ota_meta_path: Path,
     is_production: bool,
+    mark_ota_in_progress=None,
+    clear_ota_in_progress=None,
+    notify_ota_event=None,
 ) -> APIRouter:
     router = APIRouter(tags=["OTA & Model Governance"])
 
@@ -167,6 +170,8 @@ def create_ota_router(
             "url": download_url,
         }
         save_ota_meta(meta)
+        if mark_ota_in_progress:
+            mark_ota_in_progress("*", 180.0)
 
         pool = await get_pool()
         if pool:
@@ -188,6 +193,16 @@ def create_ota_router(
                 )
             except Exception as e:
                 print(f"[OTA Upload DB Error] {e}")
+
+        if notify_ota_event:
+            await notify_ota_event(
+                event_type="OTA_PUBLISHED",
+                box_id="BOX-001",
+                version=ver_clean,
+                message=f"🔄 เริ่มอัปเดตเฟิร์มแวร์ OTA v{ver_clean} — พักแจ้งเตือน Offline ชั่วคราวระหว่างบอร์ดแฟลชและรีบูต",
+                level="Info",
+                pool=pool,
+            )
 
         return {
             "status": "ok",
@@ -252,6 +267,8 @@ def create_ota_router(
             "rollback": True,
         }
         save_ota_meta(meta)
+        if mark_ota_in_progress:
+            mark_ota_in_progress("*", 180.0)
 
         pool = await get_pool()
         if pool:
@@ -261,6 +278,16 @@ def create_ota_router(
                 await log_activity("OTA", "ROLLBACK", "WARNING", f"สั่งถอยกลับ (Rollback) สู่เวอร์ชัน v{target_ver}")
             except Exception as e:
                 print(f"[Rollback DB Error] {e}")
+
+        if notify_ota_event:
+            await notify_ota_event(
+                event_type="OTA_ROLLBACK",
+                box_id="BOX-001",
+                version=target_ver,
+                message=f"⏪ เริ่มย้อนเวอร์ชันเฟิร์มแวร์ (Rollback) เป็น v{target_ver} — พักแจ้งเตือน Offline ชั่วคราวระหว่างบอร์ดรีบูต",
+                level="Info",
+                pool=pool,
+            )
 
         return {"status": "ok", "message": f"Rollback to v{target_ver} successful", "meta": meta}
 
@@ -312,6 +339,8 @@ def create_ota_router(
                     payload.box_id, payload.version, payload.status, payload.error_code, payload.error_detail,
                 )
                 if payload.status == "FAILED":
+                    if clear_ota_in_progress:
+                        clear_ota_in_progress(payload.box_id)
                     err_msg = payload.error_detail or f"Error Code {payload.error_code}"
                     await pool.execute(
                         "UPDATE devices SET last_ota_status = 'FAILED', last_ota_error = $1 WHERE box_id = $2",
@@ -325,12 +354,32 @@ def create_ota_router(
                         """,
                         payload.box_id, f"OTA ล้มเหลวบน {payload.box_id} (v{payload.version}): {err_msg}",
                     )
+                    if notify_ota_event:
+                        await notify_ota_event(
+                            event_type="OTA_FAILED",
+                            box_id=payload.box_id,
+                            version=payload.version,
+                            message=f"❌ OTA ล้มเหลวบน {payload.box_id} (v{payload.version}): {err_msg}",
+                            level="Critical",
+                            pool=pool,
+                        )
                 elif payload.status == "SUCCESS":
+                    if clear_ota_in_progress:
+                        clear_ota_in_progress(payload.box_id)
                     await pool.execute(
                         "UPDATE devices SET firmware = $1, last_ota_status = 'SUCCESS', last_ota_error = NULL WHERE box_id = $2",
                         payload.version, payload.box_id,
                     )
                     await log_activity("OTA", "FLASH_SUCCESS", "SUCCESS", f"กล่อง {payload.box_id} อัปเดตสู่ v{payload.version} สำเร็จเรียบร้อย")
+                    if notify_ota_event:
+                        await notify_ota_event(
+                            event_type="OTA_SUCCESS",
+                            box_id=payload.box_id,
+                            version=payload.version,
+                            message=f"✅ กล่อง {payload.box_id} อัปเดตเฟิร์มแวร์เป็น v{payload.version} สำเร็จและออนไลน์ปกติแล้ว",
+                            level="Info",
+                            pool=pool,
+                        )
             except Exception as e:
                 print(f"[OTA Report Error] {e}")
         return {"status": "ok"}
@@ -388,6 +437,8 @@ def create_ota_router(
     @router.get("/api/ota/download")
     async def download_ota_firmware(_client_auth: dict = Depends(_verify_ota_client_auth)):
         """ESP32 ยิง GET มาโหลดไฟล์ไบนารี .bin พร้อมรับค่า Signed Headers"""
+        if mark_ota_in_progress:
+            mark_ota_in_progress(_client_auth.get("box_id") or "*", 180.0)
         meta = await _restore_active_ota_from_db()
         if not ota_bin_path.exists():
             raise HTTPException(status_code=404, detail="No firmware available for OTA download")

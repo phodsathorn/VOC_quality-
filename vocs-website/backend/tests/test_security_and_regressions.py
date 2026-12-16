@@ -601,6 +601,34 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r_up_corrupt.status, 400)
         self.assertIn("0xE9", r_up_corrupt.json.get("detail", ""))
 
+    async def test_19_ota_grace_suppresses_false_offline_alarm(self):
+        """Watchdog must skip offline alerts while OTA flash/reboot grace window is active."""
+        import main as main_mod
+
+        mock_pool = _make_mock_pool()
+        mock_pool.fetch = AsyncMock(
+            side_effect=[
+                [{"box_id": "BOX-001", "last_seen": None, "seconds_offline": 65}],
+                [{"box_id": "BOX-001", "last_seen": None, "seconds_offline": 65}],
+                [],
+            ]
+        )
+        mock_pool.fetchrow = AsyncMock(side_effect=[None, {"id": 123}])
+        mock_pool.execute = AsyncMock(return_value=None)
+
+        try:
+            main_mod.mark_ota_in_progress("BOX-001", 120.0)
+            self.assertTrue(main_mod.is_ota_in_progress("BOX-001"))
+            await main_mod.check_offline_devices_once(mock_pool)
+            mock_pool.fetchrow.assert_not_called()
+
+            main_mod.clear_ota_in_progress("BOX-001")
+            self.assertFalse(main_mod.is_ota_in_progress("BOX-001"))
+            await main_mod.check_offline_devices_once(mock_pool)
+            self.assertEqual(mock_pool.fetchrow.call_count, 2)
+        finally:
+            main_mod.clear_ota_in_progress("BOX-001")
+
 
 if __name__ == "__main__":
     unittest.main()
