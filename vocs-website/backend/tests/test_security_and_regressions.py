@@ -524,20 +524,30 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         r_bad = await self.client.post("/api/email/test", json_body={"recipients": "not-an-email"})
         self.assertEqual(r_bad.status, 400)
 
-        # Admin without SMTP env -> 400 with actionable SMTP_HOST message
-        with patch.dict(os.environ, {"SMTP_HOST": "", "SMTP_USER": "", "SMTP_PASS": ""}, clear=False):
+        # Admin without Resend or SMTP env -> 400 with actionable RESEND_API_KEY message
+        with patch.dict(os.environ, {"RESEND_API_KEY": "", "SMTP_HOST": "", "SMTP_USER": "", "SMTP_PASS": ""}, clear=False):
             r_no_smtp = await self.client.post("/api/email/test", json_body={"recipients": "nuchninrat@gmail.com"})
             self.assertEqual(r_no_smtp.status, 400)
-            self.assertIn("SMTP_HOST", r_no_smtp.json.get("detail", ""))
+            self.assertIn("RESEND_API_KEY", r_no_smtp.json.get("detail", ""))
 
-        # Admin with SMTP env + mocked sender -> 200
+        # Admin with RESEND_API_KEY + mocked sender -> 200 (provider=resend)
+        with patch.dict(os.environ, {"RESEND_API_KEY": "re_test_key_123"}, clear=False), patch.object(
+            main_mod, "_send_resend_email_sync", return_value={"id": "msg_1"}
+        ) as mock_resend:
+            r_resend = await self.client.post("/api/email/test", json_body={"recipients": "nuchninrat@gmail.com"})
+            self.assertEqual(r_resend.status, 200)
+            self.assertEqual(r_resend.json.get("provider"), "resend")
+            mock_resend.assert_called_once()
+
+        # Admin with SMTP env (no Resend) + mocked sender -> 200 (provider=smtp)
         with patch.dict(
             os.environ,
-            {"SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "587", "SMTP_USER": "bot@example.com", "SMTP_PASS": "apppass"},
+            {"RESEND_API_KEY": "", "SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "587", "SMTP_USER": "bot@example.com", "SMTP_PASS": "apppass"},
             clear=False,
         ), patch.object(main_mod, "_send_smtp_email_sync") as mock_send:
             r_ok = await self.client.post("/api/email/test", json_body={"recipients": "nuchninrat@gmail.com"})
             self.assertEqual(r_ok.status, 200)
+            self.assertEqual(r_ok.json.get("provider"), "smtp")
             self.assertEqual(r_ok.json.get("recipients"), ["nuchninrat@gmail.com"])
             mock_send.assert_called_once()
 

@@ -2132,12 +2132,48 @@ class SystemConfigUpdateBody(BaseModel):
     generalConfig: Optional[dict] = None
 
 
+def _is_resend_configured() -> bool:
+    return bool((os.getenv("RESEND_API_KEY") or "").strip())
+
+
 def _is_smtp_configured() -> bool:
     return bool(
         (os.getenv("SMTP_HOST") or "").strip()
         and (os.getenv("SMTP_USER") or "").strip()
         and (os.getenv("SMTP_PASS") or "").strip()
     )
+
+
+def _is_email_configured() -> bool:
+    return _is_resend_configured() or _is_smtp_configured()
+
+
+def _send_resend_email_sync(recipients: list[str], subject: str, body_text: str) -> dict:
+    api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    sender = (os.getenv("RESEND_FROM") or "VOC / E-Nose Alert <onboarding@resend.dev>").strip()
+    payload = json.dumps({
+        "from": sender,
+        "to": recipients,
+        "subject": subject,
+        "text": body_text,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "VOC-ENose-Platform/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw else {"status": resp.status}
+    except urllib.error.HTTPError as he:
+        err_body = he.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Resend API HTTP {he.code}: {err_body}") from he
 
 
 def _send_smtp_email_sync(recipients: list[str], subject: str, body_text: str) -> None:
@@ -2157,11 +2193,11 @@ def _send_smtp_email_sync(recipients: list[str], subject: str, body_text: str) -
     msg.set_content(body_text)
 
     if port == 465:
-        with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+        with smtplib.SMTP_SSL(host, port, timeout=8) as server:
             server.login(user, password)
             server.send_message(msg)
     else:
-        with smtplib.SMTP(host, port, timeout=15) as server:
+        with smtplib.SMTP(host, port, timeout=8) as server:
             server.ehlo()
             server.starttls()
             server.ehlo()
@@ -2192,7 +2228,8 @@ async def get_system_settings_config(
         "status": "ok",
         "config": _mask_sensitive_config(_SYSTEM_CONFIG_STATE),
         "active_thresholds": THRESHOLDS,
-        "smtp_configured": _is_smtp_configured(),
+        "smtp_configured": _is_email_configured(),
+        "email_provider": "resend" if _is_resend_configured() else ("smtp" if _is_smtp_configured() else "none"),
     }
 
 
@@ -2254,7 +2291,8 @@ async def update_system_settings_config(
         "status": "saved",
         "config": _mask_sensitive_config(_SYSTEM_CONFIG_STATE),
         "active_thresholds": THRESHOLDS,
-        "smtp_configured": _is_smtp_configured(),
+        "smtp_configured": _is_email_configured(),
+        "email_provider": "resend" if _is_resend_configured() else ("smtp" if _is_smtp_configured() else "none"),
     }
 
 
@@ -2263,7 +2301,7 @@ async def test_email_notification(
     body: Optional[EmailTestBody] = Body(default=None),
     current_user: dict = Depends(require_roles("admin", "engineer")),
 ):
-    """ส่งอีเมลทดสอบผ่าน SMTP (ใช้ค่า SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS บน Server)"""
+    """ส่งอีเมลทดสอบผ่าน Resend HTTPS API (แนะนำสำหรับ Render Free) หรือ SMTP"""
     raw_recipients = (body.recipients if body and body.recipients else "") or (
         (_SYSTEM_CONFIG_STATE.get("emailConfig") or {}).get("recipients") or ""
     )
@@ -2280,12 +2318,12 @@ async def test_email_notification(
             status_code=400,
             detail=f"รูปแบบอีเมลไม่ถูกต้อง: {', '.join(invalid)}",
         )
-    if not _is_smtp_configured():
+    if not _is_email_configured():
         raise HTTPException(
             status_code=400,
             detail=(
-                "ยังไม่ได้ตั้งค่า SMTP บนเซิร์ฟเวอร์ — กรุณาเพิ่ม Environment Variables "
-                "SMTP_HOST (เช่น smtp.gmail.com), SMTP_PORT (587), SMTP_USER และ SMTP_PASS (Gmail App Password) บน Render"
+                "ยังไม่ได้ตั้งค่าตัวส่งอีเมลบนเซิร์ฟเวอร์ — แนะนำเพิ่ม RESEND_API_KEY (ฟรี 3,000 เมล/เดือน ส่งผ่าน HTTPS พอร์ต 443 ไม่ติดบล็อก Render Free) "
+                "หรือ SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS"
             ),
         )
 
@@ -2296,23 +2334,37 @@ async def test_email_notification(
         f"Triggered by: {current_user.get('username', 'admin')}\n"
         f"Timestamp: {now_th}\n"
         f"Recipients: {', '.join(recipients)}\n\n"
-        "SMTP email delivery is configured and working properly."
+        "Email delivery is configured and working properly."
     )
+    provider = "resend" if _is_resend_configured() else "smtp"
     try:
-        await asyncio.to_thread(_send_smtp_email_sync, recipients, subject, body_text)
+        if provider == "resend":
+            await asyncio.to_thread(_send_resend_email_sync, recipients, subject, body_text)
+        else:
+            await asyncio.to_thread(_send_smtp_email_sync, recipients, subject, body_text)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"SMTP send failed: {e}")
+        err_msg = str(e)
+        if provider == "smtp" and ("timed out" in err_msg.lower() or "timeout" in err_msg.lower() or "network is unreachable" in err_msg.lower()):
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"SMTP timeout ({err_msg}) — Render แพ็กเกจ Free บล็อกพอร์ต SMTP (587/465) "
+                    "แนะนำเพิ่ม Environment Variable RESEND_API_KEY (ฟรี 100%, ส่งผ่าน HTTPS พอร์ต 443) บน Render แทนครับ"
+                ),
+            )
+        raise HTTPException(status_code=502, detail=f"Email send failed ({provider}): {err_msg}")
 
     await log_activity(
         "NOTIFICATION",
         "TEST_EMAIL",
         "SUCCESS",
-        f"Sent test email to {', '.join(recipients)} by {current_user.get('username', 'admin')}",
+        f"Sent test email ({provider}) to {', '.join(recipients)} by {current_user.get('username', 'admin')}",
     )
     return {
         "status": "ok",
+        "provider": provider,
         "recipients": recipients,
-        "message": f"ส่งอีเมลทดสอบไปยัง {', '.join(recipients)} สำเร็จ ✓",
+        "message": f"ส่งอีเมลทดสอบไปยัง {', '.join(recipients)} สำเร็จ ({provider.upper()}) ✓",
     }
 
 

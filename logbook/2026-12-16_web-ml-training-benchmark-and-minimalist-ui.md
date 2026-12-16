@@ -107,3 +107,13 @@
 ### 3. การตรวจสอบ (Verification & QA Gate)
 - **Frontend:** `28/28` tests pass, `oxlint 0 errors`, `vite build ✓ built`
 - **Backend:** เพิ่ม Regression Test `test_16_email_test_rbac_and_smtp_validation` และ `test_17_trends_date_parsing_returns_datetime_objects` (`66/66` tests)
+
+---
+
+## อัปเดตเวลา 17:00 ICT (16 ธ.ค. 2026) — เพิ่มรองรับ Resend HTTPS Email API (ฟรี 100% สำหรับ Render Free) + Custom Dropdown
+
+- **สาเหตุที่พบ:** Render แพ็กเกจ Free บล็อกพอร์ต SMTP ขาออก (`25`, `465`, `587`) ทำให้การเชื่อมต่อ `smtp.gmail.com:587` เกิด Timeout
+- **การแก้ไข:**
+  - **`main.py`:** เพิ่ม `_send_resend_email_sync()` ส่งผ่าน HTTPS พอร์ต `443` (`https://api.resend.com/emails`) เมื่อตั้งค่า `RESEND_API_KEY` (ฟรี 3,000 เมล/เดือน ไม่ติดบล็อกพอร์ตบน Render Free) โดยยังคง Gmail SMTP fallback ไว้พร้อมข้อความแนะนำหากติดพอร์ต Timeout
+  - **`NotificationsTab.jsx`:** เปลี่ยน `<select>` ของ `Digest Interval` เป็น Custom Dropdown Button เพื่อให้ข้อความอยู่กึ่งกลางแนวตั้งและมีลูกศรเดียวทุกเบราว์เซอร์ + ขยาย timeout ของ `/api/email/test` เป็น 20 วินาที
+  - **Regression Test:** เพิ่มเคสทดสอบ `RESEND_API_KEY` ใน `test_16_email_test_rbac_and_smtp_validation` (`66/66` backend tests, `28/28` frontend tests, `oxlint 0 errors`, `vite build ✓`)

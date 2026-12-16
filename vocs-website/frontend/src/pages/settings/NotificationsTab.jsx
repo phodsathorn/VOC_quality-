@@ -20,6 +20,15 @@ export default function NotificationsTab({
   const [testing, setTesting] = useState(false);
   const [emailTestStatus, setEmailTestStatus] = useState(null);
   const [testingEmail, setTestingEmail] = useState(false);
+  const [intervalOpen, setIntervalOpen] = useState(false);
+
+  const intervalOptions = [
+    { value: 'Immediate (Real-time)', label: t('immediateRealtime', 'Immediate (Real-time)') },
+    { value: 'Hourly Summary', label: t('hourlySummary', 'Hourly Summary') },
+    { value: 'Shift Handover (8 hrs)', label: t('shiftHandover', 'Shift Handover (8 hrs)') },
+  ];
+  const currentIntervalLabel =
+    intervalOptions.find((opt) => opt.value === emailConfig.interval)?.label || emailConfig.interval;
 
   const isLineConfigured = Boolean(lineConfig.token?.trim() && lineConfig.groupId?.trim());
 
@@ -37,9 +46,11 @@ export default function NotificationsTab({
     }
     setTestingEmail(true);
     try {
-      const res = await apiClient.post('/api/email/test', {
-        recipients: trimmedRecipients,
-      });
+      const res = await apiClient.post(
+        '/api/email/test',
+        { recipients: trimmedRecipients },
+        { timeout: 20000 }
+      );
       setEmailTestStatus({
         type: 'ok',
         msg: res?.message || (lang === 'TH' ? 'ส่งอีเมลทดสอบสำเร็จ ✓' : 'Test email sent successfully ✓'),
@@ -336,21 +347,41 @@ export default function NotificationsTab({
             <label className="text-[12px] text-[#505f76] font-medium">
               {t('digestInterval', 'Digest Interval')}
             </label>
-            <div className="relative flex items-center">
-              <select
-                value={emailConfig.interval}
-                onChange={(e) => {
-                  setEmailConfig({ ...emailConfig, interval: e.target.value });
-                  setHasChanges(true);
-                }}
-                style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
-                className="w-full h-10 pl-3 pr-9 py-0 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer appearance-none bg-none"
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIntervalOpen((prev) => !prev)}
+                className="w-full h-10 px-3 rounded-xl bg-[#f2f3ff] text-[#131b2e] text-[13px] border border-[#eaedff] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer flex items-center justify-between gap-2 text-left"
               >
-                <option value="Immediate (Real-time)">{t('immediateRealtime', 'Immediate (Real-time)')}</option>
-                <option value="Hourly Summary">{t('hourlySummary', 'Hourly Summary')}</option>
-                <option value="Shift Handover (8 hrs)">{t('shiftHandover', 'Shift Handover (8 hrs)')}</option>
-              </select>
-              <ChevronDown size={16} className="pointer-events-none absolute right-3 text-[#505f76]" />
+                <span className="truncate">{currentIntervalLabel}</span>
+                <ChevronDown
+                  size={16}
+                  className={`shrink-0 text-[#505f76] transition-transform ${intervalOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {intervalOpen && (
+                <div className="absolute left-0 right-0 mt-1 bg-white rounded-xl border border-[#eaedff] shadow-lg py-1 z-30">
+                  {intervalOptions.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setEmailConfig({ ...emailConfig, interval: opt.value });
+                        setHasChanges(true);
+                        setIntervalOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-[13px] transition-colors cursor-pointer flex items-center justify-between ${
+                        emailConfig.interval === opt.value
+                          ? 'bg-[#eaedff] text-[#004ac6] font-medium'
+                          : 'text-[#131b2e] hover:bg-[#f2f3ff]'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {emailConfig.interval === opt.value && <Check size={14} className="text-[#004ac6]" />}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
           {emailTestStatus && (
