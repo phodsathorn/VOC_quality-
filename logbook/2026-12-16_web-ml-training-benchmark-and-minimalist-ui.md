@@ -185,3 +185,16 @@
   - เพิ่ม **OTA Maintenance Grace Window (`180 วินาที`)** (`mark_ota_in_progress` / `is_ota_in_progress` / `clear_ota_in_progress`): พักการแจ้งเตือน Offline อัตโนมัติทันทีที่มีการอัปโหลด, Rollback หรือ ESP32 ดาวน์โหลด OTA และปลดออกทันทีเมื่อบอร์ดรายงาน `SUCCESS` หรือ `FAILED`
   - เพิ่ม `notify_ota_event()` ส่งแจ้งเตือนสถานะ OTA ครบทั้ง 4 เหตุการณ์ (`OTA_PUBLISHED`, `OTA_ROLLBACK`, `OTA_SUCCESS`, `OTA_FAILED`) ไปยังหน้า `/alerts`, **LINE OA**, และ **Email (Resend/SMTP)**
   - เพิ่ม Regression Test `test_19_ota_grace_suppresses_false_offline_alarm` (`68/68` backend tests pass)
+
+---
+
+## อัปเดตเวลา 19:18 ICT (16 ธ.ค. 2026) — เพิ่มปุ่มทดสอบสารอัตโนมัติ 4 ขั้นตอน (`Auto-Test Protocol`) หน้า `/data-collection`
+
+- **`DataCollection.jsx`:**
+  - เพิ่มปุ่ม **`ทดสอบสารอัตโนมัติ`** (Auto 4-Stage VOC Test Protocol) ที่รันครบวงจรตาม SOP งานวิจัยโดยอัตโนมัติ:
+    1. **ขั้นที่ 1 Baseline (`STAGE1_BASELINE_OFF`):** ปิดพัดลมทั้ง 3 ตัว → รีเซ็ตค่าพีค → จับเวลา → บันทึกค่าอ้างอิงอากาศสะอาด `R0` อัตโนมัติ
+    2. **ขั้นที่ 2 ดูดสารเข้า (`STAGE2_EXPOSURE_IN1`):** เปิดพัดลมดูดเข้า `IN1` → เปิด Session บันทึกข้อมูลลง PostgreSQL (`POST /api/training/sessions`) อัตโนมัติ
+    3. **ขั้นที่ 3 กวนอากาศ (`STAGE3_CIRCULATE_IN1_G4`):** เปิด `IN1 + IN3` กวนไอก๊าซให้กระจายทั่วเซนเซอร์ทั้ง 8 ตัวพร้อมบันทึกข้อมูลต่อเนื่อง
+    4. **ขั้นที่ 4 ระบายอากาศทิ้ง (`STAGE4_PURGE_ALL`):** ปิด Session บันทึกข้อมูลก่อน (เพื่อไม่ให้อากาศช่วงไล่ก๊าซปนเปื้อนชุดข้อมูลเทรน AI) → เปิดพัดลมทั้ง 3 ตัวไล่ก๊าซออก 100% → ปิดพัดลมทั้งหมดอัตโนมัติเมื่อจบ
+  - รองรับ Preset **เร็ว 3 นาที** (`20s/60s/60s/40s`), **มาตรฐาน 10 นาที** (`60s/180s/180s/180s`), ตั้งเวลาเองได้, มีแถบความคืบหน้าสด + นับถอยหลัง + ปุ่ม **หยุดฉุกเฉิน (Abort)** ที่ปิดบันทึกและปิดพัดลมทั้งหมดทันที
+- **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓`

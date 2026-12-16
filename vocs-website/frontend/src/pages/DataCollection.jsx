@@ -66,6 +66,14 @@ export default function DataCollection() {
   const [timerSeconds, setTimerSeconds] = useState(0);
   const timerRef = useRef(null);
 
+  // ─── Automated 4-Stage VOC Test Protocol State ───
+  const [autoPreset, setAutoPreset] = useState('quick'); // 'quick' (3 min) | 'standard' (10 min)
+  const [autoDurations, setAutoDurations] = useState({ s1: 20, s2: 60, s3: 60, s4: 40 });
+  const [showAutoConfig, setShowAutoConfig] = useState(false);
+  const [autoTest, setAutoTest] = useState(null); // { stageIdx: 0..3, remaining: number, total: number, label: string }
+  const autoAbortRef = useRef(false);
+  const autoSessionIdRef = useRef(null);
+
   const [activeTab, setActiveTab] = useState('live'); // 'live' | 'past'
   const [toastMsg, setToastMsg] = useState(null);
   const [toastIsError, setToastIsError] = useState(false);
@@ -336,6 +344,171 @@ export default function DataCollection() {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [isSampling]);
+
+  // Cancel any running auto-protocol if component unmounts
+  useEffect(() => {
+    return () => {
+      autoAbortRef.current = true;
+    };
+  }, []);
+
+  function selectAutoPreset(presetKey) {
+    setAutoPreset(presetKey);
+    if (presetKey === 'standard') {
+      setAutoDurations({ s1: 60, s2: 180, s3: 180, s4: 180 });
+    } else {
+      setAutoDurations({ s1: 20, s2: 60, s3: 60, s4: 40 });
+    }
+  }
+
+  async function abortAutoProtocol() {
+    autoAbortRef.current = true;
+    const openSid = autoSessionIdRef.current || activeSessionId;
+    autoSessionIdRef.current = null;
+    setAutoTest(null);
+    if (openSid) {
+      try {
+        await apiClient.patch(`/api/training/sessions/${openSid}/end`, {});
+      } catch { /* ignore */ }
+      setActiveSessionId(null);
+      setIsSampling(false);
+      await loadSessions();
+    }
+    await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+    showToast(
+      lang === 'TH'
+        ? 'ยกเลิกการทดสอบอัตโนมัติ ปิดบันทึก และปิดพัดลมทั้งหมดแล้ว'
+        : 'Auto-test aborted, recording stopped, and all fans turned OFF',
+      true
+    );
+  }
+
+  async function startAutoProtocol() {
+    const cleanCompound = String(compound || '').trim();
+    if (!cleanCompound) {
+      showToast(
+        lang === 'TH' ? 'กรุณาระบุชื่อสารเคมีก่อนเริ่มทดสอบอัตโนมัติ' : 'Please enter or select a chemical compound first',
+        true
+      );
+      return;
+    }
+    if (isSampling || autoTest) return;
+
+    autoAbortRef.current = false;
+    autoSessionIdRef.current = null;
+
+    const stages = [
+      {
+        idx: 0,
+        sec: Math.max(5, Number(autoDurations.s1) || 20),
+        titleTh: '1. วัด Baseline อากาศสะอาด (พัดลมปิด)',
+        titleEn: '1. Clean-Air Baseline (Fans OFF)',
+      },
+      {
+        idx: 1,
+        sec: Math.max(5, Number(autoDurations.s2) || 60),
+        titleTh: '2. ดูดสารเข้า + กำลังบันทึกค่า (IN1 ON)',
+        titleEn: '2. Vapor Exposure + Recording (IN1 ON)',
+      },
+      {
+        idx: 2,
+        sec: Math.max(5, Number(autoDurations.s3) || 60),
+        titleTh: '3. กวนอากาศ + กำลังบันทึกค่า (IN1+IN3 ON)',
+        titleEn: '3. Circulate Hold + Recording (IN1+IN3 ON)',
+      },
+      {
+        idx: 3,
+        sec: Math.max(5, Number(autoDurations.s4) || 40),
+        titleTh: '4. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)',
+        titleEn: '4. Purge Exhaust 100% (All 3 Fans ON)',
+      },
+    ];
+
+    const waitStage = async (stage) => {
+      for (let rem = stage.sec; rem > 0; rem -= 1) {
+        if (autoAbortRef.current) return false;
+        setAutoTest({
+          stageIdx: stage.idx,
+          remaining: rem,
+          total: stage.sec,
+          label: lang === 'TH' ? stage.titleTh : stage.titleEn,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      return !autoAbortRef.current;
+    };
+
+    try {
+      // Stage 1: Baseline (All OFF) -> Reset peaks -> Capture R0 at end
+      await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      handleResetPeaks();
+      if (!(await waitStage(stages[0]))) return;
+      handleCaptureBaseline();
+
+      // Stage 2: Exposure (IN1 ON) + Start DB Recording Session
+      await handleSetThreeFans(true, false, false, 'STAGE2_EXPOSURE_IN1');
+      const parsedConc = parseFloat(concentration);
+      const targetPpmValue = Number.isFinite(parsedConc) ? parsedConc : 50;
+      const customSampleTag =
+        sampleId && !/^SMP-(\d+|2026-0842)$/.test(sampleId.trim()) ? `[${sampleId.trim()}] ` : '';
+      const combinedNote = `${customSampleTag}[AUTO-4STAGE] ${(note || '').trim()}`.trim();
+      const created = await apiClient.post('/api/training/sessions', {
+        box_id: 'BOX-001',
+        label: cleanCompound.toUpperCase(),
+        note: combinedNote,
+        target_ppm: targetPpmValue,
+        operator: (operator || defaultOperatorName || '').trim() || undefined,
+      });
+      const createdId = created?.id ?? null;
+      autoSessionIdRef.current = createdId;
+      setActiveSessionId(createdId);
+      setSampleId(createdId ? `SMP-${createdId}` : `SMP-${Date.now().toString().slice(-4)}`);
+      setTimerSeconds(0);
+      setIsSampling(true);
+
+      if (!(await waitStage(stages[1]))) return;
+
+      // Stage 3: Circulate / Hold (IN1 + IN3 ON) — continue recording
+      await handleSetThreeFans(true, false, true, 'STAGE3_CIRCULATE_IN1_G4');
+      if (!(await waitStage(stages[2]))) return;
+
+      // Stage 4: Stop DB Recording FIRST (keep dataset pure!), then Purge Exhaust (All 3 ON)
+      if (autoSessionIdRef.current) {
+        await apiClient.patch(`/api/training/sessions/${autoSessionIdRef.current}/end`, {});
+        autoSessionIdRef.current = null;
+      }
+      setActiveSessionId(null);
+      setIsSampling(false);
+      await loadSessions();
+
+      await handleSetThreeFans(true, true, true, 'STAGE4_PURGE_ALL');
+      if (!(await waitStage(stages[3]))) return;
+
+      // Finish: All 3 Fans OFF cleanly
+      await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      setAutoTest(null);
+      showToast(
+        lang === 'TH'
+          ? `✅ ทดสอบสาร "${cleanCompound}" ครบ 4 ขั้นตอน บันทึกข้อมูล และระบายอากาศเสร็จสิ้นแล้ว!`
+          : `✅ Auto 4-stage test for "${cleanCompound}" completed, saved, and purged!`
+      );
+    } catch (err) {
+      if (autoSessionIdRef.current) {
+        try {
+          await apiClient.patch(`/api/training/sessions/${autoSessionIdRef.current}/end`, {});
+        } catch { /* ignore */ }
+        autoSessionIdRef.current = null;
+      }
+      setActiveSessionId(null);
+      setIsSampling(false);
+      setAutoTest(null);
+      await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      showToast(
+        err?.message || (lang === 'TH' ? 'เกิดข้อผิดพลาดระหว่างทดสอบอัตโนมัติ' : 'Auto-test protocol failed'),
+        true
+      );
+    }
+  }
 
   // Load real past sessions from backend if available
   const loadSessions = useCallback(async () => {
@@ -802,33 +975,154 @@ export default function DataCollection() {
             </form>
           </div>
 
-          {/* Action Button matching Stitch */}
-          <div className="pt-6 mt-4">
-            <button
-              type="button"
-              onClick={toggleSampling}
-              className={`w-full py-3.5 px-6 rounded-2xl font-medium text-[14px] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs active:scale-[0.99] ${
-                isSampling
-                  ? 'bg-[#ba1a1a] text-white hover:bg-[#93000a]'
-                  : 'bg-[#004ac6] text-white hover:bg-[#003ea8]'
-              }`}
-            >
-              {isSampling ? (
-                <>
-                  <Square size={18} fill="currentColor" />
-                  <span className="font-semibold tracking-wide">
-                    {t('stopSampling', 'Stop sampling')}
+          {/* Action Buttons: Manual Sampling + Automated 4-Stage VOC Test Protocol */}
+          <div className="pt-5 mt-4 flex flex-col gap-2.5">
+            {autoTest ? (
+              <div className="rounded-2xl border border-[#c3c6d7] bg-[#f2f3ff] p-3.5 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#004ac6] flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[#004ac6] animate-pulse" />
+                    {lang === 'TH' ? `ขั้นตอนที่ ${autoTest.stageIdx + 1}/4` : `Stage ${autoTest.stageIdx + 1}/4`}
                   </span>
-                </>
-              ) : (
-                <>
-                  <Play size={18} fill="currentColor" />
-                  <span className="font-semibold tracking-wide">
-                    {t('startSampling', 'Start sampling')}
+                  <span className="font-mono text-[14px] font-bold text-[#131b2e] tabular-nums">
+                    {formatTimer(autoTest.remaining)}
                   </span>
-                </>
-              )}
-            </button>
+                </div>
+                <div className="text-[12px] font-semibold text-[#131b2e] leading-snug">
+                  {autoTest.label}
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx < autoTest.stageIdx
+                          ? 'bg-emerald-500'
+                          : idx === autoTest.stageIdx
+                            ? 'bg-[#004ac6] animate-pulse'
+                            : 'bg-[#dae2fd]'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={abortAutoProtocol}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#ba1a1a] hover:bg-[#93000a] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Square size={14} fill="currentColor" />
+                  <span>{lang === 'TH' ? 'หยุดฉุกเฉิน / ยกเลิก (ปิดพัดลมทั้งหมด)' : 'Abort Auto-Test (All Fans OFF)'}</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={isSampling}
+                  onClick={startAutoProtocol}
+                  className="w-full py-3.5 px-5 rounded-2xl bg-[#004ac6] hover:bg-[#003ea8] text-white font-semibold text-[14px] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50"
+                >
+                  <FlaskConical size={17} />
+                  <span>
+                    {lang === 'TH'
+                      ? `ทดสอบสารอัตโนมัติ (${Math.round((autoDurations.s1 + autoDurations.s2 + autoDurations.s3 + autoDurations.s4) / 60)} นาที)`
+                      : `Auto-Test Protocol (${Math.round((autoDurations.s1 + autoDurations.s2 + autoDurations.s3 + autoDurations.s4) / 60)} min)`}
+                  </span>
+                </button>
+
+                {/* Compact Timing Preset Bar */}
+                <div className="flex items-center justify-between gap-1.5 px-1">
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => selectAutoPreset('quick')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                        autoPreset === 'quick'
+                          ? 'bg-[#eaedff] text-[#004ac6]'
+                          : 'text-[#505f76] hover:bg-[#f2f3ff]'
+                      }`}
+                    >
+                      {lang === 'TH' ? 'เร็ว 3 นาที' : 'Quick 3m'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectAutoPreset('standard')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                        autoPreset === 'standard'
+                          ? 'bg-[#eaedff] text-[#004ac6]'
+                          : 'text-[#505f76] hover:bg-[#f2f3ff]'
+                      }`}
+                    >
+                      {lang === 'TH' ? 'มาตรฐาน 10 นาที' : 'Lab 10m'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoConfig((v) => !v)}
+                    className="text-[11px] font-medium text-[#505f76] hover:text-[#004ac6] cursor-pointer"
+                  >
+                    {showAutoConfig
+                      ? (lang === 'TH' ? 'ซ่อนตั้งเวลา' : 'Hide timing')
+                      : (lang === 'TH' ? 'ปรับเวลาแต่ละขั้น' : 'Custom timing')}
+                  </button>
+                </div>
+
+                {showAutoConfig && (
+                  <div className="grid grid-cols-4 gap-1.5 p-2.5 rounded-xl bg-[#f2f3ff] border border-[#eaedff] text-[11px]">
+                    {[
+                      { k: 's1', lbl: lang === 'TH' ? '1.ฐาน(วิ)' : '1.Base(s)' },
+                      { k: 's2', lbl: lang === 'TH' ? '2.ดูด(วิ)' : '2.Exp(s)' },
+                      { k: 's3', lbl: lang === 'TH' ? '3.กวน(วิ)' : '3.Hold(s)' },
+                      { k: 's4', lbl: lang === 'TH' ? '4.ไล่(วิ)' : '4.Purge(s)' },
+                    ].map((st) => (
+                      <label key={st.k} className="flex flex-col gap-0.5 text-[#505f76] font-medium">
+                        <span className="truncate">{st.lbl}</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={600}
+                          value={autoDurations[st.k]}
+                          onChange={(e) => {
+                            setAutoPreset('custom');
+                            setAutoDurations((prev) => ({
+                              ...prev,
+                              [st.k]: Math.max(5, Number(e.target.value) || 5),
+                            }));
+                          }}
+                          className="w-full px-2 py-1 rounded-lg bg-white text-[#131b2e] font-mono text-[12px] border border-[#dae2fd] focus:outline-none focus:ring-1 focus:ring-[#004ac6]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={toggleSampling}
+                  className={`w-full py-2.5 px-5 rounded-2xl font-medium text-[13px] flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    isSampling
+                      ? 'bg-[#ba1a1a] text-white hover:bg-[#93000a]'
+                      : 'bg-[#f2f3ff] text-[#131b2e] hover:bg-[#eaedff] border border-[#dae2fd]'
+                  }`}
+                >
+                  {isSampling ? (
+                    <>
+                      <Square size={15} fill="currentColor" />
+                      <span className="font-semibold">
+                        {t('stopSampling', 'Stop sampling')}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={15} fill="currentColor" />
+                      <span className="font-semibold">
+                        {lang === 'TH' ? 'บันทึกแบบควบคุมเอง (Manual)' : 'Manual Sampling'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
