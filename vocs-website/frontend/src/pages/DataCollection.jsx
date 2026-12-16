@@ -41,8 +41,9 @@ export default function DataCollection() {
   const [showPaperTables, setShowPaperTables] = useState(false);
 
   const [compound, setCompound] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.compound || 'Powder_Dust'; } catch { return 'Powder_Dust'; }
+    try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.compound || 'Ambient'; } catch { return 'Ambient'; }
   });
+  const [compoundDropdownOpen, setCompoundDropdownOpen] = useState(false);
   const [concentration, setConcentration] = useState(() => {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.concentration || '50'; } catch { return '50'; }
   });
@@ -381,14 +382,25 @@ export default function DataCollection() {
     const nextState = !isSampling;
 
     if (nextState) {
+      const cleanCompound = String(compound || '').trim();
+      if (!cleanCompound) {
+        showToast(
+          lang === 'TH' ? 'กรุณาระบุชื่อสารเคมีก่อนเริ่มเก็บตัวอย่าง' : 'Please enter or select a chemical compound first',
+          true
+        );
+        return;
+      }
       setTimerSeconds(0);
       const parsedConc = parseFloat(concentration);
       const targetPpmValue = Number.isFinite(parsedConc) ? parsedConc : 50;
+      const customSampleTag =
+        sampleId && !/^SMP-(\d+|2026-0842)$/.test(sampleId.trim()) ? `[${sampleId.trim()}] ` : '';
+      const combinedNote = `${customSampleTag}${(note || '').trim()}`.trim() || undefined;
       try {
         const created = await apiClient.post('/api/training/sessions', {
           box_id: 'BOX-001',
-          label: String(compound || 'UNKNOWN').toUpperCase(),
-          note: note || undefined,
+          label: cleanCompound.toUpperCase(),
+          note: combinedNote,
           target_ppm: targetPpmValue,
           operator: (operator || defaultOperatorName || '').trim() || undefined,
         });
@@ -586,29 +598,109 @@ export default function DataCollection() {
             </div>
 
             <form className="space-y-4 pt-5" onSubmit={(e) => e.preventDefault()}>
-              {/* Field 1: Chemical Selector */}
+              {/* Field 1: Chemical Compound (Free-type + Preset Suggestions ComboBox) */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#505f76]" htmlFor="chem-select">
-                  {t('chemicalCompound', 'Chemical Compound')}
-                </label>
+                <div className="flex justify-between items-center">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-[#505f76]" htmlFor="chem-select">
+                    {t('chemicalCompound', 'Chemical Compound')}
+                  </label>
+                  <span className="text-[10px] text-[#004ac6] font-medium">
+                    {lang === 'TH' ? 'พิมพ์เองหรือเลือกได้' : 'Type or pick'}
+                  </span>
+                </div>
                 <div className="relative">
-                  <select
+                  <input
                     id="chem-select"
+                    type="text"
+                    autoComplete="off"
                     value={compound}
-                    onChange={(e) => setCompound(e.target.value)}
-                    style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none', backgroundImage: 'none' }}
-                    className="w-full bg-[#f2f3ff] text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 cursor-pointer"
-                  >
-                    {compounds.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {lang === 'TH' ? c.labelTh : c.labelEn}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={18}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#505f76] pointer-events-none"
+                    onFocus={() => setCompoundDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setCompoundDropdownOpen(false), 150)}
+                    onChange={(e) => {
+                      setCompound(e.target.value);
+                      setCompoundDropdownOpen(true);
+                    }}
+                    placeholder={
+                      lang === 'TH'
+                        ? 'พิมพ์ชื่อสารเอง เช่น ETHANOL, ACETONE หรือเลือก...'
+                        : 'Type any compound (e.g. ETHANOL, ACETONE) or pick...'
+                    }
+                    className="w-full bg-[#f2f3ff] text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20"
                   />
+                  <button
+                    type="button"
+                    aria-label={lang === 'TH' ? 'เปิดรายการสารแนะนำ' : 'Toggle compound suggestions'}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setCompoundDropdownOpen((prev) => !prev);
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#505f76] hover:text-[#131b2e] cursor-pointer"
+                  >
+                    <ChevronDown
+                      size={18}
+                      className={`transition-transform ${compoundDropdownOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {compoundDropdownOpen && (() => {
+                    const q = String(compound || '').trim().toLowerCase();
+                    const presetIds = new Set(compounds.map((c) => c.id.toUpperCase()));
+                    const pastCustom = Array.from(
+                      new Set(
+                        pastSessions
+                          .map((s) => String(s.compound || '').trim())
+                          .filter((lbl) => lbl && !presetIds.has(lbl.toUpperCase()))
+                      )
+                    ).map((lbl) => ({ id: lbl, labelEn: `${lbl} (Recent)`, labelTh: `${lbl} (เคยบันทึก)` }));
+                    const allOptions = [...pastCustom, ...compounds];
+                    const filtered = q
+                      ? allOptions.filter(
+                          (c) =>
+                            c.id.toLowerCase().includes(q) ||
+                            c.labelEn.toLowerCase().includes(q) ||
+                            c.labelTh.toLowerCase().includes(q)
+                        )
+                      : allOptions;
+                    const exactMatch = allOptions.some((c) => c.id.toLowerCase() === q);
+                    return (
+                      <div className="absolute left-0 right-0 mt-1.5 max-h-60 overflow-y-auto bg-white rounded-2xl border border-[#eaedff] shadow-lg py-1.5 z-30">
+                        {q && !exactMatch && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setCompound(compound.trim());
+                              setCompoundDropdownOpen(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-[13px] text-[#004ac6] font-semibold bg-[#f2f3ff]/60 hover:bg-[#eaedff] cursor-pointer flex items-center justify-between"
+                          >
+                            <span>
+                              {lang === 'TH' ? `ใช้ชื่อสารใหม่: "${compound.trim()}"` : `Use custom: "${compound.trim()}"`}
+                            </span>
+                            <span className="text-[11px] uppercase tracking-wider">Custom</span>
+                          </button>
+                        )}
+                        {filtered.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setCompound(c.id);
+                              setCompoundDropdownOpen(false);
+                            }}
+                            className={`w-full px-3.5 py-2 text-left text-[13px] transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                              String(compound).toLowerCase() === c.id.toLowerCase()
+                                ? 'bg-[#eaedff] text-[#004ac6] font-semibold'
+                                : 'text-[#131b2e] hover:bg-[#f2f3ff]'
+                            }`}
+                          >
+                            <span className="truncate">{lang === 'TH' ? c.labelTh : c.labelEn}</span>
+                            <span className="text-[11px] font-mono text-[#737686] shrink-0">{c.id}</span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -643,18 +735,19 @@ export default function DataCollection() {
                     {t('sampleId', 'Sample ID')}
                   </label>
                   <span className="text-[10px] text-[#505f76] uppercase tracking-wider">
-                    {t('autoGenerated', 'Auto-Generated')}
+                    {lang === 'TH' ? 'แก้ไขได้ / อัตโนมัติ' : 'Editable / Auto'}
                   </span>
                 </div>
                 <div className="relative flex items-center">
                   <input
                     id="sample-id"
                     type="text"
-                    readOnly
                     value={sampleId}
-                    className="w-full bg-[#f2f3ff] text-[#131b2e] text-[13px] font-mono tracking-wider rounded-2xl px-4 py-3 select-all cursor-default"
+                    onChange={(e) => setSampleId(e.target.value)}
+                    placeholder="SMP-2026-0842"
+                    className="w-full bg-[#f2f3ff] text-[#131b2e] text-[13px] font-mono tracking-wider rounded-2xl px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20"
                   />
-                  <Tag size={16} className="absolute right-4 text-[#505f76]" />
+                  <Tag size={16} className="absolute right-4 text-[#505f76] pointer-events-none" />
                 </div>
               </div>
 

@@ -117,3 +117,13 @@
   - **`main.py`:** เพิ่ม `_send_resend_email_sync()` ส่งผ่าน HTTPS พอร์ต `443` (`https://api.resend.com/emails`) เมื่อตั้งค่า `RESEND_API_KEY` (ฟรี 3,000 เมล/เดือน ไม่ติดบล็อกพอร์ตบน Render Free) โดยยังคง Gmail SMTP fallback ไว้พร้อมข้อความแนะนำหากติดพอร์ต Timeout
   - **`NotificationsTab.jsx`:** เปลี่ยน `<select>` ของ `Digest Interval` เป็น Custom Dropdown Button เพื่อให้ข้อความอยู่กึ่งกลางแนวตั้งและมีลูกศรเดียวทุกเบราว์เซอร์ + ขยาย timeout ของ `/api/email/test` เป็น 20 วินาที
   - **Regression Test:** เพิ่มเคสทดสอบ `RESEND_API_KEY` ใน `test_16_email_test_rbac_and_smtp_validation` (`66/66` backend tests, `28/28` frontend tests, `oxlint 0 errors`, `vite build ✓`)
+- **ยืนยันบนเว็บจริง (17:06 ICT):** ทดสอบส่งอีเมลผ่าน Resend เข้ากล่องจดหมายหลัก (`phodsathorn2004@gmail.com`) สำเร็จจริง (`0` console/HTTP errors) และ Dropdown `Digest Interval` แสดงลูกศรเดียวตรงกลาง
+
+---
+
+## อัปเดตเวลา 17:15 ICT (16 ธ.ค. 2026) — ปรับช่องเลือกสารเคมีหน้า `/data-collection` เป็น ComboBox พิมพ์ชื่อสารเองได้อิสระ
+
+- **`DataCollection.jsx`:**
+  - เปลี่ยนช่อง `Chemical Compound` จาก `<select>` ล็อกตายตัว เป็น **Searchable ComboBox** ที่พิมพ์ชื่อสารเองได้อิสระ (เช่น `ETHANOL`, `ACETONE`, `THINNER_AAA` ฯลฯ) พร้อมรายการสารแนะนำ + ดึงชื่อสารที่เคยบันทึกจาก `pastSessions` มาแนะนำให้อัตโนมัติ และตรวจสอบไม่ให้ส่งค่าว่าง
+  - ปลดล็อกช่อง `Sample ID` ให้แก้ไขรหัสตัวอย่างเองได้ (หากตั้งรหัสเองจะบันทึกแท็ก `[ID]` แนบลงในฟิลด์ `note` ของฐานข้อมูลอัตโนมัติ)
+- **QA Gate:** `28/28` frontend tests pass, `oxlint 0 errors`, `vite build ✓`
