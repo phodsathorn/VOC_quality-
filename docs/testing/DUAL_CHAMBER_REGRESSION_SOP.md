@@ -115,3 +115,65 @@ python3 train_regression_benchmark.py path/to/exported_training_data.csv --hw-re
 4. A. Depari, A. Flammini, and E. Sisinni, "Measurement of Resistance and Capacitance of MOX Sensors With High Sampling Rate," *IEEE Transactions on Instrumentation and Measurement*, vol. 61, no. 9, pp. 2483–2491, Sep. 2012, doi: [`10.1109/TIM.2012.2192335`](https://doi.org/10.1109/TIM.2012.2192335).
 5. J. Wang, L. Parra, R. Lacuesta, J. Lloret, and P. Lorenz, "Wearable Low-Cost and Low-Energy Consumption Gas Sensor With Machine Learning to Recognize Outdoor Areas," *IEEE Sensors Journal*, vol. 24, no. 19, pp. 31135–31147, Oct. 2024, doi: [`10.1109/JSEN.2024.3442874`](https://doi.org/10.1109/JSEN.2024.3442874).
 6. R. Purbakawaca, H. Alatas, A. S. Yuwono, and I. D. M. Subrata, "Ambient Air Monitoring System With Adaptive Performance Stability," *IEEE Access*, vol. 10, pp. 120086–120105, 2022, doi: [`10.1109/ACCESS.2022.3222329`](https://doi.org/10.1109/ACCESS.2022.3222329).
+7. Y. Liu, C. Zhao, J. Lin, H. Gong, and F. Wang, "Classification and Concentration Prediction of VOC Gases Based on Sensor Array with Machine Learning Algorithms," in *Proc. IEEE NEMS*, Sep. 2020, pp. 295–300, doi: [`10.1109/NEMS50311.2020.9265606`](https://doi.org/10.1109/NEMS50311.2020.9265606).
+8. W. Zhang, L. Wang, J. Chen, X. Bi, C. Chen, J. Zhang, and V. Hans, "A Novel Gas Recognition and Concentration Estimation Model for an Artificial Olfactory System With a Gas Sensor Array," *IEEE Sensors Journal*, vol. 21, no. 17, pp. 18459–18468, Sep. 2021, doi: [`10.1109/JSEN.2021.3091582`](https://doi.org/10.1109/JSEN.2021.3091582).
+9. L. Xu, L. Yao, Y. Wang, and X. Gao, "Hybrid Gas Sensor Array to Identify and Quantify Low-Concentration VOCs Mixtures Commonly Found in Chemical Industrial Parks," *IEEE Sensors Journal*, vol. 22, no. 13, pp. 13434–13441, Jul. 2022, doi: [`10.1109/JSEN.2022.3176049`](https://doi.org/10.1109/JSEN.2022.3176049).
+10. L. Zhang and D. Zhang, "Domain Adaptation Extreme Learning Machines for Drift Compensation in E-Nose Systems," *IEEE Transactions on Instrumentation and Measurement*, vol. 64, no. 7, pp. 1790–1801, Jul. 2015, doi: [`10.1109/TIM.2014.2367775`](https://doi.org/10.1109/TIM.2014.2367775).
+11. S. Zhang et al., "A Universal Calibration Method for Electronic Nose Based on Projection on to Convex Sets," *IEEE Transactions on Instrumentation and Measurement*, vol. 70, pp. 1–12, 2021, doi: [`10.1109/TIM.2021.3120149`](https://doi.org/10.1109/TIM.2021.3120149).
+
+---
+
+## 5. แผนการทดลองซ้ำหลายวันสำหรับงานวิจัย Regression ช่วงเวลา `14:00 น. เป็นต้นไป` (5-Day Randomized Complete Block & Latin-Square Schedule — อัปเดต 17 ธ.ค. 2569)
+
+### 5.1 แนวคิดการออกแบบโมเดล Regression และหลักฐานงานวิจัยรองรับ
+1. **ห้ามใช้ Single-Scalar Regressor ตัวเดียวทำนายค่า `ppm` รวมทุกสาร:** เนื่องจากความไว ($\Delta R_s / R_0$) ของเซนเซอร์ MOX ต่อความเข้มข้น `100 ppm` ของแต่ละสารต่างกันหลายเท่าตามกฎ Power-Law ของ Clifford–Tuma จึงต้องเปรียบเทียบ 2 สถาปัตยกรรมมาตรฐานตามงานวิจัย IEEE:
+   - **สถาปัตยกรรมที่ 1 — Two-Stage Hierarchical (`Classifier → Compound-Specific Regressor`):** จำแนกชนิดสาร $k^*$ ก่อน แล้วส่งเข้า Regressor เฉพาะของสาร $k^*$ เพื่อคำนวณ $\hat{C}_{k^*}\,(\text{ppm})$ (*W. Zhang et al., IEEE Sensors J. 2021* `[8]`; *Liu et al., IEEE NEMS 2020* `[7]`)
+   - **สถาปัตยกรรมที่ 2 — Multi-Output Concentration Vector Regressor ($\hat{\mathbf{y}} \in \mathbb{R}^K$):** ทำนายความเข้มข้นของทุกสารพร้อมกัน `[C_1, C_2, ..., C_K]` (สารที่ไม่มีในอากาศมีค่าเป้าหมาย `0 ppm`) รองรับทั้งสารเดี่ยวและสารผสม (*Xu et al., IEEE Sensors J. 2022* `[9]`)
+2. **การทำให้กราฟเป็นเส้นตรงด้วยฟีเจอร์ Log-Ratio (ตัด Baseline Drift รายวัน):**
+   - แปลงสัญญาณเซนเซอร์เป็น $x_i = -\ln(R_{s,i} / R_{\text{clean},i})$ (เทียบกับ $R_{\text{clean}}$ ที่กดวัดใน Stage 1 ของรอบนั้น) และแปลงค่าเป้าหมายเป็น $y_k = \log_{10}(1 + C_{\text{expected},k})$ ทำให้ความสัมพันธ์แบบยกกำลัง ($\frac{R_s}{R_0} \approx A \cdot C^{-\beta}$) กลายเป็นเชิงเส้น ลดผลกระทบจาก Baseline เลื่อนไหลข้ามวัน (*L. Zhang & D. Zhang, IEEE TIM 2015* `[10]`; *S. Zhang et al., IEEE TIM 2021* `[11]`)
+
+### 5.2 การประเมินความเหมาะสมของ "ทำครบทุกสารใน 1 วัน" และจำนวนวันที่เหมาะสม
+- **การทำครบทุกสารใน 1 วัน (1 วัน = 1 Complete Block):** **เหมาะสมมากในเชิงสถิติ (Randomized Complete Block Design — RCBD)** เพราะทำให้ทุกสารได้เจอสภาวะอากาศประจำวันเดียวกัน **แต่ต้องปฏิบัติตามกฎ 3 ข้ออย่างเคร่งครัด:**
+  1. **คุมจำนวนรอบต่อวันให้จบภายใน `5–5.5 ชั่วโมง` (`14:00 – 19:15 น.`):** ใช้ชุด **6 สารหลักตัวแทน 6 หมู่ฟังก์ชัน** $\times$ **3 ระดับความเข้มข้น (`Low`, `Medium`, `High`)** + `1 Clean Air` = **19 Runs/วัน** (ใช้โปรโตคอลอัตโนมัติบนหน้าเว็บ `12 นาที/Run` + พักเปลี่ยนสำลี `2 นาที` = `14 นาที/Run`) เพื่อไม่ให้เซนเซอร์เกิดอาการล้า/อิ่มตัว (Sensor Poisoning) ในช่วงดึก *(หากต้องการขยายเป็น 8–10 สาร ให้แบ่งเป็น **Split-Block วันคี่กลุ่ม A (4–5 สาร) / วันคู่กลุ่ม B (4–5 สาร)** ทำกลุ่มละ 5 ซ้ำแทนการอัด 30 Runs ในวันเดียว)*
+  2. **หมุนลำดับสารแต่ละวันแบบ Balanced Latin Square (ห้ามเรียงลำดับเดิมซ้ำทุกวัน):** ช่วง `14:00 – 19:15 น.` อุณหภูมิห้องจะลดลงตามธรรมชาติจากช่วงบ่ายแก่ (~33–35 °C) สู่ช่วงค่ำ (~27–29 °C) และความชื้นสัมพัทธ์สูงขึ้น หากเรียงสารเดิมเวลาเดิมทุกวัน โมเดลจะจำค่าอุณหภูมิ/เวลาแทนกลิ่นก๊าซ (Diurnal Confounding) การหมุนลำดับสารทำให้ทุกสารกระจายครบทุกช่วงเวลาบ่าย–ค่ำอย่างเท่าเทียม
+  3. **ภายในสารชนิดเดียวกันต้องไล่ `Low → Medium → High` เสมอ:** ป้องกันไอสารความเข้มข้นสูงค้างผนังท่อแล้วไปปนเปื้อนรอบความเข้มข้นต่ำ (Carry-over / Memory Effect) และสำหรับ `AMMONIA` หรือ `THINNER` รอบ `High` ให้ขยายเวลา Purge จนกว่าค่าจะกลับเข้าเกต Baseline $\pm 5\%$ (`TVOC < 50 ppb`) ก่อนเริ่มสารตัวถัดไป
+- **จำนวนวันที่เหมาะสมที่สุด:** **`5 วันทำการอิสระ (5 Independent Days)`** (แนะนำให้มีช่วงวันหยุดคั่นอย่างน้อย 1 ช่วง เช่น `พฤหัส–ศุกร์–เสาร์–จันทร์–อังคาร` เพื่อทดสอบทั้ง **Day-to-Day Repeatability** และ **48-Hour Idle Drift**) ได้ข้อมูลรวม $5 \times 19 = \mathbf{95 \text{ Sessions}}$ ($\sim 9,500\text{–}11,400$ เฟรมคุณภาพสูง) เพียงพอสำหรับการประเมินแบบ **5-Fold Leave-One-Day-Out Cross-Validation (LODOCV)** (เทรน 4 วัน ทดสอบบนวันที่โมเดลไม่เคยเห็นเลยทั้งวัน วนครบ 5 รอบ)
+
+### 5.3 ชุดสาร VOC มาตรฐาน 6 ชนิด $\times$ 3 ระดับความเข้มข้น (คำนวณ `ppm` ได้จริงและปลอดภัยต่อขดลวดความร้อน MQ)
+
+| รหัสสาร | ชื่อสารเคมี (ความบริสุทธิ์) | สูตร / หมู่ฟังก์ชัน | $\rho$ ($\text{g/mL}$) | $M_w$ ($\text{g/mol}$) | ปริมาตรหยด `Low` / `Med` / `High` | ช่วงความเข้มข้นโดยประมาณ (ที่กล่อง $20\text{ L}, 28\,^\circ\text{C}$) |
+|---|---|---|---:|---:|---|---|
+| **C1: `ETHANOL`** | เอทานอล 95% (หรือ 70%) | $\text{C}_2\text{H}_5\text{OH}$ (Primary Alcohol) | 0.789 | 46.07 | `10` / `25` / `50 µL` | `~200` / `~500` / `~1,000 ppm` |
+| **C2: `ISOPROPANOL`** | IPA ล้างแผงวงจร 99% | $\text{C}_3\text{H}_8\text{O}$ (Secondary Alcohol) | 0.786 | 60.10 | `10` / `25` / `50 µL` | `~160` / `~400` / `~800 ppm` |
+| **C3: `ACETONE`** | อะซิโตนบริสุทธิ์ 99–100% | $\text{C}_3\text{H}_6\text{O}$ (Ketone) | 0.784 | 58.08 | `10` / `25` / `50 µL` | `~165` / `~415` / `~830 ppm` |
+| **C4: `ETHYL_ACETATE`** | เอทิลอะซิเตต (Non-Acetone Remover) | $\text{C}_4\text{H}_8\text{O}_2$ (Ester) | 0.902 | 88.11 | `10` / `25` / `50 µL` | `~125` / `~315` / `~630 ppm` |
+| **C5: `ACETIC_ACID`** | น้ำส้มสายชูกลั่น 5% | $\text{CH}_3\text{COOH}$ (Carboxylic Acid) | 1.005 | 60.05 | `40` / `100` / `200 µL` | `~41` / `~103` / `~206 ppm` |
+| **C6: `AMMONIA`** *(หรือ `THINNER`)* | แอมโมเนีย 10% *(หรือ ทินเนอร์ AAA)* | $\text{NH}_3$ *(หรือ Toluene-eq)* | 0.960 | 17.03 | `10` / `25` / `50 µL` | `~70` / `~175` / `~350 ppm` |
+
+*(ทุกปริมาตรมีความเข้มข้นต่ำกว่าจุดติดไฟขั้นต่ำ $\text{LEL} > 12,000\text{ ppm}$ มากกว่า $15\text{–}100$ เท่า จึงปลอดภัยต่อฮีตเตอร์เซนเซอร์ MQ 100%)*
+
+### 5.4 ตารางเวลาปฏิบัติการจริงรายวัน ช่วงเวลา `14:00 – 19:15 น.` (ใช้ปุ่ม `Auto-Test Protocol` ตั้งเวลา `60s / 150s / 150s / 240s` = `10 นาที/Run` + พักตรวจ Gate `4 นาที`)
+
+| เวลา (น.) | กิจกรรม / รอบการทดลอง | รายละเอียดการปฏิบัติบนหน้า `/data-collection` |
+|---|---|---|
+| **`14:00 – 14:30`** | **Warm-up & Sanity Check (30 นาที)** | เปิดไฟเลี้ยง `BOX-001` อุ่นหัวเซนเซอร์ในอากาศสะอาด 30 นาที ตรวจค่าทั้ง 8 เซนเซอร์ตามตาราง 0.2 และเปิด Purge ไล่อากาศค้าง 2 นาทีช่วงท้าย |
+| **`14:30 – 14:42`** | **Run 0: `CLEAN_AIR` (`0 ppm`)** | รัน `Auto-Test Protocol` โดยไม่ใส่สารใน Chamber 1 เพื่อเก็บข้อมูลคลาส `0 ppm` ประจำวันและล็อกค่า $R_0$ ต้นวัน |
+| **`14:45 – 15:27`** | **บล็อกสารลำดับที่ 1 (`Low → Med → High`)** | ทำ 3 Runs ต่อเนื่อง (`14:45`, `15:00`, `15:15`) เปลี่ยนสำลีแผ่นใหม่ทุกรอบ และนำสำลีเก่าใส่ถุงซิปล็อก 2 ชั้นทันทีเมื่อเข้า Stage 4 (Purge) |
+| **`15:30 – 16:12`** | **บล็อกสารลำดับที่ 2 (`Low → Med → High`)** | ทำ 3 Runs (`15:30`, `15:45`, `16:00`) — ตรวจว่า `TVOC < 50 ppb` และค่าเซนเซอร์กลับเข้า $\pm 5\%$ ของ Baseline ก่อนเริ่ม |
+| **`16:15 – 16:57`** | **บล็อกสารลำดับที่ 3 (`Low → Med → High`)** | ทำ 3 Runs (`16:15`, `16:30`, `16:45`) |
+| **`16:57 – 17:15`** | **พักเบรกกลางวัน & Deep Purge (18 นาที)** | เปิดฝา Chamber 1 เช็ดกระจกนาฬิกาด้วยกระดาษสะอาด เปิดพัดลม Purge ทั้ง 3 ตัวระบายอากาศ 10 นาที แล้วปิดพักให้ฮีตเตอร์สมดุล |
+| **`17:15 – 17:57`** | **บล็อกสารลำดับที่ 4 (`Low → Med → High`)** | ทำ 3 Runs (`17:15`, `17:30`, `17:45`) |
+| **`18:00 – 18:42`** | **บล็อกสารลำดับที่ 5 (`Low → Med → High`)** | ทำ 3 Runs (`18:00`, `18:15`, `18:30`) |
+| **`18:45 – 19:27`** | **บล็อกสารลำดับที่ 6 (`Low → Med → High`)** | ทำ 3 Runs (`18:45`, `19:00`, `19:15`) + เปิด Deep Purge ทิ้งท้าย 5 นาทีหลังจบรอบสุดท้าย และ Export CSV สำรองข้อมูลประจำวัน |
+
+### 5.5 ตารางหมุนลำดับสาร 5 วัน (5-Day Balanced Rotation Matrix — ตัดอคติอุณหภูมิบ่าย/ค่ำ)
+
+| วันทดลอง | บล็อก 1 (`14:45`) | บล็อก 2 (`15:30`) | บล็อก 3 (`16:15`) | บล็อก 4 (`17:15`) | บล็อก 5 (`18:00`) | บล็อก 6 (`18:45`) |
+|---|---|---|---|---|---|---|
+| **Day 1** | `C1: ETHANOL` | `C2: ISOPROPANOL` | `C3: ACETONE` | `C4: ETHYL_ACETATE` | `C5: ACETIC_ACID` | `C6: AMMONIA` |
+| **Day 2** | `C2: ISOPROPANOL` | `C4: ETHYL_ACETATE` | `C1: ETHANOL` | `C5: ACETIC_ACID` | `C3: ACETONE` | `C6: AMMONIA` |
+| **Day 3** | `C3: ACETONE` | `C5: ACETIC_ACID` | `C4: ETHYL_ACETATE` | `C1: ETHANOL` | `C2: ISOPROPANOL` | `C6: AMMONIA` |
+| **Day 4** | `C4: ETHYL_ACETATE` | `C3: ACETONE` | `C5: ACETIC_ACID` | `C2: ISOPROPANOL` | `C1: ETHANOL` | `C6: AMMONIA` |
+| **Day 5** | `C5: ACETIC_ACID` | `C1: ETHANOL` | `C2: ISOPROPANOL` | `C3: ACETONE` | `C4: ETHYL_ACETATE` | `C6: AMMONIA` |
+
+> **เหตุผลทางวิศวกรรมที่วาง `C6: AMMONIA` (หรือ `THINNER` เข้มข้นสูง) ไว้บล็อกที่ 6 ท้ายวันเสมอ (หรือตามด้วย Deep Purge 15 นาที):** แอมโมเนียและสารอะโรมาติกหนักมีพลังงานยึดเกาะบนผิว $\text{SnO}_2$ สูงกว่าแอลกอฮอล์/คีโตน การวางไว้บล็อกสุดท้ายของวันช่วยป้องกัน Cross-Contamination ไปยังสารเบาตัวอื่น ขณะที่สาร `C1–C5` หมุนครบทุกช่วงเวลาบ่ายถึงค่ำตามหลัก Latin Square 100% *(และใน Day 3 หรือ Day 5 สามารถสลับ `C6` ขึ้นมาอยู่บล็อกที่ 3 ก่อนช่วงพัก Deep Purge `16:57–17:15` จำนวน 1–2 วัน เพื่อตรวจสอบว่า `C6` ไม่มีอคติช่วงเวลาเช่นกัน)*

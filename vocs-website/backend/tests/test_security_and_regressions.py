@@ -629,6 +629,52 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         finally:
             main_mod.clear_ota_in_progress("BOX-001")
 
+    async def test_20_experiment_alert_mute_rbac_and_suppression(self):
+        """POST /api/experiment/alert-mute enforces RBAC (401/403) and suppresses alerts during data collection."""
+        import main as main_mod
+
+        try:
+            # 1) Anonymous -> 401
+            self.client.set_auth_token(None)
+            r_anon = await self.client.post(
+                "/api/experiment/alert-mute",
+                json_body={"box_id": "BOX-001", "muted": True, "duration_sec": 300},
+            )
+            self.assertEqual(r_anon.status, 401)
+
+            # 2) Viewer -> 403
+            viewer_tok = await self._login("viewer", "viewer1234")
+            self.client.set_auth_token(viewer_tok)
+            r_viewer = await self.client.post(
+                "/api/experiment/alert-mute",
+                json_body={"box_id": "BOX-001", "muted": True, "duration_sec": 300},
+            )
+            self.assertEqual(r_viewer.status, 403)
+
+            # 3) Operator / Admin -> 200 and toggles suppression state
+            admin_tok = await self._login("admin", "admin1234")
+            self.client.set_auth_token(admin_tok)
+            r_on = await self.client.post(
+                "/api/experiment/alert-mute",
+                json_body={"box_id": "BOX-001", "muted": True, "duration_sec": 300, "reason": "Pilot Thinner"},
+            )
+            self.assertEqual(r_on.status, 200)
+            self.assertTrue(r_on.json["muted"])
+            self.assertTrue(main_mod.is_experiment_alert_muted("BOX-001"))
+            self.assertFalse(main_mod.is_experiment_alert_muted("BOX-999"))
+
+            # Unmute -> False unless active session is running
+            r_off = await self.client.post(
+                "/api/experiment/alert-mute",
+                json_body={"box_id": "BOX-001", "muted": False},
+            )
+            self.assertEqual(r_off.status, 200)
+            self.assertFalse(r_off.json["muted"])
+            self.assertFalse(main_mod.is_experiment_alert_muted("BOX-001"))
+            self.assertTrue(main_mod.is_experiment_alert_muted("BOX-001", has_active_session=True))
+        finally:
+            main_mod.set_experiment_alert_mute("BOX-001", False)
+
 
 if __name__ == "__main__":
     unittest.main()

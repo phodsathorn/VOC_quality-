@@ -2,7 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Play, Square, ChevronDown, ChevronUp, Check, Download,
   Tag, FlaskConical, AlertTriangle, Activity, Table2, Wrench,
-  Sliders, User, Edit3, Thermometer, Fan, RotateCcw, Crosshair
+  Sliders, User, Edit3, Thermometer, Fan, RotateCcw, Crosshair,
+  BellOff, Sparkles
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
@@ -17,6 +18,7 @@ import {
   micsMvToRs,
   micsMvToRsR0,
 } from '../utils/ppmConverter';
+import { evaluatePurgeReadiness } from '../utils/purgeReadiness';
 import ExperimentPaperTables from './ExperimentPaperTables';
 import ModelTrainingCard from '../components/ModelTrainingCard';
 
@@ -32,6 +34,8 @@ export default function DataCollection() {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
   const { liveData: liveTelemetry } = useLive();
+  const liveTelemetryRef = useRef(liveTelemetry);
+  liveTelemetryRef.current = liveTelemetry;
   const isThai = lang === 'TH';
   const defaultOperatorName = user?.full_name || user?.username || 'Operator';
 
@@ -69,9 +73,14 @@ export default function DataCollection() {
   // ─── Automated 4-Stage VOC Test Protocol State ───
   const [autoPreset, setAutoPreset] = useState('quick'); // 'quick' (3 min) | 'standard' (10 min)
   const [autoDurations, setAutoDurations] = useState({ s1: 20, s2: 60, s3: 60, s4: 40 });
+  const [smartPurge, setSmartPurge] = useState(true); // Closed-loop purge back to pre-run baseline
+  const [smartPurgeTargetPct, setSmartPurgeTargetPct] = useState(85);
+  const [smartPurgeMaxSec, setSmartPurgeMaxSec] = useState(360);
+  const [requireAiClean, setRequireAiClean] = useState(false); // Optional AI Clean Air >= 80% confirmation
   const [showAutoConfig, setShowAutoConfig] = useState(false);
-  const [autoTest, setAutoTest] = useState(null); // { stageIdx: 0..3, remaining: number, total: number, label: string }
+  const [autoTest, setAutoTest] = useState(null); // { stageIdx: 0..3, remaining: number, total: number, label: string, purgeStatus?: object }
   const autoAbortRef = useRef(false);
+  const autoSkipPurgeRef = useRef(false);
   const autoSessionIdRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('live'); // 'live' | 'past'
@@ -306,6 +315,7 @@ export default function DataCollection() {
       localStorage.setItem('voc_lab_r0_baseline', JSON.stringify(newBase));
     } catch { /* ignore */ }
     showToast(isThai ? 'บันทึกค่าอากาศสะอาดอ้างอิง (R0 Baseline) ลงตารางที่ 1 แล้ว ✓' : 'Captured Clean Air R0 Baseline ✓');
+    return newBase;
   }
 
   // ─── Reset Peak & Start t0 Timer for Table 2 ───
@@ -366,8 +376,22 @@ export default function DataCollection() {
     }
   }
 
+  async function setExperimentAlertMute(muted, durationSec = 1200, reason = 'Auto-Test Protocol') {
+    try {
+      await apiClient.post('/api/experiment/alert-mute', {
+        box_id: 'BOX-001',
+        muted,
+        duration_sec: durationSec,
+        reason,
+      });
+    } catch {
+      // Best-effort: backend also auto-mutes during active training sessions
+    }
+  }
+
   async function abortAutoProtocol() {
     autoAbortRef.current = true;
+    autoSkipPurgeRef.current = false;
     const openSid = autoSessionIdRef.current || activeSessionId;
     autoSessionIdRef.current = null;
     setAutoTest(null);
@@ -380,10 +404,11 @@ export default function DataCollection() {
       await loadSessions();
     }
     await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+    await setExperimentAlertMute(false, 0, 'Auto-Test Aborted');
     showToast(
       lang === 'TH'
-        ? 'ยกเลิกการทดสอบอัตโนมัติ ปิดบันทึก และปิดพัดลมทั้งหมดแล้ว'
-        : 'Auto-test aborted, recording stopped, and all fans turned OFF',
+        ? 'ยกเลิกการทดสอบอัตโนมัติ ปิดบันทึก ปิดพัดลม และคืนระบบแจ้งเตือนแล้ว'
+        : 'Auto-test aborted, recording stopped, fans OFF, alerts restored',
       true
     );
   }
@@ -400,14 +425,15 @@ export default function DataCollection() {
     if (isSampling || autoTest) return;
 
     autoAbortRef.current = false;
+    autoSkipPurgeRef.current = false;
     autoSessionIdRef.current = null;
 
     const stages = [
       {
         idx: 0,
         sec: Math.max(5, Number(autoDurations.s1) || 20),
-        titleTh: '1. วัดอากาศสะอาด Baseline (ปิดพัดลมทั้งหมด)',
-        titleEn: '1. Clean-Air Baseline (All Fans OFF)',
+        titleTh: '1. วัดอากาศสะอาดก่อนเริ่ม (Baseline เป้าหมายของรอบนี้)',
+        titleEn: '1. Pre-Run Clean-Air Baseline (Target for Purge)',
       },
       {
         idx: 1,
@@ -423,9 +449,13 @@ export default function DataCollection() {
       },
       {
         idx: 3,
-        sec: Math.max(5, Number(autoDurations.s4) || 40),
-        titleTh: '4. ระบายอากาศทิ้ง 100% (เปิดพัดลมทั้ง 3 ตัว)',
-        titleEn: '4. Purge Exhaust 100% (All 3 Fans ON)',
+        sec: smartPurge ? Math.max(30, Number(smartPurgeMaxSec) || 360) : Math.max(5, Number(autoDurations.s4) || 40),
+        titleTh: smartPurge
+          ? `4. ระบายอากาศอัตโนมัติจนสะอาด ≥ ${smartPurgeTargetPct}% เทียบอากาศก่อนเริ่ม`
+          : '4. ระบายอากาศทิ้ง 100% (เปิดพัดลมทั้ง 3 ตัว)',
+        titleEn: smartPurge
+          ? `4. Smart Purge until Clean ≥ ${smartPurgeTargetPct}% vs Pre-Run Baseline`
+          : '4. Purge Exhaust 100% (All 3 Fans ON)',
       },
     ];
 
@@ -444,11 +474,18 @@ export default function DataCollection() {
     };
 
     try {
-      // Stage 1: Baseline (All OFF) -> Reset peaks -> Capture R0 at end
+      // Mute all Alerts / LINE OA / Email for the entire experiment + smart purge window
+      const totalMuteBudget = Math.max(
+        600,
+        stages[0].sec + stages[1].sec + stages[2].sec + stages[3].sec + 120
+      );
+      await setExperimentAlertMute(true, totalMuteBudget, `Auto-Test: ${cleanCompound}`);
+
+      // Stage 1: Baseline (All OFF) -> Reset peaks -> Capture Pre-Run Clean Air R0 as Purge Target
       await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
       handleResetPeaks();
       if (!(await waitStage(stages[0]))) return;
-      handleCaptureBaseline();
+      const preRunBaseline = handleCaptureBaseline();
 
       // Stage 2: Push-Pull Exposure (Chamber 1 Fan + Chamber 2 Intake Fan ON) + Start DB Recording Session
       await handleSetThreeFans(true, false, true, 'STAGE2_EXPOSURE_PUSH_PULL');
@@ -487,16 +524,81 @@ export default function DataCollection() {
       await loadSessions();
 
       await handleSetThreeFans(true, true, true, 'STAGE4_PURGE_ALL');
-      if (!(await waitStage(stages[3]))) return;
+      let purgeResult = { reachedClean: true, cleanlinessPct: 100, elapsedSec: stages[3].sec };
 
-      // Finish: All 3 Fans OFF cleanly
+      if (smartPurge) {
+        const minFlushSec = 15;
+        const holdCleanSec = 10;
+        const maxSec = stages[3].sec;
+        let consecutiveClean = 0;
+        let reachedClean = false;
+        let lastEval = evaluatePurgeReadiness(liveTelemetryRef.current, preRunBaseline, {
+          targetCleanPct: smartPurgeTargetPct,
+          requireAiClean,
+          aiMinConfidence: 80,
+        });
+
+        for (let elapsed = 0; elapsed < maxSec; elapsed += 1) {
+          if (autoAbortRef.current) return;
+          if (autoSkipPurgeRef.current) {
+            reachedClean = lastEval.isReady;
+            break;
+          }
+          lastEval = evaluatePurgeReadiness(liveTelemetryRef.current, preRunBaseline, {
+            targetCleanPct: smartPurgeTargetPct,
+            requireAiClean,
+            aiMinConfidence: 80,
+          });
+          if (elapsed >= minFlushSec && lastEval.isReady) {
+            consecutiveClean += 1;
+          } else {
+            consecutiveClean = 0;
+          }
+          setAutoTest({
+            stageIdx: 3,
+            remaining: maxSec - elapsed,
+            total: maxSec,
+            label: lang === 'TH' ? stages[3].titleTh : stages[3].titleEn,
+            purgeStatus: {
+              ...lastEval,
+              elapsedSec: elapsed,
+              targetPct: smartPurgeTargetPct,
+              consecutiveClean,
+              holdCleanSec,
+            },
+          });
+          if (consecutiveClean >= holdCleanSec) {
+            reachedClean = true;
+            purgeResult = { reachedClean: true, cleanlinessPct: lastEval.cleanlinessPct, elapsedSec: elapsed };
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        if (!reachedClean) {
+          purgeResult = { reachedClean: false, cleanlinessPct: lastEval.cleanlinessPct, elapsedSec: maxSec };
+        }
+      } else if (!(await waitStage(stages[3]))) {
+        return;
+      }
+
+      // Finish: All 3 Fans OFF cleanly + restore live Alerts / LINE OA / Email
       await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      await setExperimentAlertMute(false, 0, 'Auto-Test Completed');
       setAutoTest(null);
-      showToast(
-        lang === 'TH'
-          ? `✅ ทดสอบสาร "${cleanCompound}" ครบ 4 ขั้นตอน บันทึกข้อมูล และระบายอากาศเสร็จสิ้นแล้ว!`
-          : `✅ Auto 4-stage test for "${cleanCompound}" completed, saved, and purged!`
-      );
+      if (smartPurge && !purgeResult.reachedClean) {
+        showToast(
+          lang === 'TH'
+            ? `⚠️ บันทึก "${cleanCompound}" เสร็จแล้ว แต่ครบเวลาระบายสูงสุด (${purgeResult.cleanlinessPct}% / เป้า ${smartPurgeTargetPct}%) — แนะนำเปิดฝาช่วยระบายก่อนเริ่มรอบถัดไป`
+            : `⚠️ "${cleanCompound}" saved, but max purge time reached (${purgeResult.cleanlinessPct}% / target ${smartPurgeTargetPct}%) — open lid to vent before next run`,
+          true
+        );
+      } else {
+        showToast(
+          lang === 'TH'
+            ? `✅ ทดสอบสาร "${cleanCompound}" เสร็จสมบูรณ์! ห้องเซนเซอร์สะอาด ${purgeResult.cleanlinessPct}% พร้อมเริ่มรอบถัดไป และคืนระบบแจ้งเตือนแล้ว`
+            : `✅ "${cleanCompound}" complete! Chamber ${purgeResult.cleanlinessPct}% clean — ready for next run (alerts restored).`
+        );
+      }
     } catch (err) {
       if (autoSessionIdRef.current) {
         try {
@@ -508,6 +610,7 @@ export default function DataCollection() {
       setIsSampling(false);
       setAutoTest(null);
       await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      await setExperimentAlertMute(false, 0, 'Auto-Test Error');
       showToast(
         err?.message || (lang === 'TH' ? 'เกิดข้อผิดพลาดระหว่างทดสอบอัตโนมัติ' : 'Auto-test protocol failed'),
         true
@@ -989,9 +1092,15 @@ export default function DataCollection() {
                     <span className="w-2 h-2 rounded-full bg-[#004ac6] animate-pulse" />
                     {lang === 'TH' ? `ขั้นตอนที่ ${autoTest.stageIdx + 1}/4` : `Stage ${autoTest.stageIdx + 1}/4`}
                   </span>
-                  <span className="font-mono text-[14px] font-bold text-[#131b2e] tabular-nums">
-                    {formatTimer(autoTest.remaining)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-semibold">
+                      <BellOff size={10} />
+                      {lang === 'TH' ? 'พักแจ้งเตือน' : 'Alerts Muted'}
+                    </span>
+                    <span className="font-mono text-[14px] font-bold text-[#131b2e] tabular-nums">
+                      {formatTimer(autoTest.remaining)}
+                    </span>
+                  </div>
                 </div>
                 <div className="text-[12px] font-semibold text-[#131b2e] leading-snug">
                   {autoTest.label}
@@ -1010,14 +1119,64 @@ export default function DataCollection() {
                     />
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={abortAutoProtocol}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#ba1a1a] hover:bg-[#93000a] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Square size={14} fill="currentColor" />
-                  <span>{lang === 'TH' ? 'หยุดฉุกเฉิน / ยกเลิก (ปิดพัดลมทั้งหมด)' : 'Abort Auto-Test (All Fans OFF)'}</span>
-                </button>
+                {autoTest.purgeStatus && (
+                  <div className="rounded-xl bg-white border border-[#dae2fd] p-2.5 flex flex-col gap-1.5 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#131b2e] flex items-center gap-1">
+                        <Sparkles size={12} className="text-[#004ac6]" />
+                        {lang === 'TH' ? 'ความสะอาดเทียบก่อนเริ่มรอบนี้' : 'Cleanliness vs Pre-Run'}
+                      </span>
+                      <span className={`font-mono font-bold ${autoTest.purgeStatus.isReady ? 'text-emerald-600' : 'text-[#004ac6]'}`}>
+                        {autoTest.purgeStatus.cleanlinessPct}% / {autoTest.purgeStatus.targetPct}%
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[#eaedff] overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-500 ${autoTest.purgeStatus.isReady ? 'bg-emerald-500' : 'bg-[#004ac6]'}`}
+                        style={{ width: `${Math.min(100, Math.max(0, autoTest.purgeStatus.cleanlinessPct))}%` }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-[#505f76]">
+                      {autoTest.purgeStatus.isReady ? (
+                        <span className="text-emerald-700 font-semibold">
+                          {lang === 'TH'
+                            ? `สะอาดแล้ว! ยืนยันนิ่ง ${autoTest.purgeStatus.consecutiveClean}/${autoTest.purgeStatus.holdCleanSec} วิ`
+                            : `Clean! Stabilizing ${autoTest.purgeStatus.consecutiveClean}/${autoTest.purgeStatus.holdCleanSec}s`}
+                        </span>
+                      ) : autoTest.purgeStatus.bottleneck ? (
+                        <span>
+                          {lang === 'TH'
+                            ? `รอ ${autoTest.purgeStatus.bottleneck.label}: ${autoTest.purgeStatus.bottleneck.current} → เป้า ${autoTest.purgeStatus.bottleneck.target}`
+                            : `Waiting ${autoTest.purgeStatus.bottleneck.label}: ${autoTest.purgeStatus.bottleneck.current} → ${autoTest.purgeStatus.bottleneck.target}`}
+                        </span>
+                      ) : null}
+                      {autoTest.purgeStatus.requireAiClean && (
+                        <span className={autoTest.purgeStatus.aiCleanOk ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-medium'}>
+                          AI: {autoTest.purgeStatus.aiPrediction} ({autoTest.purgeStatus.aiConfidence}%)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  {autoTest.stageIdx === 3 && (
+                    <button
+                      type="button"
+                      onClick={() => { autoSkipPurgeRef.current = true; }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white border border-[#c3c6d7] hover:bg-[#eaedff] text-[#131b2e] text-[12px] font-semibold transition-colors cursor-pointer"
+                    >
+                      {lang === 'TH' ? 'จบการระบายเลย' : 'Finish Purge'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={abortAutoProtocol}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#ba1a1a] hover:bg-[#93000a] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Square size={14} fill="currentColor" />
+                    <span>{lang === 'TH' ? 'หยุดฉุกเฉิน / ยกเลิก' : 'Abort Auto-Test'}</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <>
@@ -1073,31 +1232,92 @@ export default function DataCollection() {
                 </div>
 
                 {showAutoConfig && (
-                  <div className="grid grid-cols-4 gap-1.5 p-2.5 rounded-xl bg-[#f2f3ff] border border-[#eaedff] text-[11px]">
-                    {[
-                      { k: 's1', lbl: lang === 'TH' ? '1.ฐาน(วิ)' : '1.Base(s)' },
-                      { k: 's2', lbl: lang === 'TH' ? '2.ดูด(วิ)' : '2.Exp(s)' },
-                      { k: 's3', lbl: lang === 'TH' ? '3.แช่นิ่ง(วิ)' : '3.Hold(s)' },
-                      { k: 's4', lbl: lang === 'TH' ? '4.ไล่(วิ)' : '4.Purge(s)' },
-                    ].map((st) => (
-                      <label key={st.k} className="flex flex-col gap-0.5 text-[#505f76] font-medium">
-                        <span className="truncate">{st.lbl}</span>
-                        <input
-                          type="number"
-                          min={5}
-                          max={600}
-                          value={autoDurations[st.k]}
-                          onChange={(e) => {
-                            setAutoPreset('custom');
-                            setAutoDurations((prev) => ({
-                              ...prev,
-                              [st.k]: Math.max(5, Number(e.target.value) || 5),
-                            }));
-                          }}
-                          className="w-full px-2 py-1 rounded-lg bg-white text-[#131b2e] font-mono text-[12px] border border-[#dae2fd] focus:outline-none focus:ring-1 focus:ring-[#004ac6]"
-                        />
+                  <div className="flex flex-col gap-2.5 p-2.5 rounded-xl bg-[#f2f3ff] border border-[#eaedff] text-[11px]">
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { k: 's1', lbl: lang === 'TH' ? '1.ฐาน(วิ)' : '1.Base(s)' },
+                        { k: 's2', lbl: lang === 'TH' ? '2.ดูด(วิ)' : '2.Exp(s)' },
+                        { k: 's3', lbl: lang === 'TH' ? '3.แช่นิ่ง(วิ)' : '3.Hold(s)' },
+                        { k: 's4', lbl: lang === 'TH' ? '4.ไล่(วิ)' : '4.Purge(s)' },
+                      ].map((st) => (
+                        <label key={st.k} className="flex flex-col gap-0.5 text-[#505f76] font-medium">
+                          <span className="truncate">{st.lbl}</span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={600}
+                            disabled={st.k === 's4' && smartPurge}
+                            value={st.k === 's4' && smartPurge ? smartPurgeMaxSec : autoDurations[st.k]}
+                            onChange={(e) => {
+                              setAutoPreset('custom');
+                              setAutoDurations((prev) => ({
+                                ...prev,
+                                [st.k]: Math.max(5, Number(e.target.value) || 5),
+                              }));
+                            }}
+                            className="w-full px-2 py-1 rounded-lg bg-white text-[#131b2e] font-mono text-[12px] border border-[#dae2fd] focus:outline-none focus:ring-1 focus:ring-[#004ac6] disabled:opacity-50"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 pt-1 border-t border-[#dae2fd]">
+                      <label className="flex items-center justify-between gap-2 text-[#131b2e] font-semibold cursor-pointer">
+                        <span className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={smartPurge}
+                            onChange={(e) => setSmartPurge(e.target.checked)}
+                            className="rounded border-[#c3c6d7] accent-[#004ac6]"
+                          />
+                          <span>
+                            {lang === 'TH'
+                              ? 'ระบายอัตโนมัติจนสะอาดเทียบอากาศก่อนเริ่มรอบนี้'
+                              : 'Smart Purge back to pre-run clean air'}
+                          </span>
+                        </span>
                       </label>
-                    ))}
+
+                      {smartPurge && (
+                        <div className="grid grid-cols-2 gap-2 pl-5">
+                          <label className="flex flex-col gap-0.5 text-[#505f76]">
+                            <span>{lang === 'TH' ? 'เป้าความสะอาด (%)' : 'Clean Target (%)'}</span>
+                            <input
+                              type="number"
+                              min={70}
+                              max={98}
+                              value={smartPurgeTargetPct}
+                              onChange={(e) => setSmartPurgeTargetPct(Math.min(98, Math.max(70, Number(e.target.value) || 85)))}
+                              className="w-full px-2 py-1 rounded-lg bg-white text-[#131b2e] font-mono text-[12px] border border-[#dae2fd]"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-0.5 text-[#505f76]">
+                            <span>{lang === 'TH' ? 'ระบายสูงสุด (วิ)' : 'Max Purge (s)'}</span>
+                            <input
+                              type="number"
+                              min={60}
+                              max={900}
+                              value={smartPurgeMaxSec}
+                              onChange={(e) => setSmartPurgeMaxSec(Math.min(900, Math.max(60, Number(e.target.value) || 360)))}
+                              className="w-full px-2 py-1 rounded-lg bg-white text-[#131b2e] font-mono text-[12px] border border-[#dae2fd]"
+                            />
+                          </label>
+                          <label className="col-span-2 flex items-center gap-1.5 text-[#505f76] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={requireAiClean}
+                              onChange={(e) => setRequireAiClean(e.target.checked)}
+                              className="rounded border-[#c3c6d7] accent-[#004ac6]"
+                            />
+                            <span>
+                              {lang === 'TH'
+                                ? 'รอยืนยันโมเดล AI ทำนายอากาศสะอาด ≥ 80% ร่วมด้วย'
+                                : 'Also require AI Clean Air ≥ 80% confirmation'}
+                            </span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 

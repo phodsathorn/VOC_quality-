@@ -510,6 +510,8 @@ async def sla_escalation_monitor_task():
                     """
                 )
                 for r in rows:
+                    if is_experiment_alert_muted(r["box_id"]):
+                        continue
                     alert_dict = dict(r)
                     alert_dict["created_at"] = alert_dict["created_at"].isoformat() if hasattr(alert_dict["created_at"], "isoformat") else str(alert_dict["created_at"])
                     await pool.execute(
@@ -583,6 +585,70 @@ def is_ota_in_progress(box_id: str) -> bool:
     if now < _OTA_GRACE_UNTIL.get("*", 0.0):
         return True
     return now < _OTA_GRACE_UNTIL.get(box_id, 0.0)
+
+
+# ─── Experiment / Lab Mode Alert Suppression (Mute Alerts & LINE/Email during Data Collection) ───
+_EXPERIMENT_MUTE_UNTIL: dict[str, float] = {}
+_EXPERIMENT_MUTE_REASON: dict[str, str] = {}
+EXPERIMENT_SESSION_MUTE_MAX_SEC = 1800.0
+EXPERIMENT_POST_SESSION_PURGE_GRACE_SEC = 300.0
+
+
+def set_experiment_alert_mute(
+    box_id: str,
+    muted: bool,
+    duration_sec: float = 900.0,
+    reason: str = "Data Collection / Auto-Test",
+) -> dict:
+    key = (box_id or "BOX-001").strip() or "BOX-001"
+    if muted:
+        clamped = max(30.0, min(float(duration_sec or 900.0), 7200.0))
+        _EXPERIMENT_MUTE_UNTIL[key] = time.time() + clamped
+        _EXPERIMENT_MUTE_REASON[key] = (reason or "Data Collection / Auto-Test").strip()[:120]
+    else:
+        _EXPERIMENT_MUTE_UNTIL.pop(key, None)
+        _EXPERIMENT_MUTE_REASON.pop(key, None)
+    return get_experiment_mute_state(key)
+
+
+def is_experiment_alert_muted(box_id: str, has_active_session: bool = False) -> bool:
+    if has_active_session:
+        return True
+    key = (box_id or "BOX-001").strip() or "BOX-001"
+    return time.time() < _EXPERIMENT_MUTE_UNTIL.get(key, 0.0)
+
+
+def get_experiment_mute_state(box_id: str, has_active_session: bool = False) -> dict:
+    key = (box_id or "BOX-001").strip() or "BOX-001"
+    remaining = max(0, int(round(_EXPERIMENT_MUTE_UNTIL.get(key, 0.0) - time.time())))
+    muted = bool(has_active_session or remaining > 0)
+    reason = _EXPERIMENT_MUTE_REASON.get(key) or ("Active Training Session" if has_active_session else "")
+    return {
+        "box_id": key,
+        "muted": muted,
+        "remaining_sec": remaining,
+        "reason": reason if muted else "",
+    }
+
+
+def _on_training_session_state_change(box_id: str, active: bool, reason: str = "") -> None:
+    if active:
+        set_experiment_alert_mute(box_id, True, EXPERIMENT_SESSION_MUTE_MAX_SEC, reason or "Active Training Session")
+    else:
+        # Keep alerts muted briefly during post-session purge unless explicitly cleared when clean
+        set_experiment_alert_mute(
+            box_id,
+            True,
+            EXPERIMENT_POST_SESSION_PURGE_GRACE_SEC,
+            reason or "Post-Session Purge Grace",
+        )
+
+
+class ExperimentAlertMuteBody(BaseModel):
+    box_id: str = "BOX-001"
+    muted: bool = True
+    duration_sec: Optional[int] = 900
+    reason: Optional[str] = "Data Collection / Auto-Test"
 
 
 async def notify_ota_event(
@@ -3032,6 +3098,15 @@ async def get_dashboard_latest(
         "compound_distribution": _compute_compound_distribution(reading_row, prediction_row),
         "probe_statuses": _evaluate_probe_statuses(reading_row),
         "alerts_summary": alerts_summary,
+        "experiment_alert_mute": get_experiment_mute_state(
+            box_id,
+            has_active_session=bool(
+                await pool.fetchval(
+                    "SELECT 1 FROM training_sessions WHERE box_id = $1 AND ended_at IS NULL LIMIT 1",
+                    box_id,
+                )
+            ) if pool else False,
+        ),
         "sensor_health": await _sensor_health(pool, box_id, reading_row),
     }
 
@@ -3627,8 +3702,9 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     except Exception as e:
         print(f"[Sensor Runtime Notice] {e}")
 
-    # 5. Auto Alert
-    await _auto_alert(pool, payload.box_id, reading_id, reading_dict, ai_result)
+    # 5. Auto Alert (suppressed automatically during active Data Collection / Auto-Test & Purge)
+    if not is_experiment_alert_muted(payload.box_id, has_active_session=(active_session_id is not None)):
+        await _auto_alert(pool, payload.box_id, reading_id, reading_dict, ai_result)
 
     # 6. Check OTA Firmware for ESP32 (SEC-03: Never embed device_token in URL query string)
     ota_info = _load_ota_meta()
@@ -3756,7 +3832,27 @@ async def ingest_reading(payload: IngestPayload, request: Request):
 # ==================================================================
 
 # Training Sessions CRUD — Registered via routers/training.py (Phase 6.1)
-app.include_router(create_training_router(get_pool=get_pool))
+@app.post("/api/experiment/alert-mute")
+async def update_experiment_alert_mute(
+    body: ExperimentAlertMuteBody,
+    current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
+):
+    state = set_experiment_alert_mute(
+        body.box_id,
+        muted=body.muted,
+        duration_sec=float(body.duration_sec or 900),
+        reason=body.reason or "Data Collection / Auto-Test",
+    )
+    _dashboard_cache.clear()
+    return state
+
+
+app.include_router(
+    create_training_router(
+        get_pool=get_pool,
+        on_session_state_change=_on_training_session_state_change,
+    )
+)
 
 from experiment_excel import build_xlsx_bytes, build_ml_csv_string, get_default_experiment_sheets
 

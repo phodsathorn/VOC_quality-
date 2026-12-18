@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Menu, Activity, Bell } from 'lucide-react';
+import { Menu, Activity, Bell, BellOff } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 
 export default function HeaderBar({
   setMobileMenuOpen,
   isDeviceOnline,
+  isAlertMuted = false,
   activeAlertsCount,
 }) {
   const { t, isThai, lang, setLang } = useLanguage();
@@ -62,6 +63,16 @@ export default function HeaderBar({
               <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
             </span>
             <span>{isThai ? 'ออฟไลน์' : 'OFFLINE'}</span>
+          </div>
+        )}
+
+        {isAlertMuted && (
+          <div
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold shrink-0"
+            title={isThai ? 'พักการแจ้งเตือนและ LINE/Email ชั่วคราวระหว่างเก็บตัวอย่าง' : 'Alerts & LINE/Email temporarily muted during experiment'}
+          >
+            <BellOff size={12} className="shrink-0" />
+            <span>{isThai ? 'โหมดทดลอง (พักแจ้งเตือน)' : 'Lab Mode (Alerts Muted)'}</span>
           </div>
         )}
       </div>

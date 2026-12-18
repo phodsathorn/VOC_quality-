@@ -21,7 +21,8 @@ export default function Layout({ children }) {
   const location = useLocation();
   const { user, logout } = useAuth();
   const { lang } = useLanguage();
-  const { alerts, isDeviceOnline, loading: liveLoading, lastUpdated } = useLive();
+  const { liveData, alerts, isDeviceOnline, loading: liveLoading, lastUpdated } = useLive();
+  const isAlertMuted = Boolean(liveData?.experiment_alert_mute?.muted);
   const [soundActive, setSoundActive] = useState(() => isSoundEnabled());
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
   const [criticalBannerAlert, setCriticalBannerAlert] = useState(null);
@@ -187,6 +188,7 @@ export default function Layout({ children }) {
         <HeaderBar
           setMobileMenuOpen={setMobileMenuOpen}
           isDeviceOnline={isDeviceOnline}
+          isAlertMuted={isAlertMuted}
           activeAlertsCount={unreadAlertsCount}
           lastUpdated={lastUpdated}
         />

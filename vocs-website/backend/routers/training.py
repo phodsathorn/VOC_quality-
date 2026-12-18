@@ -55,7 +55,7 @@ class SessionFlagBody(BaseModel):
     note: Optional[str] = None
 
 
-def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
+def create_training_router(*, get_pool, require_roles=None, on_session_state_change=None) -> APIRouter:
     router = APIRouter(tags=["Training Sessions"])
     _require_roles = _resolve_require_roles(require_roles)
 
@@ -89,6 +89,11 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
             body.chamber_volume_l,
             operator_name,
         )
+        if on_session_state_change:
+            try:
+                on_session_state_change(body.box_id, True, f"Training Session: {row['label']}")
+            except Exception:
+                pass
         started_at_iso = (
             row["started_at"].isoformat()
             if hasattr(row["started_at"], "isoformat")
@@ -119,11 +124,16 @@ def create_training_router(*, get_pool, require_roles=None) -> APIRouter:
         if not pool:
             raise HTTPException(status_code=503, detail="Database unavailable")
         row = await pool.fetchrow(
-            "UPDATE training_sessions SET ended_at = NOW() WHERE id = $1 RETURNING id, label, started_at, ended_at",
+            "UPDATE training_sessions SET ended_at = NOW() WHERE id = $1 RETURNING id, box_id, label, started_at, ended_at",
             session_id,
         )
         if not row:
             raise HTTPException(status_code=404, detail="Session not found")
+        if on_session_state_change:
+            try:
+                on_session_state_change(row.get("box_id") or "BOX-001", False, f"Post-Session Purge: {row['label']}")
+            except Exception:
+                pass
         count = await pool.fetchval(
             "SELECT COUNT(*) FROM sensor_readings WHERE session_id = $1", session_id
         )
