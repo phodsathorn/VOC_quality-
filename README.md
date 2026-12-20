@@ -10,8 +10,28 @@
 
 | แทร็ก | เป้าหมายหลัก | สถาปัตยกรรมและการประมวลผล | เอกสารอ้างอิงหลัก |
 |---|---|---|---|
-| **Track 1: ระบบความปลอดภัยในโรงงาน (Factory Safety System)** | เฝ้าระวังอากาศหลังแผงกรอง (Post-Filter) แจ้งเตือนความปลอดภัย 3 ระดับ (`SAFE / WARNING / CRITICAL`) สั่งพัดลมระบายอากาศ และแจ้ง Escalation ผ่าน LINE OA *(ไม่เคลมเป็นระบบ CEMS ตามกฎหมาย)* | Cloud Dashboard (Vercel) + FastAPI (Render) + PostgreSQL 16 + Hybrid Threshold & AI Screening | [`CORE_SPEC.md`](CORE_SPEC.md) |
-| **Track 2: งานวิจัยเชิงวิชาการ (Academic Research Track)** | พิสูจน์ชุดจำลองกายภาพย่อส่วนแบบ **Dual-Chamber 3 พัดลม (Extractive Side-Stream Sampler)** แก้สมการฟิสิกส์วงจร MOX ทำ **Multi-Output Concentration Regression** เทียบค่าคาดหวังตามกฎแก๊สอุดมคติ ($PV=nRT$), เปรียบเทียบฮาร์ดแวร์ `PROTO` vs `Rev A`, และรัน **TinyML `int8`** บน ESP32 | Features $-\ln(R_s/R_{\text{clean}})$ + `GroupKFold(session_id)` + Benchmark (`RF` vs `PCA+SVR` vs `Float32 MLP` vs `Int8 TinyML` C++17 Header) | [`docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md`](docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md) |
+| **Track 1: ระบบความปลอดภัยในโรงงาน (Factory Safety System)** | เฝ้าระวังอากาศหลังแผงกรอง (Post-Filter) แจ้งเตือนความปลอดภัย 3 ระดับ (`SAFE / WARNING / CRITICAL`) และแจ้ง Escalation ผ่าน LINE OA / Email *(**แจ้งเตือนเท่านั้น ไม่ได้ควบคุมพัดลมหรืออุปกรณ์ของโรงงาน** และไม่เคลมเป็นระบบ CEMS ตามกฎหมาย)* | Cloud Dashboard (Vercel) + FastAPI (Render) + PostgreSQL 16 + Hybrid Threshold & AI Screening | [`CORE_SPEC.md`](CORE_SPEC.md) |
+| **Track 2: งานวิจัยเชิงวิชาการ (Academic Research Track)** | พิสูจน์ชุดจำลองกายภาพย่อส่วนแบบ **Dual-Chamber 3 พัดลม (Extractive Side-Stream Sampler)** แก้สมการฟิสิกส์วงจร MOX ทำ **Multi-Output Concentration Regression** เทียบค่าคาดหวังตามกฎแก๊สอุดมคติ ($PV=nRT$), เปรียบเทียบฮาร์ดแวร์ `PROTO` vs `Rev A`, และ (เป้าหมาย) รัน **TinyML `int8`** บน ESP32 *(ยังไม่ได้รวมเข้า firmware ดูหัวข้อสถานะจริง)* | Features $-\ln(R_s/R_{\text{clean}})$ + `GroupKFold(session_id)` + Benchmark (`RF` vs `PCA+SVR` vs `Float32 MLP` vs `Int8 TinyML` C++17 Header) | [`docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md`](docs/research/MASTER_RESEARCH_AUDIT_AND_ROADMAP.md) |
+
+### ⚠️ ขอบเขตการควบคุม (Control Scope)
+
+- ระบบนี้เป็น **ระบบเฝ้าระวังและแจ้งเตือน** (Dashboard, Kiosk, LINE OA, Email) **ไม่ได้ต่อสายหรือสั่งงานพัดลมดูดอากาศ หรืออุปกรณ์ใด ๆ ของตู้พ่นสีโรงงาน**
+- พัดลมที่ระบบสั่งได้มีเพียง **พัดลมเล็ก 3 ตัวภายในกล่องตรวจวัด** (`GPIO 25 / 26 / 4`) ใช้ดูดตัวอย่าง ระบายห้องทดลอง และหมุนเวียนอากาศในกล่อง ปุ่ม Boost และ L1 Fail-safe มีผลกับพัดลมชุดนี้เท่านั้น
+- เมื่อค่าสูง ผู้ปฏิบัติงานต้องตรวจหรือเปิดพัดลมตู้ และออกจากพื้นที่เอง ตามขั้นตอนของโรงงาน
+- การเชื่อมสัญญาณเข้าวงจรพัดลมโรงงาน (เช่น Dry Contact) อยู่ใน Roadmap เท่านั้น และต้องได้รับอนุญาตจากโรงงาน ช่างไฟฟ้า และ จป. ก่อน
+
+### 📌 สถานะจริงของงาน (ตรวจกับโค้ด 2026-12-20)
+
+| ส่วน | สถานะ |
+|---|---|
+| Firmware อ่านเซนเซอร์ 8 ตัว, OTA + Rollback, Offline Buffer, L1 Fail-safe (พัดลมกล่อง) | ✅ ทำแล้ว |
+| Web Platform (Dashboard, Kiosk, Alerts, LINE OA, Email, Data Collection, Export) | ✅ ทำแล้ว |
+| ML บนเซิร์ฟเวอร์ (RandomForest 2 คลาส) | ⚠️ มีแล้ว แต่ข้อมูลน้อยและยังไม่ได้ตรวจความน่าเชื่อถือ |
+| ตัว export `int8` C++ header | ✅ รันกับข้อมูล Pilot แล้ว (`ml/train_edge_pilot.py`) — เป็นการทดสอบ pipeline เท่านั้น |
+| **โมเดล ML รันบน ESP32 (Edge ML)** | 🧪 ใส่ในเฟิร์มแวร์ `v1.4.0` แล้ว แบบ passive (รายงานค่าอย่างเดียว ไม่สั่งงานอะไร) ผ่าน host test 113 checks / ⏳ ยังไม่ได้ compile และ OTA ขึ้นบอร์ด / โมเดลยังใช้งานจริงไม่ได้ (ข้อมูล Pilot 4 รอบ, R² ติดลบ) |
+| ชุดข้อมูล Regression จริง | ⏳ มี Pilot 4 รอบ (2026-12-18) รอเก็บชุดหลัก |
+| LCD / บัซเซอร์บนกล่อง | ⏳ ยังไม่มีใน firmware |
+| ฮาร์ดแวร์ Rev A | 📝 ออกแบบเท่านั้น |
 
 ---
 
@@ -21,9 +41,9 @@
 |---|---|---|
 | **Hardware (`PROTO` ปัจจุบัน)** | `ESP32-WROOM-32U` + เซนเซอร์ 8 ตัว + รีเลย์ 3 พัดลม | `MQ-2` (`GPIO 33`), `MQ-3` (`GPIO 36`), `MQ-8` (`GPIO 34`), `MQ-135` (`GPIO 39`) ผ่าน Divider `10kΩ/15kΩ`; `CCS811` (`I2C1: 21/22`); `MiCS-6814` ผ่าน `ADS1115` (`I2C2: 32/13`, Pull-up `100kΩ/10kΩ/100kΩ` + `A3=VDD`); `PMS5003` (`UART2: 16/17, SET=23`); `DHT22` (`GPIO 27`); พัดลม 3 ตัว (`GPIO 25, 26, 4`) |
 | **Hardware (`Rev A` อัปเกรด)** | `ESP32-S3` (หรือ `WROOM-32U`) + ดิจิทัลโมดูลเกรดอุตสาหกรรม | `BME690` + `SPS30` + `SCD41` (NDIR CO₂) + `SHT41-F` + `MiCS-6814/ADS1115` + `TCA9548A` (I2C Mux) + `INA226` + `MOSFET LR7843` + `Mini560 5V/3.3V` (ดู [`docs/product/upgrade_VOC_box.md`](docs/product/upgrade_VOC_box.md)) |
-| **Firmware & Edge AI** | C++17 (Arduino / ESP-IDF APIs) | `voc_esp32.ino` (`v1.3.0`): `analogReadMilliVolts()` ชดเชย eFuse, `ADS1115 GAIN_ONE`, Staggered Soft-Start พัดลม, TLS Root CA Verification สำหรับ Cloud OTA, และ Zero-Dependency `int8` MLP Header |
+| **Firmware & Edge AI** | C++17 (Arduino / ESP-IDF APIs) | `voc_esp32.ino` (`v1.3.0`): `analogReadMilliVolts()` ชดเชย eFuse, `ADS1115 GAIN_ONE`, Staggered Soft-Start พัดลม, TLS Root CA Verification สำหรับ Cloud OTA + Rollback, Offline Ring Buffer และ L1 Fail-safe *(ยังไม่มีโมเดล ML รันบนชิป)* |
 | **Backend & Database** | Python 3.9+, FastAPI, Uvicorn, PostgreSQL 16 (`asyncpg`), Pydantic v2 | RESTful Telemetry Ingestion (`/api/ingest`), JWT RBAC 4 บทบาท, Auto SQL Migrator (`migrations/`), SLA Alert Watchdog, LINE Messaging API Webhook, Excel (`openpyxl`) & ML CSV Exporter แบบ Zero-Hardcode |
-| **Machine Learning** | `scikit-learn`, `numpy`, `pandas`, `joblib` | Track 1: Multiclass Screening (`train_model.py`); Track 2: Multi-Output Concentration Regression & `int8` Quantized TinyML C++17 Exporter (`train_regression_benchmark.py`) |
+| **Machine Learning** | `scikit-learn`, `numpy`, `pandas`, `joblib` | Track 1: Multiclass Screening (`train_model.py`); Track 2: Multi-Output Concentration Regression & `int8` Quantized TinyML C++17 Exporter (`train_regression_benchmark.py` — ยังไม่ได้รันกับข้อมูลจริง) |
 | **Frontend Web App** | React 19, Vite, Tailwind CSS v4, `react-router-dom`, `lucide-react`, `oxlint` | แดชบอร์ดเรียลไทม์ 2 ภาษา (TH/EN แยกสะอาด 100%), Kiosk หน้าห้องพ่นสี, แผงควบคุมพัดลมและตารางบันทึกผลการทดลอง 12 หน้า (5 ชีต Excel) |
 | **Infra & Deployment** | Vercel (Frontend), Render (Backend), Neon (PostgreSQL), Docker Compose, GitLab CI | Production Cloud + รองรับ Local LAN Deployment |
 
@@ -49,7 +69,7 @@
 |---|---|---|---|
 | 👑 **Administrator** | `admin` | `/` (Dashboard) | สิทธิ์เต็มระบบ: ตั้งค่า Threshold รายโซน, จัดการผู้ใช้/อุปกรณ์, อัปโหลด OTA, ตั้งค่า LINE OA |
 | 🛠️ **Engineer** | `engineer` | `/` (Dashboard) | จัดการอุปกรณ์, บันทึก Maintenance, สอบเทียบ Baseline $R_0$, คุมพัดลมทดลอง & Data Collection, เทรนโมเดล AI |
-| 👷 **Operator** | `operator` | `/kiosk` (Kiosk Mode) | ตรวจสอบค่าหน้าห้องพ่นสี, กดรับทราบ/ปิดงาน Alert (Acknowledge/Resolve), สั่ง Boost พัดลมฉุกเฉิน |
+| 👷 **Operator** | `operator` | `/kiosk` (Kiosk Mode) | ตรวจสอบค่าหน้าห้องพ่นสี, กดรับทราบ/ปิดงาน Alert (Acknowledge/Resolve), เร่งพัดลมกล่องตรวจวัด |
 | 👁️ **Viewer / Auditor** | `viewer` | `/emissions` (Emissions) | ดูแดชบอร์ด, ประวัติย้อนหลัง, ตารางผลการทดลอง และดาวน์โหลดรายงานแบบอ่านอย่างเดียว (Read-only) |
 
 ---
@@ -77,7 +97,7 @@
 | หน้าเว็บ | Route | สิทธิ์ที่เข้าได้ | ฟังก์ชันหลัก |
 |---|---|---|---|
 | **Dashboard** | `/` | ทุกบทบาท | แดชบอร์ดสรุปสถานะความปลอดภัย 4 บล็อก, กราฟแนวโน้ม 24 ชม., ถาดสไลด์ดูค่าดิบ 8 หัววัดสด (`TelemetryDrawer`), เรดาร์เปรียบเทียบลายพิมพ์ก๊าซ |
-| **Kiosk Mode** | `/kiosk` | Operator, Engineer, Admin | หน้าจอสัมผัสตัวเลขใหญ่ประจำหน้าห้องพ่นสี, ปุ่ม **Emergency Booster Fan 100%**, นับถอยหลัง SLA |
+| **Kiosk Mode** | `/kiosk` | Operator, Engineer, Admin | หน้าจอสัมผัสตัวเลขใหญ่ประจำหน้าห้องพ่นสี, ปุ่มเร่ง **พัดลมกล่องตรวจวัด 100%** (ไม่ใช่พัดลมตู้พ่นสี), นับถอยหลัง SLA |
 | **Alerts & Incidents** | `/alerts` | Operator, Engineer, Admin | ตารางจัดการเหตุผิดปกติ 5 สถานะ, นับถอยหลัง SLA 5/10 นาที, ถาดบันทึกวิธีแก้ไขปัญหา (Resolution Drawer) |
 | **Airflow Diagram** | `/airflow` | ทุกบทบาท | แผนภาพเวกเตอร์ SVG จำลองทิศทางลมห้องพ่นสี แผงกรอง และปล่องระบาย *(แสดงป้ายข้อมูลจำลองชัดเจนเมื่อไม่มีเซนเซอร์วัดความเร็วลมจริง)* |
 | **Emissions Report** | `/emissions` | ทุกบทบาท | รายงานประมาณการมวลสารรายปีเพื่อการติดตามภายใน *(ติดป้าย Non-CEMS / Internal Estimate ชัดเจน)* พร้อมฟอร์มบันทึกผลตรวจแล็บออฟไลน์ |
@@ -135,15 +155,15 @@ paper_sensor_VOC/
 │   ├── firmware/
 │   │   ├── voc_esp32/               # เฟิร์มแวร์หลัก v1.3.0 (voc_esp32.ino + voc_logic.h)
 │   │   ├── sensor_diag/             # สเก็ตช์วินิจฉัยฮาร์ดแวร์แยกทีละตัว (Serial Command)
-│   │   └── tests/                   # ชุดทดสอบตรรกะเฟิร์มแวร์ C++17 บนคอมพิวเตอร์ (112 assertions)
+│   │   └── tests/                   # ชุดทดสอบเฟิร์มแวร์ C++17 บนคอมพิวเตอร์ (logic 128 + edge model 113 checks)
 │   ├── pcb/                         # แบบร่างสถาปัตยกรรม PCB Backplane รุ่น 2 (Rev A JST-XH)
 │   ├── validation/                  # ข้อมูลจำเพาะเซนเซอร์ Datasheet และกฎตรวจจับความผิดปกติของสัญญาณ
 │   └── wiring/                      # ผังการต่อสายวงจร Dual I2C, พัดลม 3 ตัว และตัวต้านทาน Pull-up
 ├── logbook/                         # บันทึกประวัติการพัฒนา ข้อผิดพลาด และการแก้ไขตามลำดับเวลา
 └── vocs-website/
-    ├── backend/                     # FastAPI Server, SQL Migrations (001–006), Excel Exporter & Unit Tests (55 tests)
-    ├── frontend/                    # React + Vite Dashboard, 2-Language Locales, Physics Converter & Unit Tests (27 tests)
-    └── ml/                          # สคริปต์เทรน Classification (train_model.py) & Multi-Output Regression + TinyML int8 (train_regression_benchmark.py)
+    ├── backend/                     # FastAPI Server, core/ services/ routers/ (แยกจาก main.py), SQL Migrations (001–009, schema อยู่ที่นี่ที่เดียว) & Unit Tests (69 tests)
+    ├── frontend/                    # React + Vite Dashboard, 2-Language Locales, Physics Converter & Unit Tests (38 tests)
+    └── ml/                          # สคริปต์เทรน Classification (train_model.py) & Multi-Output Regression + ตัว export TinyML int8 (train_regression_benchmark.py)
 ```
 
 ---
@@ -167,16 +187,18 @@ npm run dev
 
 ### 2. รันชุดทดสอบอัตโนมัติครบทุกส่วน (Mandatory QA Gate)
 ```bash
-# ทดสอบ Backend API, RBAC, Security & Circuit Math (55 tests)
+# ทดสอบ Backend API, RBAC, Security & Circuit Math (69 tests)
 vocs-website/backend/venv/bin/python -m unittest discover -s vocs-website/backend/tests -p "test_*.py" -v
 
-# ทดสอบ Frontend Unit Tests (27 tests), Linter (0 errors) และ Production Build
+# ทดสอบ Frontend Unit Tests (38 tests), Linter (0 errors) และ Production Build
 npm --prefix vocs-website/frontend test
 npm --prefix vocs-website/frontend run lint
 npm --prefix vocs-website/frontend run build
 
-# ทดสอบตรรกะ Firmware C++17 บนเครื่องโฮสต์ (112 assertions) และตรวจความตรงกันของ Pinout ใน Schematic
+# ทดสอบตรรกะ Firmware C++17 บนเครื่องโฮสต์ (128 assertions) และตรวจความตรงกันของ Pinout ใน Schematic
 c++ -std=c++17 -Wall -Wextra hardware/firmware/tests/test_logic.cpp -o /tmp/test_voc_logic && /tmp/test_voc_logic
+# Edge ML: ฟีเจอร์ + int8 MLP บนเฟิร์มแวร์ต้องตรงกับ Python (113 checks)
+c++ -std=c++17 -Wall -Wextra -Ihardware/firmware/voc_esp32 hardware/firmware/tests/test_edge_model.cpp -o /tmp/test_edge && /tmp/test_edge
 python3 hardware/current_wroom32/generate_schematic.py --check
 ```
 

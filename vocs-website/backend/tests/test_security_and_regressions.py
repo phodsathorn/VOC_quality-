@@ -437,7 +437,7 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
 
     async def test_14_experiment_endpoints_rbac_zero_hardcode_and_physics_math(self):
         """SEC-01, ARCH-01 & M-01/M-02: Experiment APIs enforce JWT RBAC, emit zero mock rows when empty, and apply 10k/15k + ADS1115 R_in math."""
-        import main as main_mod
+        import routers.settings as main_mod  # experiment state lives in routers/settings.py since the 2026-12-20 split
         from experiment_excel import adc_to_vout, vout_to_rs, mics_mv_to_rs
 
         # 1. Verify circuit physics functions directly (default 10k || 25k + measured BOX-001 RL_board)
@@ -505,7 +505,7 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
 
     async def test_16_email_test_rbac_and_smtp_validation(self):
         """POST /api/email/test enforces RBAC (401/403), validates email, and uses async SMTP."""
-        import main as main_mod
+        import routers.settings as main_mod  # email senders are looked up in routers/settings.py
 
         # Anonymous -> 401
         self.client.clear_auth_token()
@@ -631,7 +631,7 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
 
     async def test_20_experiment_alert_mute_rbac_and_suppression(self):
         """POST /api/experiment/alert-mute enforces RBAC (401/403) and suppresses alerts during data collection."""
-        import main as main_mod
+        import core.state as main_mod  # alert-mute state lives in core/state.py
 
         try:
             # 1) Anonymous -> 401

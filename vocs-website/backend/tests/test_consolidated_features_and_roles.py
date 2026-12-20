@@ -426,6 +426,21 @@ class TestConsolidatedFeaturesAndRoles(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(tr_ok.status, 200, tr_ok.text)
             self.assertEqual(tr_ok.json["operator"], "op_custom")
+            self.assertIsNone(tr_ok.json["sample_tag"])
+
+            # Sample tag (e.g. "pilot") is stored in its own column and returned trimmed,
+            # never replaced by the DB session id.
+            tr_tag = await self.client.post(
+                "/api/training/sessions",
+                json_body={"box_id": "BOX-001", "label": "ETHANOL", "sample_tag": "  pilot  "},
+            )
+            self.assertEqual(tr_tag.status, 200, tr_tag.text)
+            self.assertEqual(tr_tag.json["sample_tag"], "pilot")
+            insert_calls = [
+                c for c in mock_pool.fetchrow.call_args_list
+                if "INSERT INTO training_sessions" in c.args[0]
+            ]
+            self.assertEqual(insert_calls[-1].args[9], "pilot")
 
             fl_patch = await self.client.patch("/api/training/sessions/77/flag", json_body={"is_suspect": True})
             self.assertEqual(fl_patch.status, 200)

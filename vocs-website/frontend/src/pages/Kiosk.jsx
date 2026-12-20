@@ -435,7 +435,7 @@ export default function Kiosk() {
               }`}
             >
               <Fan size={14} />
-              {isThai ? 'เปิดพัดลมดูดสูงสุด 100%' : 'Booster 100%'}
+              {isThai ? 'เร่งพัดลมกล่องตรวจวัด 100%' : 'Sensor-box fans 100%'}
             </button>
             {canLogMaintenance && (
               <button
@@ -522,7 +522,10 @@ export default function Kiosk() {
               <Fan size={36} className="animate-spin-slow sm:w-[42px] sm:h-[42px]" />
             </div>
             <span className="text-[20px] sm:text-[24px] lg:text-[26px] font-bold text-white tracking-normal leading-tight">
-              {isThai ? 'เปิดพัดลมดูดอากาศ 100% (ฉุกเฉิน)' : 'Activate Exhaust Fan 100% (Emergency)'}
+              {isThai ? 'เร่งพัดลมกล่องตรวจวัด 100%' : 'Sensor-box fans 100%'}
+            </span>
+            <span className="text-[13px] sm:text-[14px] text-white/80 font-medium leading-snug">
+              {isThai ? 'ไม่ได้ควบคุมพัดลมตู้พ่นสี' : 'Does not control the spray-booth fan'}
             </span>
           </button>
 
@@ -943,9 +946,15 @@ export default function Kiosk() {
             <div className="flex items-center justify-center gap-2.5 sm:gap-3 text-[#2563eb] mb-4">
               <Fan size={28} className="animate-spin text-[#004ac6] shrink-0 sm:w-9 sm:h-9" />
               <span className="text-[18px] sm:text-[24px] font-bold text-[#131b2e]">
-                {isThai ? 'เร่งพัดลมระบายอากาศ 100% ทำงาน' : 'Exhaust Fan 100% Booster Running'}
+                {isThai ? 'พัดลมกล่องตรวจวัดทำงาน 100%' : 'Sensor-box fans at 100%'}
               </span>
             </div>
+            {/* Safety scope: this system alerts only. It has no connection to the factory's booth fan. */}
+            <p className="w-full mb-2 px-4 py-3 rounded-2xl bg-[#FF7E00]/10 text-[#7a3a00] text-[13px] sm:text-[15px] font-semibold leading-snug">
+              {isThai
+                ? 'ระบบนี้สั่งได้เฉพาะพัดลมในกล่องตรวจวัด ไม่ได้เปิดหรือเร่งพัดลมตู้พ่นสี หากค่าสูง ให้ตรวจพัดลมตู้ด้วยตนเองหรือออกจากพื้นที่'
+                : 'This only drives the sensor-box fans. It does not start or speed up the spray-booth fan. If readings are high, check the booth fan yourself or leave the area.'}
+            </p>
 
             {/* Radial Progress & Countdown */}
             <div className="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center my-3 sm:my-4">

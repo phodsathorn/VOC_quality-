@@ -84,7 +84,7 @@ export default function AirflowDiagram() {
     {
       id: 'exhaust',
       name: isThai ? 'ช่องระบายอากาศย่อย' : 'Exhaust',
-      role: isThai ? 'พัดลมดูดอากาศ' : 'Exhaust Blower',
+      role: isThai ? 'พัดลมกล่องตรวจวัด' : 'Sensor-box fans',
       value: `${activeFanCount}/3 ${isThai ? 'เปิด' : 'ON'}`,
       metric: isThai ? 'สถานะพัดลม' : 'Fan Channels',
       bgIcon: 'bg-[#e2e7ff] text-[#131b2e]',
@@ -220,8 +220,8 @@ export default function AirflowDiagram() {
                 <Wind size={16} className="text-[#004ac6]" />
                 <span>
                   {isThai
-                    ? `พัดลมทำงาน ${activeFanCount}/3 ตัว`
-                    : `${activeFanCount}/3 Exhaust Fans Active`}
+                    ? `พัดลมกล่องตรวจวัด ${activeFanCount}/3 ตัว`
+                    : `Sensor-box fans ${activeFanCount}/3`}
                 </span>
               </div>
             </div>
@@ -261,7 +261,7 @@ export default function AirflowDiagram() {
                       {activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
                     </span>
                     <span className="text-[13px] text-[#434655]">
-                      {isThai ? `พัดลม ${activeFanCount}/3 ช่อง` : `${activeFanCount}/3 Fans Running`}
+                      {isThai ? `พัดลมกล่องตรวจวัด ${activeFanCount}/3` : `Sensor-box fans ${activeFanCount}/3`}
                     </span>
                   </div>
                 </div>

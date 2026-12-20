@@ -1,0 +1,337 @@
+{
+  "hw_rev": "PROTO",
+  "n_samples": 127,
+  "features": [
+    "neg_ln_mq2_ratio",
+    "neg_ln_mq3_ratio",
+    "neg_ln_mq135_ratio",
+    "neg_ln_mq8_ratio",
+    "neg_ln_mics_co_ratio",
+    "neg_ln_no2_ratio",
+    "neg_ln_nh3_ratio",
+    "log1p_pm25",
+    "log1p_tvoc"
+  ],
+  "targets": [
+    "ALCOHOL_PPM",
+    "THINNER_PPM",
+    "AMMONIA_PPM",
+    "POWDER_PM_UGM3"
+  ],
+  "clean_baselines_ohms": {
+    "mq2": 9234.9,
+    "mq3": 52925.07,
+    "mq135": 7081.33,
+    "mq8": 2809.91,
+    "mics_co": 622330.26,
+    "no2": 20971.69,
+    "nh3": 175047.77
+  },
+  "cv_strategy": "GroupKFold_by_session(k=4)",
+  "models": {
+    "M1_RandomForest": {
+      "macro_r2": -0.148,
+      "macro_rmse": 955.238,
+      "macro_mae": 891.709,
+      "macro_presence_f1": 0.0052,
+      "targets": {
+        "ALCOHOL_PPM": {
+          "r2": -0.5921,
+          "rmse": 3820.951,
+          "mae": 3566.835,
+          "lod_3sigma": 7603.972,
+          "presence_f1": 0.0208
+        },
+        "THINNER_PPM": {
+          "r2": 0.0,
+          "rmse": 0.0,
+          "mae": 0.0,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        },
+        "AMMONIA_PPM": {
+          "r2": 0.0,
+          "rmse": 0.0,
+          "mae": 0.0,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        },
+        "POWDER_PM_UGM3": {
+          "r2": 0.0,
+          "rmse": 0.0,
+          "mae": 0.0,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        }
+      }
+    },
+    "M2_PCA_SVR": {
+      "macro_r2": -0.2651,
+      "macro_rmse": 1086.656,
+      "macro_mae": 1026.632,
+      "macro_presence_f1": 0.0721,
+      "targets": {
+        "ALCOHOL_PPM": {
+          "r2": -1.0604,
+          "rmse": 4346.623,
+          "mae": 4106.528,
+          "lod_3sigma": 5417.454,
+          "presence_f1": 0.2883
+        },
+        "THINNER_PPM": {
+          "r2": 0.0,
+          "rmse": 0.0,
+          "mae": 0.0,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        },
+        "AMMONIA_PPM": {
+          "r2": 0.0,
+          "rmse": 0.0,
+          "mae": 0.0,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        },
+        "POWDER_PM_UGM3": {
+          "r2": 0.0,
+          "rmse": 0.0,
+          "mae": 0.0,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        }
+      }
+    },
+    "M3_MLP_Float32": {
+      "macro_r2": -0.3392,
+      "macro_rmse": 1162.398,
+      "macro_mae": 1021.453,
+      "macro_presence_f1": 0.0,
+      "targets": {
+        "ALCOHOL_PPM": {
+          "r2": -1.3568,
+          "rmse": 4648.762,
+          "mae": 4085.373,
+          "lod_3sigma": 8699.88,
+          "presence_f1": 0.0
+        },
+        "THINNER_PPM": {
+          "r2": 0.0,
+          "rmse": 0.241,
+          "mae": 0.128,
+          "lod_3sigma": 1.072,
+          "presence_f1": 0.0
+        },
+        "AMMONIA_PPM": {
+          "r2": 0.0,
+          "rmse": 0.394,
+          "mae": 0.204,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        },
+        "POWDER_PM_UGM3": {
+          "r2": 0.0,
+          "rmse": 0.196,
+          "mae": 0.108,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        }
+      }
+    },
+    "M4_TinyML_MLP_Int8": {
+      "macro_r2": -0.3387,
+      "macro_rmse": 1163.503,
+      "macro_mae": 1021.856,
+      "macro_presence_f1": 0.0,
+      "targets": {
+        "ALCOHOL_PPM": {
+          "r2": -1.3548,
+          "rmse": 4646.835,
+          "mae": 4082.18,
+          "lod_3sigma": 8688.128,
+          "presence_f1": 0.0
+        },
+        "THINNER_PPM": {
+          "r2": 0.0,
+          "rmse": 3.135,
+          "mae": 2.546,
+          "lod_3sigma": 8.885,
+          "presence_f1": 0.0
+        },
+        "AMMONIA_PPM": {
+          "r2": 0.0,
+          "rmse": 1.272,
+          "mae": 0.864,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        },
+        "POWDER_PM_UGM3": {
+          "r2": 0.0,
+          "rmse": 2.771,
+          "mae": 1.833,
+          "lod_3sigma": 1.0,
+          "presence_f1": 0.0
+        }
+      }
+    }
+  },
+  "quantization_parity": {
+    "float32_vs_int8_mean_abs_diff": 4.1685,
+    "float32_vs_int8_max_abs_diff": 53.7892,
+    "exported_cpp_header": "/sessions/rcw-01dymabumzcm4tq6pz8aeudk/mnt/paper_sensor_VOC/vocs-website/ml/artifacts/edge_pilot/voc_tinyml_int8_model.h"
+  },
+  "parity_vectors": [
+    {
+      "features": [
+        0.09163,
+        0.096742,
+        0.159654,
+        -0.010651,
+        0.393178,
+        0.375477,
+        0.372319,
+        0.364643,
+        0.013903
+      ],
+      "int8_pred": [
+        0.9628,
+        0.0688,
+        0.0,
+        0.1375
+      ]
+    },
+    {
+      "features": [
+        -0.065089,
+        -0.036959,
+        -0.043452,
+        0.034767,
+        -0.500162,
+        -0.263189,
+        -0.2854,
+        0.41871,
+        0.260825
+      ],
+      "int8_pred": [
+        0.0,
+        0.1375,
+        0.0,
+        0.4814
+      ]
+    },
+    {
+      "features": [
+        0.606362,
+        1.375667,
+        0.787632,
+        2.176079,
+        4.050953,
+        0.452807,
+        0.362352,
+        0.405465,
+        0.002996
+      ],
+      "int8_pred": [
+        2831.867,
+        0.0,
+        3.9885,
+        0.0
+      ]
+    },
+    {
+      "features": [
+        0.686509,
+        1.573959,
+        1.089752,
+        2.998066,
+        2.14397,
+        0.697632,
+        0.277154,
+        0.385262,
+        0.01094
+      ],
+      "int8_pred": [
+        3883.9489,
+        0.0,
+        5.0201,
+        0.0
+      ]
+    },
+    {
+      "features": [
+        0.606362,
+        1.355564,
+        0.929385,
+        2.623451,
+        2.136414,
+        0.199006,
+        0.469042,
+        0.431782,
+        0.0
+      ],
+      "int8_pred": [
+        1641.4926,
+        0.0,
+        3.7135,
+        0.0
+      ]
+    },
+    {
+      "features": [
+        0.586137,
+        1.640137,
+        1.040306,
+        3.246615,
+        1.525373,
+        0.595388,
+        0.347382,
+        0.371564,
+        0.01094
+      ],
+      "int8_pred": [
+        3468.3837,
+        0.0,
+        4.1261,
+        0.0
+      ]
+    },
+    {
+      "features": [
+        0.707304,
+        1.54099,
+        1.089752,
+        2.981478,
+        2.043828,
+        0.536652,
+        0.449257,
+        0.431782,
+        0.129272
+      ],
+      "int8_pred": [
+        4283.9724,
+        0.0,
+        5.9828,
+        0.0
+      ]
+    },
+    {
+      "features": [
+        0.63027,
+        1.579812,
+        1.002141,
+        2.772003,
+        3.853429,
+        0.610029,
+        0.644161,
+        0.371564,
+        0.002996
+      ],
+      "int8_pred": [
+        5858.3474,
+        0.0,
+        7.0143,
+        0.0
+      ]
+    }
+  ],
+  "model_id": "pilot-2026-12-18-int8"
+}

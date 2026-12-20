@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 os.environ["ENVIRONMENT"] = "development"
 
 import main as backend_main
+import routers.models as models_router_mod
 import ml_trainer
 import model_loader
 from tests.asgi_client import ASGIClient
@@ -218,7 +219,7 @@ class TestMLTrainingAPI(unittest.IsolatedAsyncioTestCase):
     async def test_02_train_returns_503_when_db_unavailable(self):
         eng_tok = await self._login_token("engineer", "engineer1234")
         self.client.set_auth_token(eng_tok)
-        with patch.object(backend_main, "get_pool", new=AsyncMock(return_value=None)):
+        with patch.object(models_router_mod, "get_pool", new=AsyncMock(return_value=None)):
             res = await self.client.post("/api/model/train", json_body={})
         self.assertEqual(res.status, 503)
 
@@ -245,7 +246,7 @@ class TestMLTrainingAPI(unittest.IsolatedAsyncioTestCase):
             temp_model_path = os.path.join(tmpdir, "voc_model.pkl")
             model_loader.MODEL_PATH = temp_model_path
             try:
-                with patch.object(backend_main, "get_pool", new=AsyncMock(return_value=fake_pool)):
+                with patch.object(models_router_mod, "get_pool", new=AsyncMock(return_value=fake_pool)):
                     start_res = await self.client.post("/api/model/train", json_body={})
                 self.assertEqual(start_res.status, 202, start_res.text)
                 job_id = start_res.json["job_id"]

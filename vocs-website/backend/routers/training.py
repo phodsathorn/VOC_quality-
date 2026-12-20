@@ -24,9 +24,16 @@ def _resolve_require_roles(explicit_fn):
     raise RuntimeError("require_roles dependency not available")
 
 
+def _clean_sample_tag(value: Optional[str]) -> Optional[str]:
+    """User run label (e.g. "pilot-run1"). Empty -> None, capped at 100 chars."""
+    tag = (value or "").strip()
+    return tag[:100] or None
+
+
 class SessionCreate(BaseModel):
     box_id: str
     label: str
+    sample_tag: Optional[str] = None
     note: Optional[str] = None
     target_ppm: Optional[float] = None
     liquid_volume: Optional[float] = None
@@ -39,6 +46,7 @@ class SessionCreate(BaseModel):
 
 class SessionUpdate(BaseModel):
     label: Optional[str] = None
+    sample_tag: Optional[str] = None
     note: Optional[str] = None
     target_ppm: Optional[float] = None
     liquid_volume: Optional[float] = None
@@ -68,6 +76,7 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
         if not pool:
             raise HTTPException(status_code=503, detail="Database unavailable")
         operator_name = (body.operator or "").strip() or current_user.get("username", "operator")
+        sample_tag = _clean_sample_tag(body.sample_tag)
         # ปิด session เดิมที่อาจเปิดค้างอยู่บน box_id เดียวกันก่อนเริ่ม session ใหม่ ป้องกัน session ซ้อนทับกัน
         await pool.execute(
             "UPDATE training_sessions SET ended_at = NOW() WHERE box_id = $1 AND ended_at IS NULL",
@@ -76,8 +85,8 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
         row = await pool.fetchrow(
             """
             INSERT INTO training_sessions
-            (box_id, label, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l, operator, quality_flag)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'OK')
+            (box_id, label, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l, operator, quality_flag, sample_tag)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'OK', $9)
             RETURNING id, label, started_at, target_ppm, liquid_volume, volume_unit, chamber_volume_l, operator, quality_flag
             """,
             body.box_id,
@@ -88,6 +97,7 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
             body.volume_unit,
             body.chamber_volume_l,
             operator_name,
+            sample_tag,
         )
         if on_session_state_change:
             try:
@@ -104,6 +114,7 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
             "session_id": row["id"],
             "box_id": body.box_id,
             "label": row["label"],
+            "sample_tag": sample_tag,
             "note": body.note,
             "operator": row.get("operator") or operator_name,
             "quality_flag": row.get("quality_flag") or "OK",
@@ -155,7 +166,7 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
             return []
         rows = await pool.fetch(
             """
-            SELECT ts.id, ts.box_id, ts.label, ts.note, ts.started_at, ts.ended_at,
+            SELECT ts.id, ts.box_id, ts.label, ts.sample_tag, ts.note, ts.started_at, ts.ended_at,
                    ts.target_ppm, ts.liquid_volume, ts.volume_unit, ts.chamber_volume_l,
                    ts.operator, COALESCE(ts.quality_flag, 'OK') AS quality_flag,
                    COUNT(sr.id) AS reading_count
@@ -187,6 +198,8 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
         updates = {}
         if body.label is not None:
             updates["label"] = body.label.upper()
+        if body.sample_tag is not None:
+            updates["sample_tag"] = _clean_sample_tag(body.sample_tag)
         if body.note is not None:
             updates["note"] = body.note
         if body.target_ppm is not None:
@@ -204,7 +217,7 @@ def create_training_router(*, get_pool, require_roles=None, on_session_state_cha
         values = [session_id] + list(updates.values())
         row = await pool.fetchrow(
             f"UPDATE training_sessions SET {set_clause} WHERE id = $1 "
-            f"RETURNING id, label, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l",
+            f"RETURNING id, label, sample_tag, note, target_ppm, liquid_volume, volume_unit, chamber_volume_l",
             *values,
         )
         if not row:

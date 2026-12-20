@@ -299,6 +299,8 @@ def export_cpp_tinyml_header(
     feature_names: List[str],
     clean_baselines: Dict[str, float],
     q_artifact: Dict[str, object],
+    model_id: str = "voc-tinyml-int8",
+    aux_scales: Optional[Dict[str, float]] = None,
 ) -> None:
     """สร้างไฟล์ C++17 Header แบบ Zero-Dependency สำหรับฝังลง ESP32-WROOM-32 / ESP32-S3 ทันที"""
     mean = q_artifact["scaler_mean"]
@@ -324,8 +326,25 @@ def export_cpp_tinyml_header(
         f"// Output Order : {', '.join(TARGET_NAMES)}",
         f"constexpr float SCALER_MEAN[INPUT_DIM] = {{{_fmt_floats(mean)}}};",
         f"constexpr float SCALER_STD[INPUT_DIM]  = {{{_fmt_floats(scale)}}};",
+        f'constexpr const char* MODEL_ID = "{model_id}";',
         "",
+        "// R_clean (Ohm) per resistive channel, median of clean-air rows in the training set.",
+        "// Feature i for a resistive channel = -ln(Rs / R_clean), same order as Feature Order.",
     ]
+    rs_keys = [n[len("neg_ln_"):-len("_ratio")] for n in feature_names if n.startswith("neg_ln_")]
+    lines.append(f"constexpr int RS_FEATURES = {len(rs_keys)};")
+    lines.append(f"// Rs feature keys: {', '.join(rs_keys)}")
+    lines.append(
+        "constexpr float R_CLEAN_OHMS[RS_FEATURES] = {"
+        + ", ".join(f"{float(clean_baselines[k]):.2f}f" for k in rs_keys)
+        + "};"
+    )
+    scales = aux_scales or {"pm25": 100.0, "pm10": 100.0, "tvoc": 1000.0}
+    for n in feature_names:
+        if n.startswith("log1p_"):
+            key = n[len("log1p_"):]
+            lines.append(f"constexpr float AUX_SCALE_{key.upper()} = {float(scales[key]):.1f}f;  // feature = log1p(max({key},0) / scale)")
+    lines.append("")
 
     for idx, lyr in enumerate(layers):
         lines.append(f"constexpr int L{idx}_IN = {lyr['in_dim']};")
@@ -432,6 +451,7 @@ def run_benchmark(
     hw_rev: str = "PROTO",
     chamber_l: float = 20.0,
     out_dir: str = ".",
+    model_id: str = "voc-tinyml-int8",
 ) -> Dict[str, object]:
     if "hw_rev" in df.columns and hw_rev:
         sub = df[df["hw_rev"].astype(str).str.upper() == hw_rev.upper()].copy()
@@ -506,7 +526,7 @@ def run_benchmark(
 
     os.makedirs(out_dir, exist_ok=True)
     header_path = os.path.join(out_dir, "voc_tinyml_int8_model.h")
-    export_cpp_tinyml_header(header_path, feat_names, clean_baselines, q_art)
+    export_cpp_tinyml_header(header_path, feat_names, clean_baselines, q_art, model_id=model_id)
 
     report = {
         "hw_rev": hw_rev,
@@ -527,6 +547,14 @@ def run_benchmark(
             "exported_cpp_header": header_path,
         },
     }
+
+    # Parity vectors: a few real rows with the Python int8 output, for the C++ host test.
+    pick = np.linspace(0, len(x_mat) - 1, num=min(8, len(x_mat))).astype(int)
+    report["parity_vectors"] = [
+        {"features": [round(float(v), 6) for v in x_mat[i]], "int8_pred": [round(float(v), 4) for v in i8_full[i]]}
+        for i in pick
+    ]
+    report["model_id"] = model_id
 
     report_path = os.path.join(out_dir, "regression_benchmark_report.json")
     with open(report_path, "w", encoding="utf-8") as f:

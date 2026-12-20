@@ -38,6 +38,9 @@
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 #include "voc_logic.h"
+// Edge ML (passive): int8 MLP trained off-device, see vocs-website/ml/train_edge_pilot.py.
+// Output is logged and reported only; it never drives fans, alarms or factory equipment.
+#include "voc_edge_features.h"
 
 // F2 & SEC-02: Verify TLS certificate chain on Cloud OTA & HTTPS API traffic using ISRG/GTS root CAs.
 // Set to 0 only for local lab debugging against a self-signed server.
@@ -79,7 +82,7 @@ struct SensorData {
 };
 
 WebServer server(80);
-const char* FIRMWARE_VER = "1.3.0";
+const char* FIRMWARE_VER = "1.4.0";
 const char* HW_REV       = "PROTO";
 const char* BOX_ID       = DEVICE_BOX_ID;
 unsigned long packetSeqNo = 0;
@@ -1369,6 +1372,27 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   if (d.no2 >= 0)     doc["no2"]     = d.no2;     else doc["no2"]     = nullptr;
   if (d.nh3 >= 0)     doc["nh3"]     = d.nh3;     else doc["nh3"]     = nullptr;
   doc["mics_vdd"] = d.mics_vdd;
+
+  // Edge ML (passive): on-chip int8 prediction, reported for comparison with the server model.
+  {
+    float edgeFeat[voc_tinyml::INPUT_DIM];
+    if (voc_edge::computeFeatures(d.mq2, d.mq3, d.mq135, d.mq8, d.mics_co, d.no2, d.nh3,
+                                  d.pm25, d.tvoc, edgeFeat)) {
+      float edgeOut[voc_tinyml::OUTPUT_DIM];
+      uint32_t t0 = micros();
+      voc_tinyml::predictConcentrationsInt8(edgeFeat, edgeOut);
+      uint32_t inferUs = micros() - t0;
+      doc["edge_model"]        = voc_tinyml::MODEL_ID;
+      doc["edge_alcohol_ppm"]  = edgeOut[0];
+      doc["edge_infer_us"]     = inferUs;
+      static uint32_t edgeLogCount = 0;
+      if ((edgeLogCount++ % 20U) == 0U) {
+        Serial.printf("[EdgeML] %s alcohol=%.1f ppm (%lu us)\n", voc_tinyml::MODEL_ID, edgeOut[0], (unsigned long)inferUs);
+      }
+    } else {
+      doc["edge_model"] = nullptr;
+    }
+  }
 
   if (SESSION_ID > 0) doc["session_id"] = SESSION_ID;
   else doc["session_id"] = nullptr;

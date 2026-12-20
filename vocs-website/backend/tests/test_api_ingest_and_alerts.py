@@ -113,7 +113,7 @@ class TestApiIngestAndAlerts(unittest.IsolatedAsyncioTestCase):
             "firmware_ver": "1.0.0",
         }
 
-        with patch("main.get_pool", return_value=mock_pool):
+        with patch("routers.ingest.get_pool", return_value=mock_pool):
             res = await self.client.post(
                 "/api/ingest",
                 json_body=telemetry_payload,

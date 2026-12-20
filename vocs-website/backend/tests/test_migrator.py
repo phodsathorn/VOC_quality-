@@ -27,7 +27,12 @@ class TestMigrator(unittest.IsolatedAsyncioTestCase):
         for sql_file in MIGRATIONS_DIR.glob("*.sql"):
             content = sql_file.read_text(encoding="utf-8").strip()
             self.assertGreater(len(content), 20)
-            self.assertIn("CREATE TABLE", content.upper())
+            upper = content.upper()
+            # A migration may create tables or only alter existing ones (e.g. 008 adds a column).
+            self.assertTrue(
+                "CREATE TABLE" in upper or "ALTER TABLE" in upper,
+                f"{sql_file.name} has no CREATE TABLE / ALTER TABLE statement",
+            )
 
     async def test_03_run_migrations_graceful_on_no_db(self):
         """Verify run_migrations exits gracefully with 0 when no DATABASE_URL is set."""
