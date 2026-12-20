@@ -122,3 +122,16 @@
 - เฟิร์มแวร์อ่านค่านี้จากคำตอบของ ingest แล้วอัปเดต `SESSION_ID` ทันที และลดการ poll `/api/active-session` จากทุก 10 s เหลือทุก 60 s (ใช้เป็นทางสำรอง) เพื่อตัดการ TLS handshake แบบ blocking ที่ทำให้รอบส่งถัดไปช้า
 - ใช้ได้ทั้งสองลำดับการ deploy: เฟิร์มแวร์ใหม่กับ backend เก่า → ไม่มี `session_id` ในคำตอบ จึงใช้ poll ทุก 60 s, ส่วน backend ใหม่จะไม่ผูกเฟรมกับ session ที่จบแล้วอยู่แล้ว
 - ตรวจสอบ: backend 75/75 (เพิ่มการตรวจ `session_id` ในคำตอบของ ingest), firmware logic 128/128; การ compile ทำผ่าน Arduino IDE บน Mac
+
+## อัปเดตเวลา 16:44 ICT — OTA flash เฟิร์มแวร์ v1.4.0 ขึ้น BOX-001
+
+- Compile ด้วย Arduino IDE 2.3.11 บน Mac (Sketch → Export Compiled Binary), Board = ESP32 Dev Module, Partition = Minimal SPIFFS (1.9MB APP with OTA)
+- ไฟล์: `hardware/firmware/voc_esp32/build/esp32.esp32.esp32/voc_esp32.ino.bin` ขนาด 1,280,064 bytes (ใช้ ~65% ของช่อง APP 1.9 MB)
+- SHA-256: `207f2ea6c2cd42e57f7e5f88688e2de7536d9ab1bd5e6e7a2712cafb52d75e08`
+- ตรวจสตริงในไบนารี: `1.4.0`, `edge_model`, `edge_alcohol_ppm`, `edge_infer_us`, `session_label` มีครบ
+- อัปโหลดผ่านหน้า Devices → Global Fleet OTA (version 1.4.0) → backend รายงาน "Firmware version 1.4.0 published" (SHA256 signed)
+- BOX-001 รับ OTA จาก ingest reply, offline ~20 วินาทีระหว่าง flash/reboot แล้วกลับมา ONLINE ที่ v1.4.0
+- วัดช่วงห่างเฟรมหลัง flash (ไม่มี session เปิด) จาก /api/dashboard/latest 10 เฟรม: 2.2–4.0 s, เฉลี่ย ~3.1 s (ก่อนแก้เฉลี่ย 3.8 s และมีช่วงค้างตอน poll active-session ทุก 10 s)
+- Rollback: v1.3.2 / v1.3.1 ยังอยู่ในประวัติ OTA กด Rollback ได้จากหน้าเดียวกัน
+- ข้อสังเกต: backend ยังไม่บันทึกฟิลด์ `edge_*` ลงฐานข้อมูล (โมเดล edge เป็น passive/pipeline test, R² = −1.35 ห้ามใช้เป็นผลวัด)
+- ยังต้องทดสอบ: เปิด session จริงแล้วยืนยันว่าบอร์ดรับ session_id จาก ingest reply ทันที (ต้อง push commit 216b4f3 ให้ Render deploy ก่อน)
