@@ -308,8 +308,9 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     # while that session is still open (frames sent after the end must not leak into the dataset).
     active_session_id = None
     session_started_at = None
+    session_label = ""
     session_row = await pool.fetchrow(
-        "SELECT id, started_at FROM training_sessions "
+        "SELECT id, started_at, label FROM training_sessions "
         "WHERE box_id = $1 AND ended_at IS NULL AND ($2::int IS NULL OR id = $2) "
         "ORDER BY started_at DESC LIMIT 1",
         payload.box_id,
@@ -318,6 +319,7 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     if session_row and session_row.get("id") is not None:
         active_session_id = session_row["id"]
         session_started_at = session_row.get("started_at")
+        session_label = session_row.get("label") or ""
 
     # Phase W3 Provenance & Validity Tracking
     is_valid = True
@@ -521,4 +523,8 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         "ai": ai_result,
         "ota": ota_resp,
         "fan_control": fan_control_resp,
+        # Session piggyback (firmware >= 1.4.0): 0 = no open session. Lets the box follow
+        # start/stop on the next frame instead of blocking on /api/active-session every 10 s.
+        "session_id": int(active_session_id or 0),
+        "session_label": session_label if active_session_id else "",
     }

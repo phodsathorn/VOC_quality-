@@ -605,7 +605,9 @@ bool beginApi(HTTPClient& http, WiFiClientSecure& client, const String& url, uin
 
 int         SESSION_ID          = 0;
 String      SESSION_LABEL       = "";
-const unsigned long SESSION_POLL_MS = 10000;
+// Fallback only: since 1.4.0 the session comes back with every /api/ingest reply. The old 10 s
+// blocking poll (a fresh TLS handshake each time) stretched frame gaps from 3 s to 5-6 s.
+const unsigned long SESSION_POLL_MS = 60000;
 unsigned long lastSessionPoll = 0;
 
 // ─── Pin Mapping (Circuit Design v2) ─────────────────────────
@@ -1439,6 +1441,17 @@ bool sendData(const SensorData& d, bool allowBuffer) {
       if (lastAiPred != String(pred)) {
         lastAiPred = String(pred);
         Serial.printf("[AI] Status changed -> %s (%.1f%%)\n", pred, conf);
+      }
+
+      // ─── Session piggyback (backend >= 2026-12-20): 0 = no open session ───
+      if (resp_doc["session_id"].is<int>()) {
+        int sid = resp_doc["session_id"].as<int>();
+        if (sid != SESSION_ID) {
+          SESSION_ID    = sid;
+          SESSION_LABEL = sid > 0 ? String(resp_doc["session_label"] | "") : String("");
+          if (sid > 0) Serial.printf("[Session] Active: #%d — %s\n", SESSION_ID, SESSION_LABEL.c_str());
+          else         Serial.println("[Session] Ended");
+        }
       }
 
       // ─── Instant 3-Fan Remote Actuation Piggyback ────────────

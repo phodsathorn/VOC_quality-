@@ -116,3 +116,9 @@
 **ข้อ 4 (เฟรมห่าง 5+ วินาที) — สาเหตุที่น่าจะเป็น ยังไม่ได้แก้:** เฟิร์มแวร์สร้าง `WiFiClientSecure` ใหม่ทุก request จึงต้อง TLS handshake ใหม่ทุกครั้ง และใน `loop()` ทุก 10 วินาทีมีการถาม `/api/active-session` อีก 1 ครั้งแบบ blocking ทำให้รอบส่งถัดไปช้า รูปแบบตรงกับข้อมูล (9 จาก 26 ช่วงห่าง > 5 s ประมาณทุก 3 เฟรม) วิธีแก้ที่เสนอ: ให้ `/api/ingest` ตอบเลข session กลับไปแทนการ poll และ/หรือใช้ TLS client แบบ keep-alive ต้องแก้เฟิร์มแวร์และ compile จึงรวมไว้กับงาน 1.4.0
 
 **ตรวจสอบ:** backend 75/75 (เพิ่ม `tests/test_session_safety.py` 6 เคส: session 10 นาทียังพัก, session 13 วันไม่พักและ `stale_session = true`, Ambient จบแล้วคืนแจ้งเตือน, สารเคมียังมี grace, เฟรมหลังหยุดไม่ถูกผูก, เฟรมระหว่าง session ถูกผูก); คำสั่ง SQL ใหม่ทดสอบกับ PostgreSQL 16 จริง (session ที่จบแล้ว → ไม่พบ, export ดึงคอลัมน์ใหม่ได้); frontend 45/45, oxlint 0 errors, build ผ่าน
+
+## อัปเดตเวลา 16:40 ICT — แก้ข้อ 4 (เฟรมห่าง) รวมในเฟิร์มแวร์ 1.4.0
+- Backend `/api/ingest` ส่ง `session_id` (0 = ไม่มี session) และ `session_label` กลับไปทุกเฟรม
+- เฟิร์มแวร์อ่านค่านี้จากคำตอบของ ingest แล้วอัปเดต `SESSION_ID` ทันที และลดการ poll `/api/active-session` จากทุก 10 s เหลือทุก 60 s (ใช้เป็นทางสำรอง) เพื่อตัดการ TLS handshake แบบ blocking ที่ทำให้รอบส่งถัดไปช้า
+- ใช้ได้ทั้งสองลำดับการ deploy: เฟิร์มแวร์ใหม่กับ backend เก่า → ไม่มี `session_id` ในคำตอบ จึงใช้ poll ทุก 60 s, ส่วน backend ใหม่จะไม่ผูกเฟรมกับ session ที่จบแล้วอยู่แล้ว
+- ตรวจสอบ: backend 75/75 (เพิ่มการตรวจ `session_id` ในคำตอบของ ingest), firmware logic 128/128; การ compile ทำผ่าน Arduino IDE บน Mac

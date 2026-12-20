@@ -49,7 +49,7 @@ class TestIngestSessionTagging(unittest.IsolatedAsyncioTestCase):
                 box, wanted = args[0], args[1]
                 if open_session_id is None or (wanted is not None and wanted != open_session_id):
                     return None
-                return {"id": open_session_id, "started_at": datetime.now(timezone.utc)}
+                return {"id": open_session_id, "started_at": datetime.now(timezone.utc), "label": "AMBIENT"}
             if "INSERT INTO sensor_readings" in sql:
                 stored["session_id"] = args[13]
                 return {"id": 1}
@@ -70,6 +70,8 @@ class TestIngestSessionTagging(unittest.IsolatedAsyncioTestCase):
             res = await client.post("/api/ingest", json_body=body,
                                     headers={"X-Device-Token": "voc-device-box001-secret-token"})
         self.assertEqual(res.status, 200, res.text)
+        # Session piggyback for firmware >= 1.4.0: the reply carries the session the frame joined.
+        self.assertEqual(res.json["session_id"], stored.get("session_id") or 0)
         return stored.get("session_id")
 
     async def test_frame_after_stop_is_not_tagged_with_the_ended_session(self):
