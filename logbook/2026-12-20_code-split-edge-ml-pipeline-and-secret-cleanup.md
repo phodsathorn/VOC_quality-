@@ -135,3 +135,5 @@
 - Rollback: v1.3.2 / v1.3.1 ยังอยู่ในประวัติ OTA กด Rollback ได้จากหน้าเดียวกัน
 - ข้อสังเกต: backend ยังไม่บันทึกฟิลด์ `edge_*` ลงฐานข้อมูล (โมเดล edge เป็น passive/pipeline test, R² = −1.35 ห้ามใช้เป็นผลวัด)
 - ยังต้องทดสอบ: เปิด session จริงแล้วยืนยันว่าบอร์ดรับ session_id จาก ingest reply ทันที (ต้อง push commit 216b4f3 ให้ Render deploy ก่อน)
+- ทดสอบ session piggyback หลังผู้ใช้ push 216b4f3 และ Render deploy แล้ว: สร้าง session #9 (AMBIENT, tag `TEST-OTA-PIGGYBACK-01`) → เฟรมแรกที่ติด session_id มาถึงภายใน 2.8 s (เดิมรอ poll ได้ถึง 10 s, ถ้าไม่มี piggyback ต้องรอ 60 s), ใน 15 s ได้ 4 เฟรม → จบ session แล้วไม่มีเฟรมติดเพิ่ม (นับคงที่ 4) และไม่มี session ค้างเปิด
+- session #9 ตั้ง quality_flag = SUSPECT แล้ว (เป็นการทดสอบระบบ ไม่ใช่ข้อมูลเทรน)
