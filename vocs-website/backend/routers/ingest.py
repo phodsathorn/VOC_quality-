@@ -303,12 +303,21 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         pass
 
     # 2. บันทึกค่าเซนเซอร์ — เชื่อมต่อกับ active training session อัตโนมัติ (ถ้ามี)
-    active_session_id = payload.session_id
-    if active_session_id is None:
-        active_session_id = await pool.fetchval(
-            "SELECT id FROM training_sessions WHERE box_id = $1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1",
-            payload.box_id,
-        )
+    # The DB decides which session a frame belongs to. The firmware only refreshes its cached
+    # session id every ~10 s, so after "stop" it can still send the old id; a frame is tagged only
+    # while that session is still open (frames sent after the end must not leak into the dataset).
+    active_session_id = None
+    session_started_at = None
+    session_row = await pool.fetchrow(
+        "SELECT id, started_at FROM training_sessions "
+        "WHERE box_id = $1 AND ended_at IS NULL AND ($2::int IS NULL OR id = $2) "
+        "ORDER BY started_at DESC LIMIT 1",
+        payload.box_id,
+        payload.session_id,
+    )
+    if session_row and session_row.get("id") is not None:
+        active_session_id = session_row["id"]
+        session_started_at = session_row.get("started_at")
 
     # Phase W3 Provenance & Validity Tracking
     is_valid = True
@@ -387,7 +396,11 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         print(f"[Sensor Runtime Notice] {e}")
 
     # 5. Auto Alert (suppressed automatically during active Data Collection / Auto-Test & Purge)
-    if not is_experiment_alert_muted(payload.box_id, has_active_session=(active_session_id is not None)):
+    if not is_experiment_alert_muted(
+        payload.box_id,
+        has_active_session=(active_session_id is not None),
+        session_started_at=session_started_at,
+    ):
         await _auto_alert(pool, payload.box_id, reading_id, reading_dict, ai_result)
 
     # 6. Check OTA Firmware for ESP32 (SEC-03: Never embed device_token in URL query string)

@@ -310,6 +310,13 @@ async def get_dashboard_latest(
         pass
 
     fan_state = _box_fan_states.get(box_id, _box_fan_states["BOX-001"])
+    open_session_started_at = None
+    if pool:
+        open_session_started_at = await pool.fetchval(
+            "SELECT started_at FROM training_sessions WHERE box_id = $1 AND ended_at IS NULL "
+            "ORDER BY started_at DESC LIMIT 1",
+            box_id,
+        )
     pm25_val = float(reading_row["pm25"]) if (reading_row and reading_row.get("pm25") is not None) else None
 
     result = {
@@ -354,12 +361,8 @@ async def get_dashboard_latest(
         "alerts_summary": alerts_summary,
         "experiment_alert_mute": get_experiment_mute_state(
             box_id,
-            has_active_session=bool(
-                await pool.fetchval(
-                    "SELECT 1 FROM training_sessions WHERE box_id = $1 AND ended_at IS NULL LIMIT 1",
-                    box_id,
-                )
-            ) if pool else False,
+            has_active_session=open_session_started_at is not None,
+            session_started_at=open_session_started_at,
         ),
         "sensor_health": await _sensor_health(pool, box_id, reading_row),
     }

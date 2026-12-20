@@ -14,7 +14,11 @@ from core.state import _in_memory_export_audits
 # Phase W3: PROVENANCE, DOWNSAMPLED TRENDS & CRYPTOGRAPHIC EXPORTS
 # ==================================================================
 
-async def _fetch_export_records(box_id: Optional[str] = None, session_id: Optional[int] = None, date_from: Optional[str] = None, date_to: Optional[str] = None):
+EXPORT_DEFAULT_LIMIT = 5000
+EXPORT_CSV_LIMIT = 200000
+
+
+async def _fetch_export_records(box_id: Optional[str] = None, session_id: Optional[int] = None, date_from: Optional[str] = None, date_to: Optional[str] = None, limit: int = EXPORT_DEFAULT_LIMIT):
     pool = await get_pool()
     if pool:
         try:
@@ -52,7 +56,8 @@ async def _fetch_export_records(box_id: Optional[str] = None, session_id: Option
 
             where_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
             sql = f"""
-                SELECT sr.recorded_at, sr.box_id, COALESCE(ts.label, 'AMBIENT') AS label,
+                SELECT sr.recorded_at, sr.box_id, sr.session_id, ts.sample_tag, ts.note AS session_note,
+                       COALESCE(ts.label, 'AMBIENT') AS label,
                        ts.target_ppm, ts.liquid_volume, ts.volume_unit, ts.chamber_volume_l,
                        COALESCE(sr.is_valid, TRUE) AS is_valid,
                        COALESCE(sr.validation_reason, 'PASS') AS validation_reason,
@@ -60,12 +65,13 @@ async def _fetch_export_records(box_id: Optional[str] = None, session_id: Option
                        COALESCE(sr.firmware_ver, '1.0.0') AS firmware_ver,
                        COALESCE(sr.model_ver, 'v2.1') AS model_ver,
                        sr.temp, sr.rh, sr.pm25, sr.tvoc, sr.eco2,
-                       sr.mq2, sr.mq3, sr.mq135, sr.mq8, sr.mics_co, sr.no2, sr.nh3
+                       sr.mq2, sr.mq3, sr.mq135, sr.mq8, sr.mics_co, sr.no2, sr.nh3,
+                       sr.pm10, sr.mics_vdd
                 FROM sensor_readings sr
                 LEFT JOIN training_sessions ts ON ts.id = sr.session_id
                 {where_str}
                 ORDER BY sr.recorded_at ASC
-                LIMIT 5000
+                LIMIT {int(limit)}
             """
             rows = await pool.fetch(sql, *vals)
             return [dict(r) for r in rows]

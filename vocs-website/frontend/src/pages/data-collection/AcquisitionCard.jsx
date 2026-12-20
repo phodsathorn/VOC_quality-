@@ -182,16 +182,18 @@ export default function AcquisitionCard({
               <span className="text-[11px] text-[#004ac6] font-semibold">
                 {dosePreview?.ppmSource === 'ideal_gas'
                   ? (lang === 'TH' ? 'คำนวณจากปริมาตร' : 'From volume')
-                  : t('targetCalibrated', 'Target Calibrated')}
+                  : dosePreview?.ppmSource === 'clean_air'
+                    ? (lang === 'TH' ? 'อากาศสะอาด = 0' : 'Clean air = 0')
+                    : t('targetCalibrated', 'Target Calibrated')}
               </span>
             </div>
             <div className="relative flex items-center">
               <input
                 id="ppm-input"
                 type="number"
-                value={dosePreview?.ppmSource === 'ideal_gas' ? Math.round(dosePreview.target_ppm) : concentration}
+                value={dosePreview && dosePreview.ppmSource !== 'manual' ? Math.round(dosePreview.target_ppm) : concentration}
                 onChange={(e) => setConcentration(e.target.value)}
-                readOnly={dosePreview?.ppmSource === 'ideal_gas'}
+                readOnly={Boolean(dosePreview) && dosePreview.ppmSource !== 'manual'}
                 className="w-full bg-[#f2f3ff] read-only:opacity-70 text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 font-mono tabular-nums"
               />
               <span className="absolute right-4 text-[#505f76] pointer-events-none font-medium text-[12px]">

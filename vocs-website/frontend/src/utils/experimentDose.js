@@ -49,7 +49,7 @@ export function buildDosePayload({ compound, concentration, liquidMl, chamberL, 
     liquid_volume: ml != null && ml >= 0 ? ml : undefined,
     volume_unit: ml != null ? 'ml' : undefined,
     chamber_volume_l: litres != null && litres > 0 ? litres : undefined,
-    ppmSource: computed != null ? 'ideal_gas' : 'manual',
+    ppmSource: computed != null ? 'ideal_gas' : isAmbient ? 'clean_air' : 'manual',
   };
 }
 

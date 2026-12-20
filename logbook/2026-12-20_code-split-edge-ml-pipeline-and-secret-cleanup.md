@@ -91,3 +91,28 @@
 
 ### QA
 - Backend 69/69, Frontend 45/45, oxlint 0 errors, vite build ผ่าน, render หน้า Data Collection ผ่าน
+
+## อัปเดตเวลา 16:15 ICT — ทดสอบ Manual Sampling อากาศสะอาดบน production (session #8)
+- ตั้งค่า: สาร Ambient, Sample ID `TEST-CLEANAIR-MANUAL-01`, note ระบุว่าเป็นการทดสอบหลัง deploy, ไม่แตะพัดลม เวลา 16:09:19–16:11:01 ICT
+- **ผ่าน:** หน้าเว็บสร้าง session #8 และแสดง "DB SESSION #8" โดยไม่ทับรหัส, DB เก็บ `sample_tag`, `target_ppm = 0`, `chamber_volume_l = 20`, operator และ note ครบ, `/api/active-session` เห็น session ระหว่างบันทึก, กดหยุดแล้ว `ended_at` ถูกตั้งและไม่มี session ค้าง, 27 เฟรม `is_valid = PASS` ทั้งหมด, fw 1.3.0
+- ค่าอากาศสะอาด (เฉลี่ย ± SD): MQ-2 379 ± 5.8, MQ-3 396 ± 4.9, MQ-135 466 ± 5.0, MQ-8 736 ± 3.4, MiCS-CO 3,007 ± 6 mV, NO₂ 2,265 ± 18 mV, TVOC 10 ppb, eCO₂ 470, PM2.5 38.9 µg/m³, 34.1 °C / 65.7 %RH
+- **ปัญหาที่พบ:**
+  1. **[ความปลอดภัย] session ที่เปิดค้างทำให้แจ้งเตือนเงียบไม่มีกำหนด** — `is_experiment_alert_muted(..., has_active_session=True)` คืน True ทันทีโดยไม่ดูอายุ session (`EXPERIMENT_SESSION_MUTE_MAX_SEC = 1800` ใช้กับ timer อย่างเดียว) ถ้าลืมกดหยุดแบบ session #1 (13 วัน) / #2 (7 วัน) จะไม่มี threshold/AI alert และ LINE SLA เลย
+  2. **ข้อมูลหลังกดหยุดยังเข้า session** — เฟรมสุดท้ายเวลา 09:11:01.687 UTC อยู่หลัง `ended_at` 09:11:01.382 เพราะเฟิร์มแวร์ถาม active session ทุก 10 วินาที (`SESSION_POLL_MS`) และ backend เชื่อ `payload.session_id` โดยไม่เช็กว่า session จบแล้ว ใน Auto-Test ช่วง purge (พัดลมเปิด) อาจปนเข้าไปในข้อมูล exposure ได้ถึง ~10 วินาที
+  3. **Export CSV ไม่มี `session_id` / `sample_tag` / `note` / `pm10` / `mics_vdd` และตัดที่ 5,000 แถวโดยไม่บอก** — แยก session ตอนเทรนจากไฟล์รวมไม่ได้ (`train_edge_pilot.py` ต้อง map เอง) และ session #1 มี 126,906 เฟรม
+  4. ระยะห่างเฟรมเฉลี่ย 3.81 s (ต่ำสุด 2.8, สูงสุด 5.8; 9 จาก 26 ช่วงเกิน 5 s) เทียบกับที่ตั้งไว้ 2.5–3 s ได้เฟรมน้อยลงราว 25 %
+  5. ห้องมี PM2.5 ≈ 39 µg/m³ เกินเกณฑ์ Warning 35 แบนเนอร์เตือนจึงขึ้นตลอด และค่าอ้างอิง "อากาศสะอาด" มีฝุ่นปน
+     - ตามที่อาจารย์แนะนำ แคปหน้า Air4Thai สถานี 86t พิษณุโลกเก็บไว้ที่ `data/experiments/ambient_evidence/` (16:16 ICT: AQI 53, PM2.5 เฉลี่ย 24 ชม. 25.5 µg/m³; วันทดลอง Pilot 18 ธ.ค.: PM2.5 43.7 µg/m³, AQI 117) เพื่อยืนยันว่าค่าสูงมาจากสภาพอากาศช่วงนั้น
+  6. UI: เลือก Ambient แล้วช่อง ppm ยังแสดง 50 แต่บันทึก 0
+  7. หลังกดหยุด Manual ระบบพักแจ้งเตือนต่อ 300 วินาที (post-session purge grace) แม้จะเป็นการเก็บอากาศสะอาดที่ไม่ต้อง purge
+
+## อัปเดตเวลา 16:45 ICT — แก้ปัญหาข้อ 1, 2, 3, 6, 7 จากการทดสอบ session #8
+1. **พักแจ้งเตือนจาก session เปิดค้างมีเวลาหมด** (`core/state.py`): `is_experiment_alert_muted()` รับ `session_started_at` แล้ว เมื่อ session เปิดเกิน `EXPERIMENT_SESSION_MUTE_MAX_SEC` (30 นาที) แจ้งเตือนจะกลับมาทำงานตามปกติ แต่ข้อมูลยังบันทึกต่อ `get_experiment_mute_state()` ส่ง `stale_session` และ `session_age_sec` ให้หน้าเว็บ Header แสดงป้ายสีเหลือง "เก็บตัวอย่างค้าง N นาที" ที่กดไปหน้าเก็บข้อมูลได้
+2. **ไม่นับเฟรมหลังกดหยุดเข้า session** (`routers/ingest.py`): หา session จาก DB ด้วยคำสั่งเดียว `ended_at IS NULL AND ($2::int IS NULL OR id = $2)` ถ้าบอร์ดส่งเลข session ที่จบแล้วจะไม่ถูกผูก ข้อจำกัด: เฟรมใน offline buffer ที่ส่งย้อนหลังหลัง session จบจะไม่มี session (เลือกให้ปลอดภัยกว่าการผูกผิด)
+3. **Export CSV** (`services/export_records.py`, `routers/exports.py`): เพิ่มคอลัมน์ `session_id`, `sample_tag`, `pm10`, `mics_vdd`, `session_note`; CSV ดึงได้สูงสุด 200,000 แถว (XLSX/PDF คง 5,000) และถ้าครบเพดานจะเขียน `(TRUNCATED at 200000 rows …)` ใน header
+6. **Ambient แสดง 0 ppm** และล็อกช่อง (`experimentDose.js` → `ppmSource: 'clean_air'`, `AcquisitionCard.jsx`)
+7. **หยุด session อากาศสะอาดแล้วคืนแจ้งเตือนทันที** (`_on_training_session_state_change`): ถ้า label ลงท้าย AMBIENT / CLEAN / CLEAN_AIR จะไม่มี grace 300 วินาที สารเคมียังมี grace เท่าเดิม
+
+**ข้อ 4 (เฟรมห่าง 5+ วินาที) — สาเหตุที่น่าจะเป็น ยังไม่ได้แก้:** เฟิร์มแวร์สร้าง `WiFiClientSecure` ใหม่ทุก request จึงต้อง TLS handshake ใหม่ทุกครั้ง และใน `loop()` ทุก 10 วินาทีมีการถาม `/api/active-session` อีก 1 ครั้งแบบ blocking ทำให้รอบส่งถัดไปช้า รูปแบบตรงกับข้อมูล (9 จาก 26 ช่วงห่าง > 5 s ประมาณทุก 3 เฟรม) วิธีแก้ที่เสนอ: ให้ `/api/ingest` ตอบเลข session กลับไปแทนการ poll และ/หรือใช้ TLS client แบบ keep-alive ต้องแก้เฟิร์มแวร์และ compile จึงรวมไว้กับงาน 1.4.0
+
+**ตรวจสอบ:** backend 75/75 (เพิ่ม `tests/test_session_safety.py` 6 เคส: session 10 นาทียังพัก, session 13 วันไม่พักและ `stale_session = true`, Ambient จบแล้วคืนแจ้งเตือน, สารเคมียังมี grace, เฟรมหลังหยุดไม่ถูกผูก, เฟรมระหว่าง session ถูกผูก); คำสั่ง SQL ใหม่ทดสอบกับ PostgreSQL 16 จริง (session ที่จบแล้ว → ไม่พบ, export ดึงคอลัมน์ใหม่ได้); frontend 45/45, oxlint 0 errors, build ผ่าน

@@ -8,6 +8,7 @@ export default function HeaderBar({
   setMobileMenuOpen,
   isDeviceOnline,
   isAlertMuted = false,
+  staleSessionMin = null,
   activeAlertsCount,
 }) {
   const { t, isThai, lang, setLang } = useLanguage();
@@ -74,6 +75,19 @@ export default function HeaderBar({
             <BellOff size={12} className="shrink-0" />
             <span>{isThai ? 'โหมดทดลอง (พักแจ้งเตือน)' : 'Lab Mode (Alerts Muted)'}</span>
           </div>
+        )}
+
+        {staleSessionMin != null && (
+          <a
+            href="/data-collection"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[10px] sm:text-[11px] font-semibold shrink-0"
+            title={isThai
+              ? 'มีการเก็บตัวอย่างเปิดค้างเกินเวลาพักแจ้งเตือน ระบบกลับมาแจ้งเตือนตามปกติแล้ว กดหยุดที่หน้าเก็บข้อมูล'
+              : 'A sampling session is still open past the mute limit. Alerts are live again; stop it on Data Collection.'}
+          >
+            <BellOff size={12} className="shrink-0" />
+            <span>{isThai ? `เก็บตัวอย่างค้าง ${staleSessionMin} นาที` : `Session open ${staleSessionMin} min`}</span>
+          </a>
         )}
       </div>
 

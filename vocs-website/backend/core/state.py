@@ -181,29 +181,54 @@ def set_experiment_alert_mute(
     return get_experiment_mute_state(key)
 
 
-def is_experiment_alert_muted(box_id: str, has_active_session: bool = False) -> bool:
-    if has_active_session:
+def _session_age_sec(session_started_at) -> Optional[float]:
+    if not isinstance(session_started_at, datetime):
+        return None
+    return time.time() - session_started_at.timestamp()
+
+
+def is_session_mute_expired(session_started_at) -> bool:
+    """An open session silences alerts for EXPERIMENT_SESSION_MUTE_MAX_SEC at most.
+
+    A session someone forgot to stop (sessions #1/#2 stayed open for days) must never keep the
+    factory's safety alerts silent: after the limit, alerts fire again while data keeps recording.
+    """
+    age = _session_age_sec(session_started_at)
+    return age is not None and age > EXPERIMENT_SESSION_MUTE_MAX_SEC
+
+
+def is_experiment_alert_muted(box_id: str, has_active_session: bool = False, session_started_at=None) -> bool:
+    if has_active_session and not is_session_mute_expired(session_started_at):
         return True
     key = (box_id or "BOX-001").strip() or "BOX-001"
     return time.time() < _EXPERIMENT_MUTE_UNTIL.get(key, 0.0)
 
 
-def get_experiment_mute_state(box_id: str, has_active_session: bool = False) -> dict:
+def get_experiment_mute_state(box_id: str, has_active_session: bool = False, session_started_at=None) -> dict:
     key = (box_id or "BOX-001").strip() or "BOX-001"
     remaining = max(0, int(round(_EXPERIMENT_MUTE_UNTIL.get(key, 0.0) - time.time())))
-    muted = bool(has_active_session or remaining > 0)
-    reason = _EXPERIMENT_MUTE_REASON.get(key) or ("Active Training Session" if has_active_session else "")
+    stale = bool(has_active_session and is_session_mute_expired(session_started_at))
+    session_mute = bool(has_active_session and not stale)
+    muted = bool(session_mute or remaining > 0)
+    reason = _EXPERIMENT_MUTE_REASON.get(key) or ("Active Training Session" if session_mute else "")
+    age = _session_age_sec(session_started_at) if has_active_session else None
     return {
         "box_id": key,
         "muted": muted,
         "remaining_sec": remaining,
         "reason": reason if muted else "",
+        # An open session older than the mute limit: alerts are live again, the UI should warn.
+        "stale_session": stale,
+        "session_age_sec": int(age) if age is not None else None,
     }
 
 
 def _on_training_session_state_change(box_id: str, active: bool, reason: str = "") -> None:
     if active:
         set_experiment_alert_mute(box_id, True, EXPERIMENT_SESSION_MUTE_MAX_SEC, reason or "Active Training Session")
+    elif (reason or "").strip().upper().endswith(("AMBIENT", "CLEAN", "CLEAN_AIR")):
+        # A clean-air run puts no vapour in the box, so there is nothing to purge: restore alerts now.
+        set_experiment_alert_mute(box_id, False)
     else:
         # Keep alerts muted briefly during post-session purge unless explicitly cleared when clean
         set_experiment_alert_mute(

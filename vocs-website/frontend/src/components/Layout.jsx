@@ -23,6 +23,10 @@ export default function Layout({ children }) {
   const { lang } = useLanguage();
   const { liveData, alerts, isDeviceOnline, loading: liveLoading, lastUpdated } = useLive();
   const isAlertMuted = Boolean(liveData?.experiment_alert_mute?.muted);
+  // A data-collection session left open past the mute limit: alerts are live again, but warn.
+  const staleSessionMin = liveData?.experiment_alert_mute?.stale_session
+    ? Math.round((liveData.experiment_alert_mute.session_age_sec || 0) / 60)
+    : null;
   const [soundActive, setSoundActive] = useState(() => isSoundEnabled());
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
   const [criticalBannerAlert, setCriticalBannerAlert] = useState(null);
@@ -189,6 +193,7 @@ export default function Layout({ children }) {
           setMobileMenuOpen={setMobileMenuOpen}
           isDeviceOnline={isDeviceOnline}
           isAlertMuted={isAlertMuted}
+          staleSessionMin={staleSessionMin}
           activeAlertsCount={unreadAlertsCount}
           lastUpdated={lastUpdated}
         />

@@ -95,7 +95,12 @@ def create_exports_router(
         if box_id:
             require_box_access(current_user, box_id)
 
-        rows = await fetch_export_records(box_id, session_id, date_from, date_to)
+        csv_limit = 200000
+        try:
+            rows = await fetch_export_records(box_id, session_id, date_from, date_to, limit=csv_limit)
+        except TypeError:  # an injected fetcher without the limit argument (older tests)
+            rows = await fetch_export_records(box_id, session_id, date_from, date_to)
+        truncated = len(rows) >= csv_limit
         export_id = f"EXP-CSV-{int(time.time())}-{secrets.token_hex(4).upper()}"
         now_iso = datetime.now(timezone.utc).isoformat()
         username = current_user.get("username", "viewer") if current_user else "viewer"
@@ -104,20 +109,21 @@ def create_exports_router(
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow([
-            "recorded_at", "box_id", "label", "is_valid", "validation_reason",
+            "recorded_at", "box_id", "session_id", "sample_tag", "label", "is_valid", "validation_reason",
             "calibration_id", "firmware_ver", "model_ver",
             "target_ppm", "liquid_volume", "volume_unit", "chamber_volume_l",
-            "temp", "rh", "pm25", "tvoc", "eco2",
-            "mq2", "mq3", "mq135", "mq8", "mics_co", "no2", "nh3",
+            "temp", "rh", "pm25", "pm10", "tvoc", "eco2",
+            "mq2", "mq3", "mq135", "mq8", "mics_co", "no2", "nh3", "mics_vdd", "session_note",
         ])
         for r in rows:
             writer.writerow([
-                r.get("recorded_at"), r.get("box_id"), r.get("label"),
+                r.get("recorded_at"), r.get("box_id"), r.get("session_id", ""), r.get("sample_tag", ""), r.get("label"),
                 r.get("is_valid"), r.get("validation_reason"),
                 r.get("calibration_id"), r.get("firmware_ver"), r.get("model_ver"),
                 r.get("target_ppm", ""), r.get("liquid_volume", ""), r.get("volume_unit", ""), r.get("chamber_volume_l", ""),
-                r.get("temp"), r.get("rh"), r.get("pm25"), r.get("tvoc"), r.get("eco2"),
+                r.get("temp"), r.get("rh"), r.get("pm25"), r.get("pm10", ""), r.get("tvoc"), r.get("eco2"),
                 r.get("mq2"), r.get("mq3"), r.get("mq135"), r.get("mq8"), r.get("mics_co"), r.get("no2"), r.get("nh3"),
+                r.get("mics_vdd", ""), r.get("session_note", ""),
             ])
 
         csv_data = output.getvalue()
@@ -129,7 +135,8 @@ def create_exports_router(
             f"# Export ID       : {export_id}\n"
             f"# Requester       : {username} (Role: {role})\n"
             f"# Generated At    : {now_iso}\n"
-            f"# Records Count   : {len(rows)}\n"
+            f"# Records Count   : {len(rows)}"
+            f"{f' (TRUNCATED at {csv_limit} rows: narrow date_from/date_to or session_id)' if truncated else ''}\n"
             f"# Retention Policy: 5-Year Regulatory Archive Compliant\n"
             f"# SHA256 Hash     : {sha256_hash}\n"
             f"# ====================================================================\n"

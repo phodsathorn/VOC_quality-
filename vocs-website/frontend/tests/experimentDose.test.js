@@ -30,7 +30,9 @@ describe('buildDosePayload', () => {
     assert.equal(p.liquid_volume, undefined);
   });
   it('clean air is always 0 ppm, not the form default', () => {
-    assert.equal(buildDosePayload({ compound: 'Ambient', concentration: '50', liquidMl: '', chamberL: '20' }).target_ppm, 0);
+    const p = buildDosePayload({ compound: 'Ambient', concentration: '50', liquidMl: '', chamberL: '20' });
+    assert.equal(p.target_ppm, 0);
+    assert.equal(p.ppmSource, 'clean_air');
   });
 });
 
