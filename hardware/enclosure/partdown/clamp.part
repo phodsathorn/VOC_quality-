@@ -1,0 +1,14 @@
+partdown 2
+part "Display clamp bar" {
+  material "PETG"
+  color "#d9d4c8"
+  made by print(walls: 3, infill: 40)
+  param side: count = 1 in -1..1 "Side (-1 left, 1 right)"
+  // why: two bars press only the display board's edges, clear of its components
+  sketch bar_plan on xz(22) { bar = rect(14, 96, corner: 3, center: [71 * side, 116]) }
+  bar = extrude(bar_plan, 3, down: true)
+  sketch hole_plan on xz(23) { holes = repeat(circle(d: 3.4), at: [[73 * side, 76], [73 * side, 156]]) }
+  holes = cut(hole_plan, depth: 5)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame print_bed = place(origin: [71 * side, -22, 116], z: [0, -1, 0], x: [1, 0, 0])
+}

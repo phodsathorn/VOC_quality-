@@ -1,0 +1,16 @@
+partdown 2
+part "JC8048W550C 5 inch display" {
+  bought
+  designation "Guition JC8048W550C ESP32-S3 5 inch 800x480"
+  mass 120 g
+  color "#2b2d31"
+  // rough: outline sizes are guesses from listings; measure the module
+  sketch glass_plan on xz(28.6) { glass = rect(121, 76, center: [0, 116]) }
+  glass = extrude(glass_plan, 5, down: true)
+  sketch pcb_plan on xz(23.6) { pcb = rect(135, 87, center: [0, 116], corner: 2) }
+  pcb = extrude(pcb_plan, 1.6, down: true)
+  sketch parts_plan on xz(22) { parts = rect(108, 66, center: [0, 116]) }
+  parts = extrude(parts_plan, 8, down: true)
+  color glass.start "#11151c"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

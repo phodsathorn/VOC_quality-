@@ -1,0 +1,13 @@
+partdown 2
+part "Panel DC jack 5.5 x 2.1" {
+  bought
+  designation "DC-022 panel jack 5.5 x 2.1 mm, M8 x 0.75"
+  mass 6 g
+  color "#1d1f23"
+  // rough: typical DC-022 sizes; check the one you bought
+  sketch flange_plan on xz(-33.4 - 2) { flange = circle(d: 10.5, center: [80, 100]) }
+  flange = extrude(flange_plan, 2)
+  sketch body_plan on xz(-33.4) { body = circle(d: 7.8, center: [80, 100]) }
+  body = extrude(body_plan, 14)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

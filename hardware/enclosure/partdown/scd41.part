@@ -1,0 +1,13 @@
+partdown 2
+part "SCD41 CO2 sensor" {
+  bought
+  designation "Sensirion SCD41 breakout"
+  mass 4 g
+  color "#20448a"
+  // rough: breakout about 20 x 20 mm with the 10 x 10 x 6.5 sensor, on the back wall of its pocket
+  sketch board_plan on xz(15.2) { board = rect(20, 20, center: [41.7, 15]) }
+  board = extrude(board_plan, 1.6, down: true)
+  sketch sensor_plan on xz(15.2) { sensor = rect(10.1, 10.1, center: [41.7, 15]) }
+  sensor = extrude(sensor_plan, 6.5)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

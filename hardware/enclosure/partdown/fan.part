@@ -1,0 +1,11 @@
+partdown 2
+part "40 mm fan" {
+  bought
+  designation "5 V PWM fan 40 x 40 x 10"
+  mass 15 g
+  color "#2f3137"
+  param x: length = -35 in -60..60 "Fan centre x"
+  sketch fan_plan on xz(-21) { frame_shape = rect(40, 40, corner: 3, center: [x, 38]) - circle(d: 37, center: [x, 38]) }
+  housing = extrude(fan_plan, 10, down: true)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,14 @@
+partdown 2
+part "Rev A perfboard with modules" {
+  bought
+  designation "9 x 15 cm perfboard: Mini560 x2, TCA9548A, INA226, LR7843, PC817"
+  mass 90 g
+  color "#3f7d4a"
+  // rough: module blocks stand in for the real boards; only their size matters here
+  sketch board_plan on xz(-15.6) { board = rect(150, 90, center: [0, 115]) - repeat(circle(d: 3.2), at: mirrored([[71, 74], [71, 156]], across: y)) }
+  board = extrude(board_plan, 1.6)
+  sketch mods_plan on xz(-14) { mods = repeat(rect(22, 17), at: [[-55, 145], [-55, 120]]) + rect(32, 21, center: [-15, 140]) + rect(26, 20, center: [20, 140]) + rect(34, 17, center: [52, 140]) + rect(50, 20, center: [20, 95]) }
+  mods = extrude(mods_plan, 10)
+  color mods.end "#20448a"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,16 @@
+partdown 2
+part "2.4 GHz antenna with RP-SMA bulkhead" {
+  bought
+  designation "RP-SMA bulkhead to U.FL (IPEX MHF I) pigtail 150 mm + 2.4 GHz 3 dBi rubber-duck antenna"
+  mass 20 g
+  color "#202226"
+  // rough: bulkhead body and a typical 108 mm antenna
+  sketch nut_plan on xy(172) { nut = ngon(6, across: 11.1, center: [-55, 24]) }
+  nut = extrude(nut_plan, 3)
+  sketch body_plan on xy(160) { body = circle(d: 6.2, center: [-55, 24]) }
+  body = extrude(body_plan, 18)
+  sketch whip_plan on xy(178) { whip = circle(d: 10, center: [-55, 24]) }
+  whip = extrude(whip_plan, 108)
+  tip = fillet(edges(whip.end, whip.sides), 4)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

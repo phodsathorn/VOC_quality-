@@ -1,0 +1,15 @@
+partdown 2
+part "Gas sensor card" {
+  bought
+  designation "38 x 37 mm perfboard card: SGP41, SHT41-F, BME690 breakouts"
+  mass 15 g
+  color "#3f7d4a"
+  // why: SHT41 sits low and 2 cm from SGP41 (SGP4x guide: warm air rises); modules face the grille
+  sketch card_plan on xz(20.4) { card = rect(38, 37, center: [-5, 21.5]) }
+  card = extrude(card_plan, 1.6)
+  // rough: breakout boards drawn as 12 x 12 mm blocks
+  sketch mod_plan on xz(22) { mods = rect(12, 12, center: [-15, 30]) + rect(12, 12, center: [5, 10]) + rect(12, 12, center: [5, 30]) }
+  mods = extrude(mod_plan, 1.6)
+  color mods.end "#20448a"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

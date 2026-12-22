@@ -1,0 +1,89 @@
+partdown 2
+part "Housing" {
+  material "PETG"
+  color "#e9e5dc"
+  made by print(walls: 3, infill: 20)
+  or made by print(process: "SLS"), material "PA12"
+
+  param w: length = 180 in 160..210 "Width"
+  param h: length = 172 in 150..200 "Height"
+  param d: length = 62 in 50..90 "Depth"
+  param wall: length = 2.4 in 1.6..4 "Wall thickness"
+  // rough: visible area of the JC8048W550C is about 108 x 65 mm; measure the real panel before printing
+  param win_w: length = 111 in 100..125 "Display window width"
+  param win_h: length = 68 in 60..80 "Display window height"
+  param disp_z: length = 116 in 100..130 "Display centre height"
+  // why: sensors sit below the divider so heat from the buck converters rises away from them
+  param split_z: length = 60 in 45..80 "Sensor chamber height"
+
+  sketch body_plan on xz(-d / 2) { outline = rect(w, h, corner: 10, center: [0, h / 2]) }
+  body = extrude(body_plan, d)
+  soft_front = fillet(edges(body.end, body.sides), 4)
+  hollow = shell(open: body.start, wall: wall)
+
+  sketch window_plan on xz(d / 2 + 1) { window = rect(win_w, win_h, center: [0, disp_z], corner: 2) }
+  window = cut(window_plan, depth: 6)
+
+  // Front sensor bay, chosen by the airflow study (layout C): low inlet right in front of the gas-sensor card.
+  // why: SGP4x, SHT4x and BME690 guides want the sensor close to a large opening; CFD gave t90 about 0.2 s here at 1 L/s
+  // why: 4 mm slots, bottom one 6 mm above the floor so the opening is more than 1 cm above the table (SGP4x guide)
+  sketch grille_plan on xz(d / 2 + 1) { slots = repeat(slot(from: [-34, 0], to: [24, 0], width: 4), at: row(from: [0, 6], to: [0, 36], count: 7)) }
+  grille = cut(grille_plan, depth: 6)
+  // SCD41 opening: its own slots into a closed pocket. why: SCD4x guide wants it near an opening but out of the fan flow
+  sketch scd_slot_plan on xz(d / 2 + 1) { slots = repeat(slot(from: [31, 0], to: [53, 0], width: 3.2), at: row(from: [0, 10], to: [0, 25], count: 4)) }
+  scd_slots = cut(scd_slot_plan, depth: 6)
+  // SPS30 inlet and outlet windows, separate from the chamber. why: SPS30 guide wants large openings, sealed apart from each other, with no pressure difference from internal airflow
+  // rough: line these up with the openings on your SPS30 before printing
+  sketch sps_window_plan on xz(d / 2 + 1) { windows = slot(from: [-78, 8.5], to: [-68, 8.5], width: 6) + slot(from: [-56, 8.5], to: [-46, 8.5], width: 6) }
+  sps_windows = cut(sps_window_plan, depth: 6)
+
+  sketch vent_plan on xy(h + 1) { vents = repeat(slot(from: [0, -4], to: [0, 16], width: 3), at: row(from: [-50, 0], to: [50, 0], count: 11)) }
+  top_vents = cut(vent_plan, depth: 6)
+
+  // RP-SMA bulkhead for the external 2.4 GHz antenna: 1/4-36 UNS thread, 0.235 in (6.0 mm) D hole with 5.8 mm flat; printed 0.5 larger
+  // why: on the top at the back, so the antenna stands vertical and clear of the display, the perfboard posts (x 71) and the vents (y < 17.5)
+  sketch sma_plan on xy(h + 1) { sma = circle(d: 6.5, center: [-55, 24]) & rect(7, 6.3, center: [-55, 23.85]) }
+  sma_hole = cut(sma_plan, depth: 6)
+  // why: the divider stops 4 short of the back so the cover's rib can seal against it
+  sketch divider_plan on xy(split_z) { shelf = rect(w - 2 * wall - 1, d - 5 - wall, center: [0, (wall - 5) / 2 - 0.5]) }
+  divider = extrude(divider_plan, 3)
+  sketch cable_plan on xy(split_z + 4) { pass = slot(from: [-74, 14], to: [-56, 14], width: 8) }
+  cable_pass = cut(cable_plan, depth: 6)
+
+  // Display clamp bosses, M3 heat-set inserts
+  // why: bosses sit just outside the 135 mm display board so the clamp bars press only its edge
+  let clamp_pts = mirrored([[73, disp_z - 40], [73, disp_z + 40]], across: y)
+  sketch clamp_plan on xz(d / 2 - wall + 1) { posts = repeat(circle(d: 8), at: clamp_pts) }
+  // rough: 6.6 = glass + board thickness of the display; check against the real panel
+  clamp_bosses = extrude(clamp_plan, 7.6, down: true)
+  sketch clamp_hole_plan on xz(d / 2 - wall - 1.6) { holes = repeat(circle(d: 4.2), at: clamp_pts) }
+  clamp_inserts = cut(clamp_hole_plan, depth: 5)
+
+  // Back-cover bosses, M3 heat-set inserts. why: they overlap the side wall by 1 mm so they are joined to it
+  let cover_pts = mirrored([[w / 2 - 5.4, 18], [w / 2 - 5.4, h - 18]], across: y)
+  sketch cover_plan on xz(-d / 2) { posts = repeat(circle(d: 8), at: cover_pts) }
+  // why: posts run to the front wall so they print with no supports, face down
+  cover_bosses = extrude(cover_plan, d - wall + 0.5)
+  sketch cover_hole_plan on xz(-d / 2 + 8) { holes = repeat(circle(d: 4.2), at: cover_pts) }
+  cover_inserts = cut(cover_hole_plan, depth: 9)
+
+  // Four pegs that locate the SPS30 on the chamber floor. why: diamond section so they print face-down without supports
+  // SPS30 cradle: side walls hold it against the front wall; a 1 mm foam gasket round each window seals inlet from outlet
+  sketch sps_plan on xy(wall - 0.5) { cradle = rect(2, 30, center: [-83.4, -13.6]) + rect(2, 30, center: [-39.6, -13.6]) }
+  sps_cradle = extrude(sps_plan, 12.5)
+  // SCD41 pocket: closed on all sides except its front slots
+  sketch scd_wall_plan on xy(wall - 0.5) { walls = rect(1.6, 17, center: [28.2, -20.3]) + rect(1.6, 17, center: [55.2, -20.3]) + rect(28.6, 1.6, center: [41.7, -12.8]) }
+  scd_walls = extrude(scd_wall_plan, 28)
+  sketch scd_lid_plan on xy(30) { lid = rect(28.6, 17, center: [41.7, -20.3]) }
+  scd_lid = extrude(scd_lid_plan, 1.6)
+  // Rails that hold the 38 x 37 mm gas-sensor card upright, 5 mm behind the grille. why: they run to the front wall so they print face-down without supports
+  sketch rail_plan on xy(wall - 0.5) { rails = repeat(rect(3, 10, center: [0, -23.6]) - rect(1.9, 1.9, center: [0.45, -21.2]), at: [[-25.5, 0], [15.5, 0]]) }
+  card_rails = extrude(rail_plan, 16)
+
+  sketch feet_plan on xy(0.5) { pads = repeat(rect(16, 40, corner: 3), at: [[-70, 0], [70, 0]]) }
+  feet = extrude(feet_plan, 2.5, down: true)
+
+  frame print_bed = place(origin: [0, -d / 2, 0], z: [0, -1, 0], x: [1, 0, 0])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame back_face = place(origin: [0, d / 2, 0], z: [0, 1, 0], x: [1, 0, 0])
+}
