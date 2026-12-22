@@ -1,0 +1,279 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1330" viewBox="0 0 1900 1330" xmlns:c2pa="http://c2pa.org/manifest">
+<rect x="0" y="0" width="1900" height="1330" rx="6" fill="#f8fafc" stroke="none" stroke-width="1.5" fill-opacity="1"/>
+<rect x="20" y="16" width="1860" height="62" rx="10" fill="#0f172a" stroke="none" stroke-width="1.5" fill-opacity="1"/>
+<text x="40" y="46" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" fill="#fff" font-weight="bold" text-anchor="start">VOC / E-Nose Rev A v3 — Electrical Schematic (JC8048W550C ESP32-S3 carrier board)</text>
+<text x="40" y="68" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#cbd5e1" font-weight="normal" text-anchor="start">Net-label schematic · 12 V DC in · Mini560 5 V + 3.3 V · TCA9548A sensor mux on the touch I2C bus · LR7843 fan PWM · PC817 isolated alarm out (AC load OFF-board)</text>
+<rect x="20" y="92" width="640" height="520" rx="10" fill="#b91c1c" stroke="#b91c1c" stroke-width="1.5" fill-opacity="0.06"/>
+<text x="32" y="112" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#b91c1c" font-weight="bold" text-anchor="start">ZONE 1 · POWER ENTRY, REGULATION, CURRENT MONITOR</text>
+<rect x="36" y="120" width="190" height="122" rx="6" fill="#ffffff" stroke="#8b1a1a" stroke-width="2" fill-opacity="1"/>
+<rect x="36" y="120" width="190" height="40" rx="6" fill="#8b1a1a" stroke="#8b1a1a" stroke-width="2" fill-opacity="0.12"/>
+<text x="46" y="138" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#8b1a1a" font-weight="bold" text-anchor="start">J1 DC IN</text>
+<text x="46" y="154" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">2P screw terminal 5.08</text>
+<circle cx="50" cy="174" r="4.5" fill="#8b1a1a" stroke="none" stroke-width="1"/>
+<text x="60" y="178" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">1: +12V_IN</text>
+<circle cx="50" cy="191" r="4.5" fill="#111111" stroke="none" stroke-width="1"/>
+<text x="60" y="195" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">2: GND</text>
+<text x="46" y="212" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">12 V / ≥2 A adapter</text>
+<text x="46" y="229" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">never 220 VAC here</text>
+<rect x="244" y="120" width="190" height="139" rx="6" fill="#ffffff" stroke="#8b1a1a" stroke-width="2" fill-opacity="1"/>
+<rect x="244" y="120" width="190" height="40" rx="6" fill="#8b1a1a" stroke="#8b1a1a" stroke-width="2" fill-opacity="0.12"/>
+<text x="254" y="138" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#8b1a1a" font-weight="bold" text-anchor="start">F1 + D1 + TVS1</text>
+<text x="254" y="154" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">protection (to buy)</text>
+<text x="254" y="178" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">F1 2 A fuse / PTC</text>
+<text x="254" y="195" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">D1 SS34 series Schottky</text>
+<text x="254" y="212" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">  (reverse polarity)</text>
+<text x="254" y="229" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">TVS1 SMBJ15A → GND</text>
+<circle cx="258" cy="242" r="4.5" fill="#8b1a1a" stroke="none" stroke-width="1"/>
+<text x="268" y="246" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">out: +12V_P</text>
+<rect x="452" y="120" width="192" height="88" rx="6" fill="#ffffff" stroke="#8b1a1a" stroke-width="2" fill-opacity="1"/>
+<rect x="452" y="120" width="192" height="40" rx="6" fill="#8b1a1a" stroke="#8b1a1a" stroke-width="2" fill-opacity="0.12"/>
+<text x="462" y="138" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#8b1a1a" font-weight="bold" text-anchor="start">C0 bulk</text>
+<text x="462" y="154" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">at +12V_P</text>
+<text x="462" y="178" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">100 µF / 25 V</text>
+<text x="462" y="195" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">+ 100 nF</text>
+<line x1="226" y1="160" x2="244" y2="160" stroke="#8b1a1a" stroke-width="3" stroke-linecap="round"/>
+<polygon points="244,160 235.7,163.5 235.7,156.5" fill="#8b1a1a"/>
+<line x1="434" y1="160" x2="452" y2="160" stroke="#8b1a1a" stroke-width="3" stroke-linecap="round"/>
+<polygon points="452,160 443.7,163.5 443.7,156.5" fill="#8b1a1a"/>
+<rect x="36" y="290" width="290" height="139" rx="6" fill="#ffffff" stroke="#d62828" stroke-width="2" fill-opacity="1"/>
+<rect x="36" y="290" width="290" height="40" rx="6" fill="#d62828" stroke="#d62828" stroke-width="2" fill-opacity="0.12"/>
+<text x="46" y="308" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#d62828" font-weight="bold" text-anchor="start">U1 Mini560 → 5 V</text>
+<text x="46" y="324" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">buck 5 A · input 7–20 V</text>
+<circle cx="50" cy="344" r="4.5" fill="#8b1a1a" stroke="none" stroke-width="1"/>
+<text x="60" y="348" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IN+  ← +12V_P</text>
+<circle cx="50" cy="361" r="4.5" fill="#111111" stroke="none" stroke-width="1"/>
+<text x="60" y="365" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IN-  → GND</text>
+<circle cx="50" cy="378" r="4.5" fill="#d62828" stroke="none" stroke-width="1"/>
+<text x="60" y="382" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">OUT+ → +5V_SYS</text>
+<circle cx="50" cy="395" r="4.5" fill="#111111" stroke="none" stroke-width="1"/>
+<text x="60" y="399" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">OUT- → GND</text>
+<text x="46" y="416" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">C1 470 µF/16 V + 100 nF at OUT</text>
+<rect x="344" y="290" width="300" height="139" rx="6" fill="#ffffff" stroke="#e09f00" stroke-width="2" fill-opacity="1"/>
+<rect x="344" y="290" width="300" height="40" rx="6" fill="#e09f00" stroke="#e09f00" stroke-width="2" fill-opacity="0.12"/>
+<text x="354" y="308" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#e09f00" font-weight="bold" text-anchor="start">U2 Mini560 → 3.3 V</text>
+<text x="354" y="324" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">buck 5 A · sensors only</text>
+<circle cx="358" cy="344" r="4.5" fill="#8b1a1a" stroke="none" stroke-width="1"/>
+<text x="368" y="348" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IN+  ← +12V_P</text>
+<circle cx="358" cy="361" r="4.5" fill="#e09f00" stroke="none" stroke-width="1"/>
+<text x="368" y="365" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">OUT+ → +3V3_SENS</text>
+<circle cx="358" cy="378" r="4.5" fill="#111111" stroke="none" stroke-width="1"/>
+<text x="368" y="382" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">OUT- → GND</text>
+<text x="354" y="399" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">C2 100 µF/10 V + 100 nF at OUT</text>
+<text x="354" y="416" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">NEVER tie to display 3V3 (P4)</text>
+<rect x="36" y="455" width="608" height="122" rx="6" fill="#ffffff" stroke="#7c2d12" stroke-width="2" fill-opacity="1"/>
+<rect x="36" y="455" width="608" height="40" rx="6" fill="#7c2d12" stroke="#7c2d12" stroke-width="2" fill-opacity="0.12"/>
+<text x="46" y="473" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#7c2d12" font-weight="bold" text-anchor="start">U3 INA226 (0x40) — measures the LOAD branch only</text>
+<text x="46" y="489" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">module shunt R100 = 0.1 Ω → full scale 0.82 A</text>
+<circle cx="50" cy="509" r="4.5" fill="#f15a24" stroke="none" stroke-width="1"/>
+<text x="60" y="513" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VIN+ ← +5V_SYS        VIN- → +5V_LOAD (SPS30 + fans)</text>
+<circle cx="50" cy="526" r="4.5" fill="#e09f00" stroke="none" stroke-width="1"/>
+<text x="60" y="530" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC ← +3V3_SENS   GND   SDA/SCL ← TCA CH5</text>
+<text x="46" y="547" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">Display is fed from +5V_SYS directly (NOT through the shunt).</text>
+<text x="46" y="564" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">If fans + SPS30 &gt; 0.8 A: swap shunt to R010 and set CAL in firmware.</text>
+<rect x="676" y="92" width="600" height="520" rx="10" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="1.5" fill-opacity="0.06"/>
+<text x="688" y="112" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#1d4ed8" font-weight="bold" text-anchor="start">ZONE 2 · JC8048W550C (ESP32-S3 N16R8, 5" 800×480, GT911 touch)</text>
+<rect x="692" y="120" width="568" height="122" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="2" fill-opacity="1"/>
+<rect x="692" y="120" width="568" height="40" rx="6" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2" fill-opacity="0.12"/>
+<text x="702" y="138" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#1d4ed8" font-weight="bold" text-anchor="start">Connectors used (MX1.25 cable → Dupont → 2.54 header on carrier)</text>
+<text x="702" y="154" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">pin order from Guition pin table — CHECK silkscreen + multimeter before power</text>
+<circle cx="706" cy="174" r="4.5" fill="#d62828" stroke="none" stroke-width="1"/>
+<text x="716" y="178" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">P1 (5V, GND, TX0, RX0)  → H1 : 5V ← +5V_SYS, GND</text>
+<circle cx="706" cy="191" r="4.5" fill="#1d4ed8" stroke="none" stroke-width="1"/>
+<text x="716" y="195" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">P3 (IO17, IO18, IO20, IO19) → H2 : IO19 = SDA, IO20 = SCL</text>
+<circle cx="706" cy="208" r="4.5" fill="#15803d" stroke="none" stroke-width="1"/>
+<text x="716" y="212" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">P4 (GND, 3V3, IO17, IO18)   → H3 : GND, IO17 = FAN_PWM</text>
+<circle cx="706" cy="225" r="4.5" fill="#b45309" stroke="none" stroke-width="1"/>
+<text x="716" y="229" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">P2 (IO19, IO11, IO12, IO13) → H4 : IO11 = ALARM, IO12/13 spare</text>
+<rect x="692" y="290" width="276" height="139" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="2" fill-opacity="1"/>
+<rect x="692" y="290" width="276" height="40" rx="6" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2" fill-opacity="0.12"/>
+<text x="702" y="308" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#1d4ed8" font-weight="bold" text-anchor="start">Pins in use</text>
+<text x="702" y="324" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start"></text>
+<circle cx="706" cy="344" r="4.5" fill="#1d4ed8" stroke="none" stroke-width="1"/>
+<text x="716" y="348" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IO19 SDA  (shared GT911 0x5D)</text>
+<circle cx="706" cy="361" r="4.5" fill="#7c3aed" stroke="none" stroke-width="1"/>
+<text x="716" y="365" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IO20 SCL  (shared GT911)</text>
+<circle cx="706" cy="378" r="4.5" fill="#15803d" stroke="none" stroke-width="1"/>
+<text x="716" y="382" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IO17 FAN_PWM (LEDC ≤1 kHz)</text>
+<circle cx="706" cy="395" r="4.5" fill="#b45309" stroke="none" stroke-width="1"/>
+<text x="716" y="399" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IO11 ALARM (active-HIGH)</text>
+<text x="702" y="416" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">IO12, IO13 spare (P2)</text>
+<rect x="984" y="290" width="276" height="156" rx="6" fill="#ffffff" stroke="#991b1b" stroke-width="2" fill-opacity="1"/>
+<rect x="984" y="290" width="276" height="40" rx="6" fill="#991b1b" stroke="#991b1b" stroke-width="2" fill-opacity="0.12"/>
+<text x="994" y="308" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#991b1b" font-weight="bold" text-anchor="start">DO NOT USE</text>
+<text x="994" y="324" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start"></text>
+<text x="994" y="348" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">IO18 = GT911 INT (R17 0 Ω)</text>
+<text x="994" y="365" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">  driving it breaks touch</text>
+<text x="994" y="382" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">IO35–37 octal PSRAM</text>
+<text x="994" y="399" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">IO10–13 = TF card: leave</text>
+<text x="994" y="416" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">  the micro-SD slot EMPTY</text>
+<text x="994" y="433" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3 on P4: not a supply</text>
+<rect x="692" y="455" width="568" height="122" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="2" fill-opacity="1"/>
+<rect x="692" y="455" width="568" height="40" rx="6" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2" fill-opacity="0.12"/>
+<text x="702" y="473" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#1d4ed8" font-weight="bold" text-anchor="start">Bus notes</text>
+<text x="702" y="489" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start"></text>
+<text x="702" y="513" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">Board already has 4.7 kΩ pull-ups on IO19/IO20 → no extra upstream pull-ups.</text>
+<text x="702" y="530" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">TCA9548A keeps long sensor cables OFF the touch bus (only 1 channel open).</text>
+<text x="702" y="547" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">I2C 100 kHz (SPS30 max). Common GND: H1 + H3 GND pins.</text>
+<text x="702" y="564" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">Firmware: fan output active-HIGH (fanRelayActiveLow = false).</text>
+<rect x="1292" y="92" width="588" height="520" rx="10" fill="#15803d" stroke="#15803d" stroke-width="1.5" fill-opacity="0.06"/>
+<text x="1304" y="112" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#15803d" font-weight="bold" text-anchor="start">ZONE 3 · FAN PWM + ISOLATED ALARM OUTPUT</text>
+<rect x="1308" y="120" width="556" height="139" rx="6" fill="#ffffff" stroke="#15803d" stroke-width="2" fill-opacity="1"/>
+<rect x="1308" y="120" width="556" height="40" rx="6" fill="#15803d" stroke="#15803d" stroke-width="2" fill-opacity="0.12"/>
+<text x="1318" y="138" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#15803d" font-weight="bold" text-anchor="start">U5 LR7843 isolated MOSFET module (fan driver)</text>
+<text x="1318" y="154" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">input has its own PC817 → keep PWM ≤ 1 kHz</text>
+<circle cx="1322" cy="174" r="4.5" fill="#15803d" stroke="none" stroke-width="1"/>
+<text x="1332" y="178" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">PWM+ ← FAN_PWM (IO17)     PWM- ← GND (display GND)</text>
+<text x="1318" y="195" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">R3 10 kΩ FAN_PWM → GND  (fan OFF while ESP32 boots)</text>
+<circle cx="1322" cy="208" r="4.5" fill="#f15a24" stroke="none" stroke-width="1"/>
+<text x="1332" y="212" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">V+ / DC+ ← +5V_LOAD       DC- ← GND</text>
+<text x="1318" y="229" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">OUT+ / OUT- → J21 FAN1, J22 FAN2 (parallel, chamber 2)</text>
+<text x="1318" y="246" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">D2, D3 1N5819 across each bare brushed fan (cathode to +)</text>
+<rect x="1308" y="290" width="556" height="122" rx="6" fill="#ffffff" stroke="#b45309" stroke-width="2" fill-opacity="1"/>
+<rect x="1308" y="290" width="556" height="40" rx="6" fill="#b45309" stroke="#b45309" stroke-width="2" fill-opacity="0.12"/>
+<text x="1318" y="308" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#b45309" font-weight="bold" text-anchor="start">U6 PC817 4CH isolation (CH1 used, CH2–4 spare)</text>
+<text x="1318" y="324" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">LED side = ESP32 · transistor side = external box</text>
+<circle cx="1322" cy="344" r="4.5" fill="#b45309" stroke="none" stroke-width="1"/>
+<text x="1332" y="348" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">IN1 ← ALARM (IO11) ; module G ← GND</text>
+<text x="1318" y="365" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">R4 10 kΩ ALARM → GND (default OFF at boot/reset)</text>
+<circle cx="1322" cy="378" r="4.5" fill="#6b7280" stroke="none" stroke-width="1"/>
+<text x="1332" y="382" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">OUT1 / G2 → J30 (2P screw) — isolated, own supply</text>
+<text x="1318" y="399" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">8CH board: keep as spare (future outputs)</text>
+<rect x="1308" y="455" width="556" height="105" rx="6" fill="#ffffff" stroke="#991b1b" stroke-width="2" fill-opacity="1"/>
+<rect x="1308" y="455" width="556" height="40" rx="6" fill="#991b1b" stroke="#991b1b" stroke-width="2" fill-opacity="0.12"/>
+<text x="1318" y="473" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#991b1b" font-weight="bold" text-anchor="start">OFF-BOARD alarm box (never on the perfboard)</text>
+<text x="1318" y="489" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">rule: system ALERTS only — it does not switch factory fans</text>
+<text x="1318" y="513" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">J30 → G3MB-202P SSR module input (its own 5 V supply)</text>
+<text x="1318" y="530" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">G3MB-202P = AC only, 2 A resistive: siren / beacon lamp</text>
+<text x="1318" y="547" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">AC side built in a separate enclosure with fuse + earth</text>
+<line x1="1260" y1="345" x2="1308" y2="165" stroke="#15803d" stroke-width="2" stroke-linecap="round"/>
+<polygon points="1308,165 1309.3,173.9 1302.5,172.1" fill="#15803d"/>
+<line x1="1260" y1="362" x2="1308" y2="338" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
+<polygon points="1308,338 1302.2,344.8 1299.0,338.6" fill="#b45309"/>
+<rect x="20" y="626" width="1860" height="380" rx="10" fill="#1e3a8a" stroke="#1e3a8a" stroke-width="1.5" fill-opacity="0.06"/>
+<text x="32" y="646" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#1e3a8a" font-weight="bold" text-anchor="start">ZONE 4 · I2C MULTIPLEXER + SENSOR PORTS (2.54 mm male headers on carrier, sensors on cables in the PETG chamber)</text>
+<rect x="36" y="656" width="330" height="207" rx="6" fill="#ffffff" stroke="#1e3a8a" stroke-width="2" fill-opacity="1"/>
+<rect x="36" y="656" width="330" height="40" rx="6" fill="#1e3a8a" stroke="#1e3a8a" stroke-width="2" fill-opacity="0.12"/>
+<text x="46" y="674" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="#1e3a8a" font-weight="bold" text-anchor="start">U4 TCA9548A (0x70)</text>
+<text x="46" y="690" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">A0 A1 A2 → GND</text>
+<circle cx="50" cy="710" r="4.5" fill="#e09f00" stroke="none" stroke-width="1"/>
+<text x="60" y="714" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VIN ← +3V3_SENS   GND</text>
+<circle cx="50" cy="727" r="4.5" fill="#1d4ed8" stroke="none" stroke-width="1"/>
+<text x="60" y="731" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">SDA ← H2 IO19</text>
+<circle cx="50" cy="744" r="4.5" fill="#7c3aed" stroke="none" stroke-width="1"/>
+<text x="60" y="748" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">SCL ← H2 IO20</text>
+<text x="46" y="765" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">RST → +3V3 (module pull-up)</text>
+<text x="46" y="782" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">100 nF at VIN</text>
+<text x="46" y="799" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">Each channel SDn/SCn → port below</text>
+<text x="46" y="816" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">Pull-ups: modules usually carry</text>
+<text x="46" y="833" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">10 kΩ; add 4.7 kΩ only where</text>
+<text x="46" y="850" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">a channel has none (measure).</text>
+<line x1="366" y1="735" x2="388" y2="735" stroke="#1e3a8a" stroke-width="3" stroke-linecap="round"/>
+<polygon points="388,735 379.7,738.5 379.7,731.5" fill="#1e3a8a"/>
+<line x1="366" y1="905" x2="388" y2="905" stroke="#1e3a8a" stroke-width="3" stroke-linecap="round"/>
+<polygon points="388,905 379.7,908.5 379.7,901.5" fill="#1e3a8a"/>
+<text x="377" y="725" font-family="DejaVu Sans, Arial, sans-serif" font-size="9" fill="#1e3a8a" font-weight="normal" text-anchor="middle">CH0-3</text>
+<text x="377" y="895" font-family="DejaVu Sans, Arial, sans-serif" font-size="9" fill="#1e3a8a" font-weight="normal" text-anchor="middle">CH4-7</text>
+<rect x="390" y="656" width="362" height="160" rx="6" fill="#fff" stroke="#1e3a8a" stroke-width="1.8" fill-opacity="1"/>
+<text x="400" y="678" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#1e3a8a" font-weight="bold" text-anchor="start">J10 · CH0  SHT41-F</text>
+<text x="742" y="678" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x44</text>
+<text x="400" y="702" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3·GND·SDA·SCL</text>
+<text x="400" y="722" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">temp / RH reference</text>
+<text x="400" y="748" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC from +3V3_SENS (not 5 V)</text>
+<text x="400" y="766" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">check module pin order before</text>
+<text x="400" y="782" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">crimping — it differs per vendor</text>
+<rect x="764" y="656" width="362" height="160" rx="6" fill="#fff" stroke="#1e3a8a" stroke-width="1.8" fill-opacity="1"/>
+<text x="774" y="678" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#1e3a8a" font-weight="bold" text-anchor="start">J11 · CH1  SCD41</text>
+<text x="1116" y="678" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x62</text>
+<text x="774" y="702" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3·GND·SDA·SCL</text>
+<text x="774" y="722" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">CO2 · peak ~200 mA</text>
+<text x="774" y="748" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC from +3V3_SENS (not 5 V)</text>
+<text x="774" y="766" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">check module pin order before</text>
+<text x="774" y="782" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">crimping — it differs per vendor</text>
+<rect x="1138" y="656" width="362" height="160" rx="6" fill="#fff" stroke="#1e3a8a" stroke-width="1.8" fill-opacity="1"/>
+<text x="1148" y="678" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#1e3a8a" font-weight="bold" text-anchor="start">J12 · CH2  SGP41</text>
+<text x="1490" y="678" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x59</text>
+<text x="1148" y="702" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3·GND·SDA·SCL</text>
+<text x="1148" y="722" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">VOC/NOx index</text>
+<text x="1148" y="748" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC from +3V3_SENS (not 5 V)</text>
+<text x="1148" y="766" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">check module pin order before</text>
+<text x="1148" y="782" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">crimping — it differs per vendor</text>
+<rect x="1512" y="656" width="362" height="160" rx="6" fill="#fff" stroke="#1e3a8a" stroke-width="1.8" fill-opacity="1"/>
+<text x="1522" y="678" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#1e3a8a" font-weight="bold" text-anchor="start">J13 · CH3  BME690</text>
+<text x="1864" y="678" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x76/77</text>
+<text x="1522" y="702" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3·GND·SDA·SCL</text>
+<text x="1522" y="722" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">gas R + heater</text>
+<text x="1522" y="748" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC from +3V3_SENS (not 5 V)</text>
+<text x="1522" y="766" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">check module pin order before</text>
+<text x="1522" y="782" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">crimping — it differs per vendor</text>
+<rect x="390" y="826" width="362" height="160" rx="6" fill="#fff" stroke="#d62828" stroke-width="1.8" fill-opacity="1"/>
+<text x="400" y="848" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#d62828" font-weight="bold" text-anchor="start">J14 · CH4  SPS30</text>
+<text x="742" y="848" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x69</text>
+<text x="400" y="872" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">5V·SDA·SCL·SEL·GND</text>
+<text x="400" y="892" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">5 V power! SEL→GND</text>
+<text x="400" y="918" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">R1/R2 4.7 kΩ SD4/SC4 → +3V3_SENS</text>
+<text x="400" y="936" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">(SPS30 has no pull-ups; 3.3 V logic</text>
+<text x="400" y="952" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start"> keeps the ESP32 pins safe)</text>
+<text x="400" y="972" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">cable: SPS30 ZHR-5 → Dupont</text>
+<rect x="764" y="826" width="362" height="160" rx="6" fill="#fff" stroke="#7c2d12" stroke-width="1.8" fill-opacity="1"/>
+<text x="774" y="848" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#7c2d12" font-weight="bold" text-anchor="start">J15 · CH5  INA226</text>
+<text x="1116" y="848" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x40</text>
+<text x="774" y="872" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">on-board wires</text>
+<text x="774" y="892" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">load current</text>
+<text x="774" y="918" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">SD5/SC5 wired on the perfboard</text>
+<rect x="1138" y="826" width="362" height="160" rx="6" fill="#fff" stroke="#1e3a8a" stroke-width="1.8" fill-opacity="1"/>
+<text x="1148" y="848" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#1e3a8a" font-weight="bold" text-anchor="start">J16 · CH6  ADS1115</text>
+<text x="1490" y="848" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">0x48</text>
+<text x="1148" y="872" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3·GND·SDA·SCL</text>
+<text x="1148" y="892" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">optional MiCS-6814</text>
+<text x="1148" y="918" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC from +3V3_SENS (not 5 V)</text>
+<text x="1148" y="936" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">check module pin order before</text>
+<text x="1148" y="952" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">crimping — it differs per vendor</text>
+<rect x="1512" y="826" width="362" height="160" rx="6" fill="#fff" stroke="#1e3a8a" stroke-width="1.8" fill-opacity="1"/>
+<text x="1522" y="848" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#1e3a8a" font-weight="bold" text-anchor="start">J17 · CH7  spare</text>
+<text x="1864" y="848" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="14" fill="#111" font-weight="bold" text-anchor="end">—</text>
+<text x="1522" y="872" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#333" font-weight="normal" text-anchor="start">3V3·GND·SDA·SCL</text>
+<text x="1522" y="892" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#555" font-weight="normal" text-anchor="start">future sensor</text>
+<text x="1522" y="918" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">VCC from +3V3_SENS (not 5 V)</text>
+<text x="1522" y="936" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">check module pin order before</text>
+<text x="1522" y="952" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" fill="#555" font-weight="normal" text-anchor="start">crimping — it differs per vendor</text>
+<rect x="20" y="1020" width="1860" height="290" rx="10" fill="#334155" stroke="#334155" stroke-width="1.5" fill-opacity="0.06"/>
+<text x="32" y="1040" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#334155" font-weight="bold" text-anchor="start">ZONE 5 · POWER BUDGET · FIRST POWER-ON ORDER · ITEMS TO VERIFY WHEN PARTS ARRIVE</text>
+<text x="40" y="1062" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">+5V_SYS : display ~0.32–0.6 A (backlight) + load branch</text>
+<text x="40" y="1084" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">+5V_LOAD: SPS30 ≤ 80 mA + 2 fans (measure each fan!)</text>
+<text x="40" y="1106" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">+3V3_SENS: SCD41 peak ~200 mA, others &lt; 30 mA → ~0.25 A</text>
+<text x="40" y="1128" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">Wires: 12 V / 5 V power 22 AWG; sensor signals 26–28 AWG</text>
+<text x="40" y="1150" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">28 AWG MX1.25 (20 cm) to P1 is OK for the display (~50 mV drop)</text>
+<text x="660" y="1062" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">1. Mini560s alone, no load: 5.00 V ±0.1 and 3.30 V ±0.05</text>
+<text x="660" y="1084" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">2. Add bulk caps, check again with a 10 Ω / 2 W dummy load</text>
+<text x="660" y="1106" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">3. Plug display (H1 only), then H2: I2C scan → 0x5D + 0x70</text>
+<text x="660" y="1128" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">4. One sensor port at a time; scan each channel</text>
+<text x="660" y="1150" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">5. Fan: PWM 0 → 100 %; INA226 current must track</text>
+<text x="660" y="1172" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">6. Alarm: IO11 HIGH → continuity on J30 (no AC yet)</text>
+<text x="1250" y="1062" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">• P1–P4 pin order vs silkscreen (multimeter: GND/5V first)</text>
+<text x="1250" y="1084" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">• Real size of every module → adjust perfboard positions</text>
+<text x="1250" y="1106" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">• Fan module: bare motor, or has its own driver/PWM pin?</text>
+<text x="1250" y="1128" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">• LR7843 + PC817 boards: input resistor value, LED polarity</text>
+<text x="1250" y="1150" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">• Sensor module pin order + on-board pull-ups (measure SDA→3V3)</text>
+<text x="1250" y="1172" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">• To buy: fuse+holder, SS34, SMBJ15A, 470 µF, 100 µF, 100 nF,</text>
+<text x="1250" y="1194" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#111" font-weight="normal" text-anchor="start">  4.7 kΩ ×2, 10 kΩ ×2, 1N5819 ×2, 2P screw terminals ×3</text>
+<circle cx="40" cy="1290" r="6" fill="#8b1a1a" stroke="none" stroke-width="1"/>
+<text x="51" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">+12V_P</text>
+<circle cx="190" cy="1290" r="6" fill="#d62828" stroke="none" stroke-width="1"/>
+<text x="201" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">+5V_SYS</text>
+<circle cx="340" cy="1290" r="6" fill="#f15a24" stroke="none" stroke-width="1"/>
+<text x="351" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">+5V_LOAD</text>
+<circle cx="490" cy="1290" r="6" fill="#e09f00" stroke="none" stroke-width="1"/>
+<text x="501" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">+3V3_SENS</text>
+<circle cx="640" cy="1290" r="6" fill="#111111" stroke="none" stroke-width="1"/>
+<text x="651" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">GND</text>
+<circle cx="790" cy="1290" r="6" fill="#1d4ed8" stroke="none" stroke-width="1"/>
+<text x="801" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">SDA</text>
+<circle cx="940" cy="1290" r="6" fill="#7c3aed" stroke="none" stroke-width="1"/>
+<text x="951" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">SCL</text>
+<circle cx="1090" cy="1290" r="6" fill="#15803d" stroke="none" stroke-width="1"/>
+<text x="1101" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">FAN_PWM</text>
+<circle cx="1240" cy="1290" r="6" fill="#b45309" stroke="none" stroke-width="1"/>
+<text x="1251" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">ALARM</text>
+<circle cx="1390" cy="1290" r="6" fill="#6b7280" stroke="none" stroke-width="1"/>
+<text x="1401" y="1295" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="12" fill="#111" font-weight="normal" text-anchor="start">ISO</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTpmYmJkZTQ0NC0zY2M2LTQ5YzQtYTlmNC1hMDE0YmE0NjdmZGMAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaI77H7CIZiGN7JEha07JHhAAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo3NTI1YzczOC00NjQyLTRiMjMtOGYyMS1lMDhiMWJmYWFlOWJscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoYnwuuscBcid2SQva6Me8HwAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg0msKvAfajzS2zYmxqN3Pc6TihbhbhYrv4g67edRJaNOkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaBl82fYgFm71rfKsO9Os95cAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIKRTpz/yKAm6p8lpOTc0nrQpLiSftrhjWuREODMkn+wKZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GaYKZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmZiYmRlNDQ0LTNjYzYtNDljNC1hOWY0LWEwMTRiYTQ2N2ZkYy9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjMyNzBkMWViLWFhMTctNDRhZS05NTY3LTk5ZTQ2ZjRiMTA1MnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDSawq8B9qPNLbNibGo3c9zpOKFuFuFiu/iDrt51Elo06JjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgg5Xb3enS0T/aHlryQHGgTblgRjDwvgGlB3cdblj6Aw6qiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggZkgXYyPnJg6A8M1VmZeGQHXiP8eFRrpMAQGV3j96WZx0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQP8bVZ7ZkHkhLgaAxwlrrWJtKAwyRbTrWSsUFmZegP9LVQHH/s/+OMP0ma+QKOM7AlKec9+nLHMdndz9m16MJKw=</c2pa:manifest></metadata></svg>
