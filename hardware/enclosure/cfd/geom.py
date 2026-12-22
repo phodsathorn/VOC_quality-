@@ -40,6 +40,8 @@ def build(L):
     front = (Y >= -31) & (Y <= -28.6)
     for (xa, xb, zc, wd) in L["slots"]:
         m[front & slot_xz(xa, xb, zc, wd)] = FLUID
+    for (hx, hz) in L.get("holes", []):
+        m[front & disc_xz(hx, hz, 4.0)] = FLUID
     # fans: back-cover openings, frame, hub, force region
     cover = (Y >= 31) & (Y <= 33.4)
     for (fx, fz) in L["fans"]:
@@ -51,7 +53,13 @@ def build(L):
             dist = np.abs(-(X - fx) * np.sin(t) + (Z - fz) * np.cos(t))
             along = (X - fx) * np.cos(t) + (Z - fz) * np.sin(t)
             spokes |= (dist <= 1.1) & (along > 0)
-        m[cover & ring & ~spokes] = FLUID
+        if L.get("rings"):
+            r = np.sqrt((X - fx) ** 2 + (Z - fz) ** 2)
+            op = (r <= 4.5) | ((r >= 6.5) & (r <= 11.5)) | ((r >= 13.5) & (r <= 18.5))
+            op &= ~((np.abs(X - fx) <= 0.8) | (np.abs(Z - fz) <= 0.8))
+            m[cover & op] = FLUID
+        else:
+            m[cover & ring & ~spokes] = FLUID
         fr = (Y >= 21) & (Y < 31)
         sq = (np.abs(X - fx) <= 20) & (np.abs(Z - fz) <= 20)
         m[fr & sq & ~disc_xz(fx, fz, 37)] = SOLID
@@ -116,6 +124,17 @@ FRONT_C = ([(-34, 24, zc, 4.0) for zc in range(6, 42, 5)] + [(31, 53, zc, 3.2) f
 LAYOUTS["C_low_in_high_out"] = dict(title="C: front bay, inlet low, fans high", slots=FRONT_C,
                                      fans=[(-40, 38), (40, 38)], solids=SOLIDS_B, probes=PROBES_B,
                                      zslice=30, xslice=-15)
+
+# D: minimal design (housing.part): 7 full-width 4 mm slots at z 10..43, through only in the sensor zones; ring-slot fan grilles
+ROWS_D = [10 + i * 5.5 for i in range(7)]
+SLOTS_D = [(-37, 24, z, 4.0) for z in ROWS_D] + [(31, 53, z, 4.0) for z in ROWS_D if 13 < z < 24]
+SOLIDS_D = [b for b in SOLIDS_B if b[:2] != (-82, -41)] + [
+    (-82, -41, -28.6, 12.4, 2.4, 17.6),          # SPS30 on its 3 mm platform, sealed to its own openings
+    (-28, -23.5, -28.6, -18.6, 2.4, 8.0), (12.5, 17, -28.6, -18.6, 2.4, 8.0),   # low card rails
+    (26.6, 29.0, -28.6, -11.2, 2.4, 32.4), (54.4, 56.8, -28.6, -11.2, 2.4, 32.4), (26.6, 56.8, -13.6, -11.2, 2.4, 32.4), (26.6, 56.8, -28.6, -11.2, 30.4, 32.4)]   # taller SCD41 pocket, walls 2.4 so the 2 mm grid cannot leak
+LAYOUTS["D_minimal"] = dict(title="D: minimal design, slot band + ring fan grilles", slots=SLOTS_D, rings=True,
+                            fans=[(-40, 38), (40, 38)], solids=SOLIDS_D, probes=dict(PROBES_B),
+                            zslice=30, xslice=-15)
 
 if __name__ == "__main__":
     import math

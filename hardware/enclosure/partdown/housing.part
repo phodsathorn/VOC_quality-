@@ -1,7 +1,7 @@
 partdown 2
 part "Housing" {
   material "PETG"
-  color "#e9e5dc"
+  color "#f1efe9"
   made by print(walls: 3, infill: 20)
   or made by print(process: "SLS"), material "PA12"
 
@@ -12,32 +12,44 @@ part "Housing" {
   // rough: visible area of the JC8048W550C is about 108 x 65 mm; measure the real panel before printing
   param win_w: length = 111 in 100..125 "Display window width"
   param win_h: length = 68 in 60..80 "Display window height"
-  param disp_z: length = 116 in 100..130 "Display centre height"
+  // why: lowest centre that keeps the 87 mm display board clear of the divider (63) gives near-even margins round the window
+  param disp_z: length = 110 in 108..130 "Display centre height"
   // why: sensors sit below the divider so heat from the buck converters rises away from them
   param split_z: length = 60 in 45..80 "Sensor chamber height"
 
-  sketch body_plan on xz(-d / 2) { outline = rect(w, h, corner: 10, center: [0, h / 2]) }
+  sketch body_plan on xz(-d / 2) { outline = rect(w, h, corner: 14, center: [0, h / 2]) }
   body = extrude(body_plan, d)
-  soft_front = fillet(edges(body.end, body.sides), 4)
+  // why: large soft radius on the front edge for a clean, minimal look
+  soft_front = fillet(edges(body.end, body.sides), 6)
   hollow = shell(open: body.start, wall: wall)
 
-  sketch window_plan on xz(d / 2 + 1) { window = rect(win_w, win_h, center: [0, disp_z], corner: 2) }
+  sketch window_plan on xz(d / 2 + 1) { window = rect(win_w, win_h, center: [0, disp_z], corner: 3) }
   window = cut(window_plan, depth: 6)
+  window_bevel = chamfer(edges(window.walls, body.end), 1)
 
-  // Front sensor bay, chosen by the airflow study (layout C): low inlet right in front of the gas-sensor card.
-  // why: SGP4x, SHT4x and BME690 guides want the sensor close to a large opening; CFD gave t90 about 0.2 s here at 1 L/s
-  // why: 4 mm slots, bottom one 6 mm above the floor so the opening is more than 1 cm above the table (SGP4x guide)
-  sketch grille_plan on xz(d / 2 + 1) { slots = repeat(slot(from: [-34, 0], to: [24, 0], width: 4), at: row(from: [0, 6], to: [0, 36], count: 7)) }
-  grille = cut(grille_plan, depth: 6)
-  // SCD41 opening: its own slots into a closed pocket. why: SCD4x guide wants it near an opening but out of the fan flow
-  sketch scd_slot_plan on xz(d / 2 + 1) { slots = repeat(slot(from: [31, 0], to: [53, 0], width: 3.2), at: row(from: [0, 10], to: [0, 25], count: 4)) }
-  scd_slots = cut(scd_slot_plan, depth: 6)
-  // SPS30 inlet and outlet windows, separate from the chamber. why: SPS30 guide wants large openings, sealed apart from each other, with no pressure difference from internal airflow
-  // rough: line these up with the openings on your SPS30 before printing
-  sketch sps_window_plan on xz(d / 2 + 1) { windows = slot(from: [-78, 8.5], to: [-68, 8.5], width: 6) + slot(from: [-56, 8.5], to: [-46, 8.5], width: 6) }
-  sps_windows = cut(sps_window_plan, depth: 6)
+  // Front sensor bay (layout C of the airflow study), drawn as one even band of long rounded slots for a clean look.
+  // Slots go through only where a sensor needs air; elsewhere they are 1.2 mm deep grooves that look the same from outside.
+  // why: 4 mm slots like layout C; a round-hole version choked the fans in the airflow model (chamber at -3 Pa with only 42 % of the flow)
+  // why: lowest slot edge is 8 above the floor + 3 mm feet, so the openings stay at least 1 cm above the table (SGP4x guide)
+  let slots_at = row(from: [0, 10], to: [0, 43], count: 7)
+  // why: gas-sensor card (SGP4x, SHT4x, BME690 guides: sensor close to a large opening)
+  let gas_zone = formula(is: rect(61, 40, center: [-6.5, 26]))
+  // why: SCD41 pocket, out of the fan flow (SCD4x guide); only two slots, since four let air circulate through the pocket in the airflow model
+  let scd_zone = formula(is: rect(24, 11, center: [42, 18.25]))
+  // why: SPS30 inlet and outlet, kept apart by a solid strip at x -62 where the foam gasket seals (SPS30 guide)
+  // rough: line these zones up with the openings on your SPS30 before printing
+  let sps_zone = formula(is: rect(16, 12, center: [-72, 12.5]) + rect(15, 12, center: [-50.5, 12.5]))
+  sketch open_plan on xz(d / 2 + 1) { open = repeat(slot(from: [-74, 0], to: [74, 0], width: 4), at: slots_at) & (gas_zone() + scd_zone() + sps_zone()) }
+  // why: stops at the wall's inner face, so the slots never nick the rails and pocket walls behind it
+  open_slots = cut(open_plan, depth: wall + 1)
+  sketch groove_plan on xz(d / 2 + 1) { grooves = repeat(slot(from: [-74, 0], to: [74, 0], width: 4), at: slots_at) - (gas_zone() + scd_zone() + sps_zone()) }
+  grooves = cut(groove_plan, depth: 2.2)
+  // Small debossed name between the window and the band
+  sketch name_plan on xz(d / 2 + 1) { name = text("VOC  E-NOSE", height: 6, font: bold, at: [0, 58], align: center) }
+  name = cut(name_plan, depth: 1.8)
 
-  sketch vent_plan on xy(h + 1) { vents = repeat(slot(from: [0, -4], to: [0, 16], width: 3), at: row(from: [-50, 0], to: [50, 0], count: 11)) }
+  // Top vents for the buck converters: two neat rows of holes toward the back
+  sketch vent_plan on xy(h + 1) { vents = repeat(circle(d: 3.2), at: grid(center: [0, 8], count: [17, 2], step: [6, 6])) }
   top_vents = cut(vent_plan, depth: 6)
 
   // RP-SMA bulkhead for the external 2.4 GHz antenna: 1/4-36 UNS thread, 0.235 in (6.0 mm) D hole with 5.8 mm flat; printed 0.5 larger
@@ -59,29 +71,35 @@ part "Housing" {
   sketch clamp_hole_plan on xz(d / 2 - wall - 1.6) { holes = repeat(circle(d: 4.2), at: clamp_pts) }
   clamp_inserts = cut(clamp_hole_plan, depth: 5)
 
-  // Back-cover bosses, M3 heat-set inserts. why: they overlap the side wall by 1 mm so they are joined to it
-  let cover_pts = mirrored([[w / 2 - 5.4, 18], [w / 2 - 5.4, h - 18]], across: y)
+  // Back-cover bosses, M3 heat-set inserts. why: 0.6 mm inside the side wall so they never break through the 6 mm front edge round; they grow from the front wall
+  // why: lower posts at z 24 clear the raised SPS30 (top at 17.6)
+  let cover_pts = mirrored([[w / 2 - 7, 24], [w / 2 - 7, h - 18]], across: y)
   sketch cover_plan on xz(-d / 2) { posts = repeat(circle(d: 8), at: cover_pts) }
   // why: posts run to the front wall so they print with no supports, face down
   cover_bosses = extrude(cover_plan, d - wall + 0.5)
   sketch cover_hole_plan on xz(-d / 2 + 8) { holes = repeat(circle(d: 4.2), at: cover_pts) }
   cover_inserts = cut(cover_hole_plan, depth: 9)
 
-  // Four pegs that locate the SPS30 on the chamber floor. why: diamond section so they print face-down without supports
   // SPS30 cradle: side walls hold it against the front wall; a 1 mm foam gasket round each window seals inlet from outlet
-  sketch sps_plan on xy(wall - 0.5) { cradle = rect(2, 30, center: [-83.4, -13.6]) + rect(2, 30, center: [-39.6, -13.6]) }
-  sps_cradle = extrude(sps_plan, 12.5)
+  // why: a 3 mm platform lifts the SPS30 so its openings line up with two rows of holes above the 1 cm table margin
+  sketch sps_plan on xy(wall - 0.5) { cradle = rect(2, 30, center: [-83.4, -13.6]) + rect(2, 30, center: [-39.6, -13.6]) + rect(36, 36, center: [-61.3, -8.1]) }
+  sps_platform = extrude(sps_plan, 3.5)
+  sketch sps_wall_plan on xy(wall + 3) { cradle = rect(2, 30, center: [-83.4, -13.6]) + rect(2, 30, center: [-39.6, -13.6]) }
+  sps_cradle = extrude(sps_wall_plan, 12.5)
   // SCD41 pocket: closed on all sides except its front slots
   sketch scd_wall_plan on xy(wall - 0.5) { walls = rect(1.6, 17, center: [28.2, -20.3]) + rect(1.6, 17, center: [55.2, -20.3]) + rect(28.6, 1.6, center: [41.7, -12.8]) }
   scd_walls = extrude(scd_wall_plan, 28)
   sketch scd_lid_plan on xy(30) { lid = rect(28.6, 17, center: [41.7, -20.3]) }
   scd_lid = extrude(scd_lid_plan, 1.6)
-  // Rails that hold the 38 x 37 mm gas-sensor card upright, 5 mm behind the grille. why: they run to the front wall so they print face-down without supports
-  sketch rail_plan on xy(wall - 0.5) { rails = repeat(rect(3, 10, center: [0, -23.6]) - rect(1.9, 1.9, center: [0.45, -21.2]), at: [[-25.5, 0], [15.5, 0]]) }
-  card_rails = extrude(rail_plan, 16)
+  // Rails that hold the 38 x 37 mm gas-sensor card upright; each slot takes 1.5 mm of the card edge, 5 mm behind the grille. why: they run to the front wall so they print face-down without supports
+  sketch rail_plan on xy(wall - 0.5) { rails = rect(4.5, 10, center: [-25.75, -23.6]) - rect(3.5, 1.9, center: [-23.25, -21.2]) + rect(4.5, 10, center: [14.75, -23.6]) - rect(3.5, 1.9, center: [13.25, -21.2]) }
+  // why: low rails (to z 8) so air can leave the space in front of the card sideways; the airflow model gave SHT41 t90 1.0 s with full-height rails and 0.5 s with low ones
+  // why: hold the top of the card with a strip of double-sided foam tape against the rails or a dab of hot glue on its back
+  card_rails = extrude(rail_plan, 6)
 
-  sketch feet_plan on xy(0.5) { pads = repeat(rect(16, 40, corner: 3), at: [[-70, 0], [70, 0]]) }
-  feet = extrude(feet_plan, 2.5, down: true)
+  // Four small round feet (stick silicone bumpers on them if you like)
+  sketch feet_plan on xy(0.5) { pads = repeat(circle(d: 14), at: mirrored([[66, -16], [66, 16]], across: y)) }
+  feet = extrude(feet_plan, 3, down: true)
 
   frame print_bed = place(origin: [0, -d / 2, 0], z: [0, -1, 0], x: [1, 0, 0])
   frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])

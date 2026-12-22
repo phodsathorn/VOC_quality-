@@ -5,7 +5,7 @@ part "SPS30 particle sensor" {
   mass 26 g
   color "#c9ccd1"
   // why: lying flat (green side down, per the SPS30 guide), openings 1 mm behind the front-wall windows, with the foam gasket between
-  sketch sps_plan on xy(2.8) { sps = rect(41, 41, center: [-61.3, -7.1], corner: 1) }
+  sketch sps_plan on xy(5.4) { sps = rect(41, 41, center: [-61.3, -7.1], corner: 1) }
   sps30 = extrude(sps_plan, 12.2)
   color sps30.end "#4b5563"
   frame home = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])

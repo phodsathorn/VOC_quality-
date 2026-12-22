@@ -1,7 +1,7 @@
 partdown 2
 part "Back cover" {
   material "PETG"
-  color "#d9d4c8"
+  color "#cfcdc7"
   made by print(walls: 3, infill: 25)
   use housing = part("housing.part")
   let w = housing.w
@@ -9,18 +9,21 @@ part "Back cover" {
   let d = housing.d
   param t: length = 2.4 in 2..4 "Cover thickness"
 
-  sketch plate_plan on xz(-d / 2 - t) { outline = rect(w, h, corner: 10, center: [0, h / 2]) }
+  sketch plate_plan on xz(-d / 2 - t) { outline = rect(w, h, corner: 14, center: [0, h / 2]) }
   plate = extrude(plate_plan, t)
+  soft_edge = fillet(edges(plate.start, plate.sides), 1.2)
 
   // Screw holes into the housing's heat-set inserts
-  let cover_pts = mirrored([[w / 2 - 5.4, 18], [w / 2 - 5.4, h - 18]], across: y)
+  let cover_pts = mirrored([[w / 2 - 7, 24], [w / 2 - 7, h - 18]], across: y)
   sketch screw_plan on xz(-d / 2 - t - 1) { holes = repeat(circle(d: 3.4), at: cover_pts) }
   screws = cut(screw_plan)
 
   // Exhaust openings for the two 40 mm fans that pull air through the sensor chamber
   // why: fans high at the back (layout C) so air goes in low at the front and sweeps up across the chamber
   let fan_pts = [[-40, 38], [40, 38]]
-  sketch fan_open_plan on xz(-d / 2 - t - 1) { open = repeat(circle(d: 37) - spin(rect(37, 2.2), count: 3) - circle(d: 12), at: fan_pts) }
+  // why: two 5 mm ring slots and a centre hole per fan, about as open as a plain fan hole (airflow model), held by two crossing bridges
+  let rings = formula(is: circle(d: 9) + (circle(d: 23) - circle(d: 13)) + (circle(d: 37) - circle(d: 27)) - rect(40, 1.6) - rect(1.6, 40))
+  sketch fan_open_plan on xz(-d / 2 - t - 1) { open = repeat(rings(), at: fan_pts) }
   fan_open = cut(fan_open_plan)
   sketch fan_screw_plan on xz(-d / 2 - t - 1) { holes = repeat(circle(d: 3.4), at: [[-56, 22], [-24, 22], [-56, 54], [-24, 54], [24, 22], [56, 22], [24, 54], [56, 54]]) }
   fan_screws = cut(fan_screw_plan)
