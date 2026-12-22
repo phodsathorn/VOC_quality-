@@ -2,16 +2,17 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { Download, FileSpreadsheet, PlusCircle, Sparkles, CheckCircle2, Table as TableIcon, RotateCcw } from 'lucide-react';
 import { API } from '../config';
 import apiClient from '../services/apiClient';
-import { mqAdcToVaout, mqVaoutToRs } from '../utils/ppmConverter';
+import { mqAdcToVaout, mqAdcToRs } from '../utils/ppmConverter';
 
 function adcToVout(adc) {
   if (!adc || adc <= 0) return 0.01;
   return Number(mqAdcToVaout(adc).toFixed(3));
 }
 
-function voutToRs(vout, channelOrLabel) {
-  if (!vout || vout <= 0.01) return 0;
-  return Number(mqVaoutToRs(vout, channelOrLabel).toFixed(1));
+// Rs from the raw ADC value (Vout is rounded only for display, never before Rs).
+function adcToRs(adc, channelOrLabel) {
+  if (!adc || adc <= 0) return 0;
+  return Number(mqAdcToRs(adc, channelOrLabel).toFixed(1));
 }
 
 const EMPTY_SINGLE_RUNS = [
@@ -430,14 +431,14 @@ export default function ExperimentPaperTables({
     const v135 = mq135 != null ? adcToVout(mq135) : null;
     const v2 = mq2 != null ? adcToVout(mq2) : null;
     const v8 = mq8 != null ? adcToVout(mq8) : null;
-    const rs3 = v3 != null ? voutToRs(v3, 'mq3') : null;
-    const rs135 = v135 != null ? voutToRs(v135, 'mq135') : null;
-    const rs2 = v2 != null ? voutToRs(v2, 'mq2') : null;
-    const rs8 = v8 != null ? voutToRs(v8, 'mq8') : null;
-    const rClean3 = baselineData?.mq3 > 0 ? voutToRs(adcToVout(baselineData.mq3), 'mq3') : null;
-    const rClean135 = baselineData?.mq135 > 0 ? voutToRs(adcToVout(baselineData.mq135), 'mq135') : null;
-    const rClean2 = baselineData?.mq2 > 0 ? voutToRs(adcToVout(baselineData.mq2), 'mq2') : null;
-    const rClean8 = baselineData?.mq8 > 0 ? voutToRs(adcToVout(baselineData.mq8), 'mq8') : null;
+    const rs3 = mq3 != null ? adcToRs(mq3, 'mq3') : null;
+    const rs135 = mq135 != null ? adcToRs(mq135, 'mq135') : null;
+    const rs2 = mq2 != null ? adcToRs(mq2, 'mq2') : null;
+    const rs8 = mq8 != null ? adcToRs(mq8, 'mq8') : null;
+    const rClean3 = baselineData?.mq3 > 0 ? adcToRs(baselineData.mq3, 'mq3') : null;
+    const rClean135 = baselineData?.mq135 > 0 ? adcToRs(baselineData.mq135, 'mq135') : null;
+    const rClean2 = baselineData?.mq2 > 0 ? adcToRs(baselineData.mq2, 'mq2') : null;
+    const rClean8 = baselineData?.mq8 > 0 ? adcToRs(baselineData.mq8, 'mq8') : null;
 
     const newRow = {
       sample_id: `LIVE-${String(customMlFrames.length + 1).padStart(3, '0')}`,
@@ -560,9 +561,9 @@ export default function ExperimentPaperTables({
         const hasPeak = s.peak != null && s.peak !== '' && s.peak !== '—';
         if (s.cleanRatio && hasPeak && Number.isFinite(Number(s.peak))) {
           const vp = adcToVout(Number(s.peak));
-          const rsp = voutToRs(vp, s.id);
+          const rsp = adcToRs(Number(s.peak), s.id);
           const hasBase = s.base != null && Number.isFinite(Number(s.base)) && Number(s.base) > 0;
-          const rc = hasBase ? voutToRs(adcToVout(Number(s.base)), s.id) : 0;
+          const rc = hasBase ? adcToRs(Number(s.base), s.id) : 0;
           const r0 = rc > 0 ? rc / s.cleanRatio : 0;
           const rsRclean = rc > 0 ? (rsp / rc).toFixed(3) : '—';
           const rsR0 = r0 > 0 ? (rsp / r0).toFixed(2) : '—';
@@ -829,9 +830,8 @@ export default function ExperimentPaperTables({
                   const hasPeak = s.peak != null && s.peak !== '' && s.peak !== '—';
                   const hasBase = s.base != null && Number.isFinite(Number(s.base)) && Number(s.base) > 0;
                   if (s.cleanRatio && hasPeak && Number.isFinite(Number(s.peak))) {
-                    const vp = adcToVout(Number(s.peak));
-                    const rsp = voutToRs(vp, s.id);
-                    const rc = hasBase ? voutToRs(adcToVout(Number(s.base)), s.id) : 0;
+                    const rsp = adcToRs(Number(s.peak), s.id);
+                    const rc = hasBase ? adcToRs(Number(s.base), s.id) : 0;
                     const r0 = rc > 0 ? rc / s.cleanRatio : 0;
                     rsRclean = rc > 0 ? (rsp / rc).toFixed(3) : '—';
                     rsR0 = r0 > 0 ? (rsp / r0).toFixed(2) : '—';
