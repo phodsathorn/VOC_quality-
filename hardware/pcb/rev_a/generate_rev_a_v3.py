@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rev A v3 — electrical schematic + 9x15 cm perfboard layout (SVG).
+"""Rev A v3 — 9x15 cm perfboard layout (SVG). Schematic: see schematic_v3.py.
 
 Usage:  python3 generate_rev_a_v3.py [outdir]
 Then:   rsvg-convert -o X.png X.svg   (for PNG previews)
@@ -463,6 +463,6 @@ def perfboard():
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    schematic()
+    # Component-level schematic is drawn by schematic_v3.py (schemdraw).
     perfboard()
     print("written to", OUT)
