@@ -186,7 +186,8 @@ class Part:
         va = val_at or (self.x, self.y + 8)
         if power:
             hide_ref = " hide"
-            va = (self.x, self.y + (4.2 if "GND" in lid else -3.6))
+            if val_at is None:
+                va = (self.x, self.y + (4.2 if "GND" in lid else -3.6))
         else:
             hide_ref = ""
         hv = " hide" if hide_val else ""
@@ -281,16 +282,54 @@ def up_at(net, p, dy=2.54, c=None):
     pwr(net, p[0], p[1] - dy)
 
 
-# ====================================================================== SHEET
-RED, BLUE, GREEN, ORANGE, NAVY = (185, 28, 28), (29, 78, 216), (21, 128, 61), (180, 83, 9), (30, 58, 138)
+# ====================================================================== SHEET (v4: labels instead of long wires)
+RED, BLUE, GREEN, ORANGE, NAVY, GREY = (185, 28, 28), (29, 78, 216), (21, 128, 61), (180, 83, 9), (30, 58, 138), (71, 85, 105)
 
-# ---------------------------------------------------------------- POWER (top-left)
-frame(15.24, 15.24, 196.85, 101.6, "POWER - 12 V in, protection, Mini560 5 V / 3.3 V, INA226 (load branch only)", RED)
-J1 = Part(lib_box("Conn_DC_IN", left=(), right=("+12V", "GND"), w=7.62), "J1", "DC IN 12V (2P screw)", 25.4, 40.64,
-          ref_at=(25.4, 34.29), val_at=(17.78, 48.26))
-F1 = Part(FU_, "F1", "2A", 43.18, 39.37, ref_at=(40.64, 35.56), val_at=(40.64, 43.18))
-D1 = Part(DS_, "D1", "SS34", 55.88, 39.37, ang=180, ref_at=(53.34, 35.56), val_at=(53.34, 43.18))
-wire(J1["+12V"], (F1["1"][0], J1["+12V"][1]), c="12V")
+
+def glabel(name, p, side="R", shape="bidirectional"):
+    """Global net label at point p; side R = box extends right of p, L = left."""
+    ang, just = (0, "left") if side == "R" else (180, "right")
+    x, y = g(p[0]), g(p[1])
+    items.append(f'(global_label "{name}" (shape {shape}) (at {x} {y} {ang}) (fields_autoplaced) '
+                 f'{F(extra=f" (justify {just})")} (uuid {uid()}) '
+                 f'(property "Intersheetrefs" "${{INTERSHEET_REFS}}" (at {x} {y} 0) {F(extra=" hide")}))')
+
+
+def stub(pin, dx, name, c=None, shape="bidirectional"):
+    end = (pin[0] + dx, pin[1])
+    wire(pin, end, c=c)
+    glabel(name, end, "R" if dx > 0 else "L", shape)
+
+
+def pwr_left(net, pin, dx=-2.54, c=None):
+    """Short stub to the left, then a power/GND symbol pointing left."""
+    end = (pin[0] + dx, pin[1])
+    wire(pin, end, c=c)
+    if net != "GND":      # supply rails: a label box reads cleaner than a sideways arrow
+        glabel(net, end, "L", "input")
+        return
+    nref["#PWR"] += 1
+    ang = 270 if net == "GND" else 90
+    Part(f"power:{net}", f"#PWR{nref['#PWR']:02d}", net, end[0], end[1], ang,
+         val_at=(end[0] - 3.3, end[1]), just="right", hide_val=(net == "GND"))
+
+
+def pwr_right(net, pin, dx=2.54, c=None):
+    end = (pin[0] + dx, pin[1])
+    wire(pin, end, c=c)
+    nref["#PWR"] += 1
+    ang = 90 if net == "GND" else 270
+    Part(f"power:{net}", f"#PWR{nref['#PWR']:02d}", net, end[0], end[1], ang,
+         val_at=(end[0] + 3.3, end[1]), just="left", hide_val=(net == "GND"))
+
+
+# ---------------------------------------------------------------- 1. POWER
+frame(15.24, 15.24, 196.85, 101.6, "1  POWER  -  12 V in -> protection -> Mini560 5 V / 3.3 V -> INA226 (load branch)", RED)
+J1 = Part(lib_box("Conn_DC_IN", left=(), right=("+12V", "GND"), w=7.62), "J1", "DC IN 12V", 25.4, 40.64,
+          ref_at=(25.4, 34.29), val_at=(25.4, 46.99))
+F1 = Part(FU_, "F1", "2A", 43.18, 39.37, ref_at=(43.18, 35.56), val_at=(43.18, 43.18))
+D1 = Part(DS_, "D1", "SS34", 55.88, 39.37, ang=180, ref_at=(55.88, 35.56), val_at=(55.88, 43.18))
+wire(J1["+12V"], F1["1"], c="12V")
 wire(F1["2"], D1["A"], c="12V")
 n12 = (66.04, 39.37)
 wire(D1["K"], n12, (101.6, 39.37), c="12V")
@@ -305,9 +344,9 @@ wire((76.2, 39.37), C0["1"], c="12V")
 gnd_at(C0["2"])
 text("+12V_P", 83.82, 35.56, 1.4, True, COL["12V"])
 
-U1 = Part(lib_box("Mini560_5V", left=("IN+", "IN-"), right=("OUT+", "OUT-"), w=12.7), "U1", "Mini560 5V 5A", 116.84, 40.64,
+U1 = Part(lib_box("Mini560_5V", left=("IN+", "IN-"), right=("OUT+", "OUT-"), w=12.7), "U1", "Mini560 5V", 116.84, 40.64,
           ref_at=(116.84, 34.29), val_at=(116.84, 47.0))
-U2 = Part(lib_box("Mini560_3V3", left=("IN+", "IN-"), right=("OUT+", "OUT-"), w=12.7), "U2", "Mini560 3.3V 5A", 116.84, 76.2,
+U2 = Part(lib_box("Mini560_3V3", left=("IN+", "IN-"), right=("OUT+", "OUT-"), w=12.7), "U2", "Mini560 3.3V", 116.84, 76.2,
           ref_at=(116.84, 69.85), val_at=(116.84, 82.55))
 wire((101.6, 39.37), U1["IN+"], c="12V")
 junc((101.6, 39.37))
@@ -326,67 +365,75 @@ gnd_at(C1["2"])
 junc((152.4, n5[1]))
 up_at("+5V_SYS", (152.4, n5[1]), 5.08, c="5V")
 n3 = (139.7, U2["OUT+"][1])
-wire(U2["OUT+"], n3, (152.4, n3[1]), c="3V3")
+wire(U2["OUT+"], n3, (147.32, n3[1]), c="3V3")
 junc(n3)
-C2 = Part(CP_, "C2", "100uF 10V", 139.7, 87.63, ref_at=(142.24, 86.36), val_at=(142.24, 88.9), just="left")
+C2 = Part(CP_, "C2", "100uF 10V", 139.7, 87.63, ref_at=(137.16, 86.36), val_at=(137.16, 88.9), just="right")
 wire(n3, C2["1"], c="3V3")
 gnd_at(C2["2"])
-up_at("+3V3_SENS", (152.4, n3[1]), 5.08, c="3V3")
+up_at("+3V3_SENS", (147.32, n3[1]), 5.08, c="3V3")
 
 U3 = Part(lib_box("INA226_module", left=("VIN+", "VIN-", "VCC", "GND"), right=("SCL", "SDA", "ALE"), w=12.7),
-          "U3", "INA226 0x40 (R100)", 177.8, 66.04, ref_at=(177.8, 57.15), val_at=(181.61, 76.2))
+          "U3", "INA226 0x40", 177.8, 66.04, ref_at=(177.8, 57.15), val_at=(177.8, 76.2))
 wire((152.4, n5[1]), (160.02, n5[1]), (160.02, U3["VIN+"][1]), U3["VIN+"], c="5V")
-wire(U3["VIN-"], (163.83, U3["VIN-"][1]), (163.83, U3["VIN-"][1] - 7.62), c="5VL")
-pwr("+5V_LOAD", 163.83, U3["VIN-"][1] - 7.62)
-wire(U3["VCC"], (156.21, U3["VCC"][1]), (156.21, U3["VCC"][1] - 5.08), c="3V3")
-pwr("+3V3_SENS", 156.21, U3["VCC"][1] - 5.08)
-wire(U3["GND"], (166.37, U3["GND"][1]))
-gnd_at((166.37, U3["GND"][1]), 2.54)
-label("SC5", U3["SCL"])
-label("SD5", U3["SDA"])
+pwr_left("+5V_LOAD", U3["VIN-"], -2.54, c="5VL")
+pwr_left("+3V3_SENS", U3["VCC"], -2.54, c="3V3")
+pwr_left("GND", U3["GND"], -2.54)
+stub(U3["SCL"], 2.54, "SC5", c="SCL")
+stub(U3["SDA"], 2.54, "SD5", c="SDA")
 nc(U3["ALE"])
-text("Shunt R100 -> 0.82 A full scale.\nMeasures SPS30 + fans only;\ndisplay is fed from +5V_SYS.", 160.02, 81.28, 1.1)
+text("INA226 shunt 0.1 ohm -> max 0.82 A.\nMeasures only SPS30 + fans (+5V_LOAD).\nThe display takes +5V_SYS directly.", 156.21, 81.28, 1.1, False, GREY)
 
-# ---------------------------------------------------------------- DISPLAY (top-right)
-frame(200.66, 15.24, 405.13, 101.6, "JC8048W550C (ESP32-S3 N16R8) - MX1.25 cables -> Dupont -> 2.54 headers H1-H4", BLUE)
+# ---------------------------------------------------------------- 2. DISPLAY / CONTROLLER
+frame(200.66, 15.24, 298.45, 101.6, "2  CONTROLLER  -  JC8048W550C (ESP32-S3)", BLUE)
 dpins = ["P1 5V", "P1 GND", "P1 TX", "P1 RX", "P2 IO19", "P2 IO11", "P2 IO12", "P2 IO13",
          "P3 IO17", "P3 IO18", "P3 IO20", "P3 IO19", "P4 GND", "P4 3V3", "P4 IO17", "P4 IO18"]
-DSP = Part(lib_box("JC8048W550C", left=(), right=dpins, w=25.4), "U7", "JC8048W550C 5in ESP32-S3", 238.76, 58.42,
-           ref_at=(238.76, 34.29), val_at=(238.76, 81.28))
+DSP = Part(lib_box("JC8048W550C", left=(), right=dpins, w=25.4), "U7", "JC8048W550C", 231.14, 58.42,
+           ref_at=(231.14, 34.29), val_at=(231.14, 82.55))
 xr = DSP["P1 5V"][0]
 wire(DSP["P1 5V"], (xr + 5.08, DSP["P1 5V"][1]), c="5V")
 pwr("+5V_SYS", xr + 5.08, DSP["P1 5V"][1])
 for gp in ("P1 GND", "P4 GND"):
-    wire(DSP[gp], (xr + 7.62, DSP[gp][1]))
-    gnd_at((xr + 7.62, DSP[gp][1]), 2.54)
+    pwr_right("GND", DSP[gp], 2.54)
 for n in ("P1 TX", "P1 RX", "P2 IO19", "P2 IO12", "P2 IO13", "P3 IO17", "P3 IO18", "P4 3V3", "P4 IO18"):
     nc(DSP[n])
-text("DO NOT USE\nIO18 = GT911 touch INT (R17 0R)\nIO35-37 = octal PSRAM\nP4 3V3 is not a supply\nIO11/12/13 = TF card lines:\nleave the micro-SD slot EMPTY\n"
-     "IO19/IO20 = touch I2C (GT911 0x5D),\n4.7k pull-ups already on board\n\nConnector pin ORDER is from the\nGuition pin table - CHECK the\nsilkscreen with a meter first.",
-     335.28, 25.4, 1.27, False, (185, 28, 28))
+stub(DSP["P2 IO11"], 5.08, "ALARM", c="ALM", shape="output")
+stub(DSP["P3 IO20"], 5.08, "SCL", c="SCL")
+stub(DSP["P3 IO19"], 5.08, "SDA", c="SDA")
+stub(DSP["P4 IO17"], 5.08, "FAN_PWM", c="PWM", shape="output")
+text("Cables: MX1.25 (display) -> Dupont -> 2.54 header on the carrier.\nP1-P4 pin order from the Guition table: check the silkscreen first.",
+     203.2, 88.9, 1.1, False, GREY)
 
-# ---------------------------------------------------------------- I2C (bottom-left)
-frame(15.24, 106.68, 233.68, 256.54, "I2C - TCA9548A 0x70 (A0-A2 = GND) and sensor ports J10-J17 (2.54 mm male headers)", NAVY)
+# ---------------------------------------------------------------- 3. NOTES / LEGEND
+frame(302.26, 15.24, 405.13, 101.6, "HOW TO READ THIS SHEET", GREY)
+text("Arrow-shaped boxes are net labels: two labels with the same name\n(e.g. SDA, FAN_PWM, SD3) are the same wire.\n"
+     "Up arrows = supply rail with that name; GND symbols are all one net.\n"
+     "x on a pin = intentionally not connected.\n\n"
+     "Wire colours: dark red 12V  red +5V_SYS  orange +5V_LOAD\n"
+     "yellow +3V3_SENS  blue SDA  purple SCL  green FAN_PWM\n"
+     "brown ALARM  grey isolated output\n", 304.8, 22.86, 1.27)
+text("DO NOT USE on JC8048W550C\n"
+     "- IO18 = GT911 touch INT (driving it breaks touch)\n"
+     "- IO35-37 = octal PSRAM\n"
+     "- P4 3V3 is not a supply - never tie to +3V3_SENS\n"
+     "- IO11/12/13 are TF-card lines: leave the micro-SD slot empty\n"
+     "- IO19/IO20 = touch I2C (GT911 0x5D, 4.7k pull-ups on board)", 304.8, 66.04, 1.27, False, RED)
+
+# ---------------------------------------------------------------- 4. I2C
+frame(15.24, 106.68, 233.68, 256.54, "4  I2C  -  TCA9548A mux (0x70) and sensor ports (2.54 mm headers, sensors in the PETG chamber)", NAVY)
 tl = ["VIN", "SDA", "SCL", "RST", "A0", "A1", "A2", "GND"]
 tr = [f"{s}{i}" for i in range(8) for s in ("SD", "SC")]
-U4 = Part(lib_box("TCA9548A_module", left=tl, right=tr, w=15.24), "U4", "TCA9548A 0x70", 60.96, 185.42,
-          ref_at=(60.96, 162.56), val_at=(60.96, 208.28))
+U4 = Part(lib_box("TCA9548A_module", left=tl, right=tr, w=15.24), "U4", "TCA9548A 0x70", 50.8, 177.8,
+          ref_at=(50.8, 154.94), val_at=(50.8, 200.66))
 xl4 = U4["VIN"][0]
-# I2C from display (direct wires, like the reference sheet)
-ySDA_bus, ySCL_bus = 111.76, 114.3
-wire(DSP["P3 IO19"], (xr + 12.7, DSP["P3 IO19"][1]), (xr + 12.7, ySDA_bus), (30.48, ySDA_bus), (30.48, U4["SDA"][1]), U4["SDA"], c="SDA")
-wire(DSP["P3 IO20"], (xr + 15.24, DSP["P3 IO20"][1]), (xr + 15.24, ySCL_bus), (33.02, ySCL_bus), (33.02, U4["SCL"][1]), U4["SCL"], c="SCL")
-text("SDA (IO19)", 168.91, 109.22, 1.1, False, COL["SDA"])
-text("SCL (IO20)", 168.91, 115.06, 1.1, False, COL["SCL"])
-wire(U4["VIN"], (xl4 - 7.62, U4["VIN"][1]), c="3V3")
-junc((xl4 - 7.62, U4["VIN"][1]))
-wire((xl4 - 7.62, U4["VIN"][1]), (xl4 - 11.43, U4["VIN"][1]), c="3V3")
-pwr("+3V3_SENS", xl4 - 11.43, U4["VIN"][1], 90)
-C3 = Part(C_, "C3", "100nF", xl4 - 7.62, U4["VIN"][1] + 5.08 + 0.0, ref_at=(xl4 - 10.16, U4["VIN"][1] + 4.0), val_at=(xl4 - 10.16, U4["VIN"][1] + 6.6), just="right")
-wire((xl4 - 7.62, U4["VIN"][1]), C3["1"], c="3V3")
+# VIN + C3 + RST tie
+wire(U4["VIN"], (xl4 - 5.08, U4["VIN"][1]), c="3V3")
+up_at("+3V3_SENS", (xl4 - 5.08, U4["VIN"][1]), 2.54, c="3V3")
+pwr_left("+3V3_SENS", U4["RST"], -2.54, c="3V3")
+C3 = Part(C_, "C3", "100nF (at U4 VIN)", 25.4, 135.89, ref_at=(27.94, 134.62), val_at=(27.94, 137.16), just="left")
+up_at("+3V3_SENS", C3["1"], 1.27, c="3V3")
 gnd_at(C3["2"], 1.27)
-wire(U4["RST"], (xl4 - 3.81, U4["RST"][1]), (xl4 - 3.81, U4["VIN"][1]), c="3V3")
-junc((xl4 - 3.81, U4["VIN"][1]))
+stub(U4["SDA"], -10.16, "SDA", c="SDA")
+stub(U4["SCL"], -10.16, "SCL", c="SCL")
 xa = xl4 - 2.54
 for a in ("A0", "A1", "A2", "GND"):
     wire(U4[a], (xa, U4[a][1]))
@@ -394,76 +441,76 @@ for a in ("A1", "A2"):
     junc((xa, U4[a][1]))
 wire((xa, U4["A0"][1]), (xa, U4["GND"][1]))
 junc((xa, U4["GND"][1]))
-gnd_at((xa, U4["GND"][1]), 5.08)
+gnd_at((xa, U4["GND"][1]), 2.54)
+for i in range(8):
+    stub(U4[f"SD{i}"], 3.81, f"SD{i}", c="SDA")
+    stub(U4[f"SC{i}"], 3.81, f"SC{i}", c="SCL")
+text("CH5 goes to the INA226\n(power section, labels SD5/SC5).", 66.04, 205.74, 1.1, False, GREY)
 
-ports = [(0, "J10", "SHT41-F 0x44"), (1, "J11", "SCD41 0x62"), (2, "J12", "SGP41 0x59"), (3, "J13", "BME690 0x76/77"),
-         (6, "J16", "ADS1115 0x48 opt."), (7, "J17", "spare")]
 CONN4 = lib_box("Conn_I2C_4", left=("3V3", "GND", "SDA", "SCL"), right=(), w=7.62)
 CONN5 = lib_box("Conn_SPS30_5", left=("5V", "SDA", "SCL", "SEL", "GND"), right=(), w=7.62)
-x_conn = 160.02
-yslots = {0: 121.92, 1: 137.16, 2: 152.4, 3: 167.64, 6: 205.74, 7: 220.98}
-for k, (ch, j, nm) in enumerate(ports):
-    yc = yslots[ch]
-    Jp = Part(CONN4, j, nm, x_conn, yc + 3.81, ref_at=(x_conn + 5.08, yc + 1.27), val_at=(x_conn + 5.08, yc + 3.81), just="left")
-    xv_sd = 96.52 + ch * 5.08
-    xv_sc = xv_sd + 2.54
-    wire(U4[f"SD{ch}"], (xv_sd, U4[f"SD{ch}"][1]), (xv_sd, Jp["SDA"][1]), Jp["SDA"], c="SDA")
-    wire(U4[f"SC{ch}"], (xv_sc, U4[f"SC{ch}"][1]), (xv_sc, Jp["SCL"][1]), Jp["SCL"], c="SCL")
-    wire(Jp["3V3"], (x_conn - 15.24, Jp["3V3"][1]), c="3V3")
-    pwr("+3V3_SENS", x_conn - 15.24, Jp["3V3"][1])
-    wire(Jp["GND"], (x_conn - 12.7, Jp["GND"][1]))
-    gnd_at((x_conn - 12.7, Jp["GND"][1]), 1.27)
-# CH5 -> INA226 by label, CH4 -> SPS30
-label("SD5", U4["SD5"])
-label("SC5", U4["SC5"])
-yS = 187.96
-J14 = Part(CONN5, "J14", "SPS30 0x69 (5V!)", x_conn + 38.1, yS + 5.08, ref_at=(x_conn + 43.18, yS + 1.27), val_at=(x_conn + 43.18, yS + 3.81), just="left")
-xv4 = 96.52 + 4 * 5.08
-wire(U4["SD4"], (xv4, U4["SD4"][1]), (xv4, J14["SDA"][1]), J14["SDA"], c="SDA")
-wire(U4["SC4"], (xv4 + 2.54, U4["SC4"][1]), (xv4 + 2.54, J14["SCL"][1]), J14["SCL"], c="SCL")
-R1 = Part(R_, "R1", "4.7k", 177.8, J14["SDA"][1] - 7.62, ref_at=(175.26, J14["SDA"][1] - 8.89), val_at=(175.26, J14["SDA"][1] - 6.35), just="right")
-R2 = Part(R_, "R2", "4.7k", 182.88, J14["SCL"][1] - 10.16, ref_at=(184.15, J14["SCL"][1] - 11.43), val_at=(184.15, J14["SCL"][1] - 8.89), just="left")
-wire(R1["2"], (177.8, J14["SDA"][1]), c="SDA")
-junc((177.8, J14["SDA"][1]))
-wire(R2["2"], (182.88, J14["SCL"][1]), c="SCL")
-junc((182.88, J14["SCL"][1]))
-wire(R1["1"], R2["1"], c="3V3")
-up_at("+3V3_SENS", R1["1"], 1.27, c="3V3")
-junc(R1["1"])
-wire(J14["5V"], (J14["5V"][0] - 2.54, J14["5V"][1]), (J14["5V"][0] - 2.54, J14["5V"][1] - 7.62), c="5VL")
-pwr("+5V_LOAD", J14["5V"][0] - 2.54, J14["5V"][1] - 7.62)
-wire(J14["SEL"], (J14["SEL"][0] - 2.54, J14["SEL"][1]), (J14["SEL"][0] - 2.54, J14["GND"][1]))
-wire(J14["GND"], (J14["GND"][0] - 2.54, J14["GND"][1]))
-junc((J14["GND"][0] - 2.54, J14["GND"][1]))
-gnd_at((J14["GND"][0] - 2.54, J14["GND"][1]), 2.54)
-text("SPS30: 5 V supply, I2C at 3.3 V\n(R1/R2 pull-ups to +3V3_SENS), SEL->GND = I2C,\ncable ZHR-5 -> Dupont, I2C max 100 kHz", 160.02, 236.22, 1.1)
-text("Sensor modules sit in the PETG chamber on cables.\nCheck each module's pin order before crimping.\nAdd 4.7k pull-ups only on a channel without them.", 20.32, 236.22, 1.1)
 
-# ---------------------------------------------------------------- FAN (bottom-right top)
-frame(238.76, 106.68, 405.13, 175.26, "FAN - IO17 PWM -> LR7843 isolated MOSFET (PWM <= 1 kHz) -> 2 fans in chamber 2", GREEN)
-U5 = Part(lib_box("LR7843_module", left=("PWM+", "PWM-", "DC+", "DC-"), right=("OUT+", "OUT-"), w=15.24), "U5", "LR7843 isolated MOSFET",
-          299.72, 140.97, ref_at=(299.72, 130.81), val_at=(304.8, 152.4))
-xpw = 260.35
-wire(DSP["P4 IO17"], (xr + 20.32, DSP["P4 IO17"][1]), (xr + 20.32, 116.84), (xpw, 116.84), (xpw, U5["PWM+"][1]), U5["PWM+"], c="PWM")
-text("FAN_PWM (IO17)", 266.7, 117.6, 1.1, False, COL["PWM"])
-junc((xpw + 7.62, U5["PWM+"][1]))
-R3 = Part(R_, "R3", "10k", xpw + 7.62, U5["PWM+"][1] + 8.89, ref_at=(xpw + 1.27, U5["PWM+"][1] + 7.62), val_at=(xpw + 1.27, U5["PWM+"][1] + 10.16))
-wire((xpw + 7.62, U5["PWM+"][1]), R3["1"], c="PWM")
+
+def sensor_port(ref, value, x, y, ch):
+    J = Part(CONN4, ref, value, x, y, ref_at=(x + 5.08, y - 1.27), val_at=(x + 5.08, y + 1.27), just="left")
+    pwr_left("+3V3_SENS", J["3V3"], -2.54, c="3V3")
+    pwr_left("GND", J["GND"], -2.54)
+    stub(J["SDA"], -2.54, f"SD{ch}", c="SDA")
+    stub(J["SCL"], -2.54, f"SC{ch}", c="SCL")
+    return J
+
+
+cx1, cx2 = 129.54, 200.66
+sensor_port("J10", "SHT41-F  0x44", cx1, 127.0, 0)
+sensor_port("J11", "SCD41  0x62", cx1, 157.48, 1)
+sensor_port("J12", "SGP41  0x59", cx1, 187.96, 2)
+sensor_port("J13", "BME690  0x76/77", cx1, 218.44, 3)
+J14 = Part(CONN5, "J14", "SPS30  0x69", cx2, 127.0, ref_at=(cx2 + 5.08, 125.73), val_at=(cx2 + 5.08, 128.27), just="left")
+pwr_left("+5V_LOAD", J14["5V"], -2.54, c="5VL")
+stub(J14["SDA"], -2.54, "SD4", c="SDA")
+stub(J14["SCL"], -2.54, "SC4", c="SCL")
+wire(J14["SEL"], (J14["SEL"][0] - 1.27, J14["SEL"][1]), (J14["SEL"][0] - 1.27, J14["GND"][1]))
+junc((J14["SEL"][0] - 1.27, J14["GND"][1]))
+pwr_left("GND", J14["GND"], -2.54)
+text("SPS30: 5 V supply, SEL -> GND selects I2C", cx2 - 20.32, 138.43, 1.1, False, GREY)
+sensor_port("J16", "ADS1115  0x48 (optional)", cx2, 187.96, 6)
+sensor_port("J17", "spare", cx2, 218.44, 7)
+# SPS30 pull-ups (SPS30 has none): R1 SD4 -> 3V3, R2 SC4 -> 3V3
+R1 = Part(R_, "R1", "4.7k", 180.34, 157.48, ref_at=(182.88, 156.21), val_at=(182.88, 158.75), just="left")
+R2 = Part(R_, "R2", "4.7k", 200.66, 157.48, ref_at=(203.2, 156.21), val_at=(203.2, 158.75), just="left")
+for R, net, c in ((R1, "SD4", "SDA"), (R2, "SC4", "SCL")):
+    up_at("+3V3_SENS", R["1"], 1.27, c="3V3")
+    wire(R["2"], (R["2"][0], R["2"][1] + 2.54), c=c)
+    glabel(net, (R["2"][0], R["2"][1] + 2.54), "R")
+text("SPS30 I2C pull-ups (to 3.3 V)", 175.26, 144.78, 1.1, False, GREY)
+text("Each sensor module: check its pin order before crimping.\nAdd 4.7k pull-ups only on a channel whose module has none.", 20.32, 243.84, 1.1, False, GREY)
+
+# ---------------------------------------------------------------- 5. FAN
+frame(238.76, 106.68, 405.13, 175.26, "5  FAN  -  FAN_PWM (IO17) -> LR7843 isolated MOSFET (PWM <= 1 kHz) -> 2 fans in chamber 2", GREEN)
+U5 = Part(lib_box("LR7843_module", left=("PWM+", "PWM-", "DC-", "DC+"), right=("OUT+", "OUT-"), w=15.24), "U5", "LR7843 module",
+          292.1, 140.97, ref_at=(292.1, 130.81), val_at=(292.1, 151.13))
+xp = U5["PWM+"][0]
+wire(U5["PWM+"], (xp - 25.4, U5["PWM+"][1]), c="PWM")
+glabel("FAN_PWM", (xp - 25.4, U5["PWM+"][1]), "L", "input")
+junc((xp - 19.05, U5["PWM+"][1]))
+R3 = Part(R_, "R3", "10k", xp - 19.05, U5["PWM+"][1] + 6.35, ref_at=(xp - 21.59, U5["PWM+"][1] + 5.08),
+          val_at=(xp - 21.59, U5["PWM+"][1] + 7.62), just="right")
+wire((xp - 19.05, U5["PWM+"][1]), R3["1"], c="PWM")
 gnd_at(R3["2"], 1.27)
-wire(U5["PWM-"], (U5["PWM-"][0] - 1.27, U5["PWM-"][1]), (U5["PWM-"][0] - 1.27, U5["DC-"][1]))
-junc((U5["PWM-"][0] - 1.27, U5["DC-"][1]))
-wire(U5["DC+"], (U5["DC+"][0] - 6.35, U5["DC+"][1]), c="5VL")
-pwr("+5V_LOAD", U5["DC+"][0] - 6.35, U5["DC+"][1], 90)
-wire(U5["DC-"], (U5["DC-"][0] - 1.27, U5["DC-"][1]))
-gnd_at((U5["DC-"][0] - 1.27, U5["DC-"][1]), 5.08)
+wire(U5["PWM-"], (xp - 2.54, U5["PWM-"][1]), (xp - 2.54, U5["DC-"][1]))
+junc((xp - 2.54, U5["DC-"][1]))
+pwr_left("GND", U5["DC-"], -2.54)
+pwr_left("+5V_LOAD", U5["DC+"], -2.54, c="5VL")
+text("R3 keeps the fans OFF while the ESP32 boots.", 246.38, 160.02, 1.1, False, GREY)
 yt, yb = U5["OUT+"][1] - 5.08, U5["OUT-"][1] + 12.7
-wire(U5["OUT+"], (323.85, U5["OUT+"][1]), (323.85, yt), (383.54, yt), c="5V")
-wire(U5["OUT-"], (321.31, U5["OUT-"][1]), (321.31, yb), (383.54, yb))
+wire(U5["OUT+"], (316.23, U5["OUT+"][1]), (316.23, yt), (383.54, yt), c="5V")
+wire(U5["OUT-"], (313.69, U5["OUT-"][1]), (313.69, yb), (383.54, yb))
 for k, (x, ref, dref) in enumerate(((345.44, "M1", "D2"), (383.54, "M2", "D3"))):
-    M = Part(M_, ref, f"FAN{k+1} (J{21+k})", x, (yt + yb) / 2, ref_at=(x + 3.81, (yt + yb) / 2 - 1.27), val_at=(x + 3.81, (yt + yb) / 2 + 1.27), just="left")
+    ym = (yt + yb) / 2
+    M = Part(M_, ref, f"FAN{k+1} (J{21+k})", x, ym, ref_at=(x + 3.81, ym - 1.27), val_at=(x + 3.81, ym + 1.27), just="left")
     wire((x, yt), M["1"], c="5V")
     wire(M["2"], (x, yb))
-    D = Part(D_, dref, "1N5819", x - 10.16, (yt + yb) / 2, ang=270, ref_at=(x - 12.7, (yt + yb) / 2 - 1.27), val_at=(x - 12.7, (yt + yb) / 2 + 1.27), just="right")
+    D = Part(D_, dref, "1N5819", x - 10.16, ym, ang=270, ref_at=(x - 12.7, ym - 1.27), val_at=(x - 12.7, ym + 1.27), just="right")
     wire((x - 10.16, yt), D["K"], c="5V")
     wire(D["A"], (x - 10.16, yb))
     for p in ((x - 10.16, yt), (x - 10.16, yb)):
@@ -471,33 +518,30 @@ for k, (x, ref, dref) in enumerate(((345.44, "M1", "D2"), (383.54, "M2", "D3")))
     if k == 0:
         junc((x, yt)); junc((x, yb))
 
-# ---------------------------------------------------------------- ALARM (bottom-right bottom)
-frame(238.76, 179.07, 405.13, 256.54, "ALARM - IO11 -> PC817 (4CH module, CH1) -> J30 isolated -> OFF-board SSR box", ORANGE)
-xal = 269.24
-yal = 205.74
-wire(DSP["P2 IO11"], (xr + 17.78, DSP["P2 IO11"][1]), (xr + 17.78, 104.14), (236.22, 104.14), (236.22, yal), (xal, yal), c="ALM")
-text("ALARM (IO11)", 241.3, 201.93, 1.1, False, COL["ALM"])
+# ---------------------------------------------------------------- 6. ALARM
+frame(238.76, 179.07, 405.13, 256.54, "6  ALARM  -  ALARM (IO11) -> PC817 isolation -> J30 -> separate SSR box", ORANGE)
+xal, yal = 269.24, 205.74
+wire((xal - 12.7, yal), (xal, yal), c="ALM")
+glabel("ALARM", (xal - 12.7, yal), "L", "input")
 junc((xal - 5.08, yal))
-R4 = Part(R_, "R4", "10k", xal - 5.08, yal + 8.89, ref_at=(xal - 11.43, yal + 7.62), val_at=(xal - 11.43, yal + 10.16))
+R4 = Part(R_, "R4", "10k", xal - 5.08, yal + 6.35, ref_at=(xal - 7.62, yal + 5.08), val_at=(xal - 7.62, yal + 7.62), just="right")
 wire((xal - 5.08, yal), R4["1"], c="ALM")
 gnd_at(R4["2"], 1.27)
 RM = Part(R_, "R5", "1k (on module)", xal + 5.08, yal, ang=90, ref_at=(xal + 5.08, yal - 2.54), val_at=(xal + 5.08, yal + 2.54))
 wire((xal, yal), RM["1"], c="ALM")
-OC = Part(OPTO_, "U6", "PC817 CH1 (4CH module)", 299.72, yal + 2.54, ref_at=(299.72, yal - 3.81), val_at=(304.8, yal + 10.16))
+OC = Part(OPTO_, "U6", "PC817 (4CH module, CH1)", 299.72, yal + 2.54, ref_at=(299.72, yal - 3.81), val_at=(304.8, yal + 11.43))
 wire(RM["2"], OC["A"], c="ALM")
 wire(OC["K"], (OC["K"][0] - 2.54, OC["K"][1]))
 gnd_at((OC["K"][0] - 2.54, OC["K"][1]), 2.54)
-J30 = Part(lib_box("Conn_ALARM_OUT", left=("OUT", "COM"), right=(), w=7.62), "J30", "isolated alarm out (2P screw)", 335.28, yal + 3.81,
+J30 = Part(lib_box("Conn_ALARM_OUT", left=("OUT", "COM"), right=(), w=7.62), "J30", "alarm out (isolated)", 335.28, yal + 3.81,
            ref_at=(335.28, yal - 2.54), val_at=(335.28, yal + 10.16))
 wire(OC["C"], (318.77, OC["C"][1]), (318.77, J30["OUT"][1]), J30["OUT"], c="ISO")
 wire(OC["E"], (321.31, OC["E"][1]), (321.31, J30["COM"][1]), J30["COM"], c="ISO")
-text("J30 -> G3MB-202P SSR module (own 5 V supply)\n-> siren / beacon lamp, AC only, 2 A resistive.\nBuilt in a separate enclosure with fuse + earth.\n"
-     "The system ALERTS only - it never switches\nthe factory fans.", 345.44, 198.12, 1.1, False, (185, 28, 28))
-text("PC817 4CH: CH2-4 spare. 8CH board kept as spare.", 246.38, 238.76, 1.1)
+text("J30 -> G3MB-202P SSR (its own 5 V) -> siren / beacon.\nAC only, 2 A, in a separate box with fuse + earth.\n"
+     "The system only ALERTS - it never switches the factory fans.", 246.38, 231.14, 1.27, False, RED)
+text("R4 keeps the alarm OFF at boot.  PC817 CH2-4 and the 8CH board are spare.", 246.38, 246.38, 1.1, False, GREY)
 
-# ---------------------------------------------------------------- notes above title block
-text("Net names: +12V_P, +5V_SYS, +5V_LOAD (after INA226 shunt), +3V3_SENS (Mini560 3.3 V - never tie to the display 3V3).\n"
-     "Firmware: fan active-HIGH (fanRelayActiveLow = false); select a TCA channel before each sensor read; SD card disabled.",
+text("Firmware: fan active-HIGH (fanRelayActiveLow = false) - select the TCA channel before each sensor read - SD card disabled.",
      20.32, 260.35, 1.27)
 
 # ====================================================================== write

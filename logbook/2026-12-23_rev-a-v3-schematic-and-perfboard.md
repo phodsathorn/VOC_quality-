@@ -30,3 +30,10 @@
 - export ด้วย kicad-cli 7.0.11 เป็น `RevA_v3_Schematic.pdf/.svg/.png`
 - ตรวจ netlist (`kicad-cli sch export netlist`): 42 net ถูกต้องตามที่ออกแบบ ขาที่ไม่ได้ต่อ 10 ขาเป็นขาที่ตั้งใจเว้นไว้ (nc) ทั้งหมด ระหว่างทำพบและแก้ 3 จุด คือ T-junction ที่ CLI ไม่นับว่าต่อกัน, สาย SDA/SCL ซ้อนทับกับราง 3V3/GND ของ J10 และ J14 ทับแถวขา SC4 ของ TCA, และสายคร่อม R5 จนลัดวงจร
 - ลบ `schematic_v3.py` (เวอร์ชัน schemdraw ที่ทำเมื่อชั่วโมงก่อน) เพราะถูกแทนด้วยไฟล์ KiCad
+
+## อัปเดตเวลา 02:48 ICT — ทำ schematic ให้อ่านง่ายขึ้น
+
+- เปลี่ยนสายยาวที่ลากข้ามแผ่น (I2C ที่แยกจาก TCA9548A ไป 8 ช่อง, SDA/SCL, FAN_PWM, ALARM จากจอ) เป็น global net label ชื่อเดียวกัน = สายเดียวกัน
+- จัด block เป็นตาราง มีหมายเลข 1–6 (Power, Controller, I2C, Fan, Alarm) และเพิ่มกรอบ "How to read this sheet" อธิบาย label และสีสาย
+- ราง 3V3/5V ที่ต่อเข้าขาด้านซ้ายใช้ label แทนลูกศรแนวนอน, ย้าย C3 ไปเป็นบล็อกแยก
+- ตรวจ netlist ซ้ำ: 42 net เหมือนเดิมทุกเส้น (global label ต่อกับ power net ชื่อเดียวกันถูกต้อง)
