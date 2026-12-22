@@ -2,7 +2,7 @@
 
 > **สถานะ:** แบบวางแผนก่อนของมาถึง ยังไม่ใช่แบบที่ตรวจกับของจริง ลำดับขาของ P1–P4 บนบอร์ดจอ และขนาดจริงของโมดูลทุกตัว ต้องวัดเทียบก่อนบัดกรี
 >
-> ไฟล์: `RevA_v3_Schematic.svg/.png` วาดเป็นสัญลักษณ์อุปกรณ์จริงด้วย `schematic_v3.py` (ต้องติดตั้ง `pip install schemdraw`) ส่วน `RevA_v3_Perfboard_9x15cm.svg/.png` สร้างจาก `generate_rev_a_v3.py` แก้ตำแหน่งในสคริปต์แล้วรันใหม่ได้
+> ไฟล์: schematic เป็นไฟล์ KiCad จริง `RevA_v3.kicad_sch` (เปิดและแก้ใน KiCad 7/8/9 ได้) export ออกเป็น `RevA_v3_Schematic.pdf/.svg/.png` สร้างจาก `kicad_rev_a_v3.py` ส่วนแผนวางแผงไข่ปลา `RevA_v3_Perfboard_9x15cm.svg/.png` สร้างจาก `generate_rev_a_v3.py` ตรวจการเชื่อมต่อด้วย `kicad-cli sch export netlist` แล้ว: 42 net ถูกต้องทุกเส้น และมีขาที่ไม่ได้ต่อ 10 ขา ซึ่งเป็นขาที่ตั้งใจเว้นไว้ (nc) ทั้งหมด
 
 ## 1. สิ่งที่เปลี่ยนจากแบบ Rev A เดิม (V2.0 ลงวันที่ 22 ธ.ค.)
 

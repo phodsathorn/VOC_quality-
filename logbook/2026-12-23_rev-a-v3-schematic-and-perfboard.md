@@ -23,3 +23,10 @@
 - ผู้ใช้ส่งตัวอย่าง schematic แบบ Proteus (สัญลักษณ์อุปกรณ์ + สายต่อ) จึงวาด `RevA_v3_Schematic` ใหม่ด้วย `schematic_v3.py` (schemdraw) ใช้สัญลักษณ์ IC, ตัวต้านทาน, ตัวเก็บประจุ, ไดโอด, Zener, ฟิวส์, มอเตอร์, optocoupler, header และ net label
 - `generate_rev_a_v3.py` เหลือหน้าที่สร้างแบบวางแผงไข่ปลาอย่างเดียว
 - วงจรและการเลือกขาไม่เปลี่ยนจากรอบก่อน
+
+## อัปเดตเวลา 02:43 ICT — เปลี่ยน schematic เป็นไฟล์ KiCad
+
+- ผู้ใช้ส่งตัวอย่าง schematic ที่ทำใน KiCad 9 (แผ่น A3 มีกรอบ, title block, กล่องโมดูลสีเหลือง, สายสีต่อตรงระหว่างโมดูล) จึงเปลี่ยนมาสร้างเป็นไฟล์ KiCad จริง `RevA_v3.kicad_sch` (+ `.kicad_pro`) จาก `kicad_rev_a_v3.py` symbol ทุกตัวฝังอยู่ในไฟล์ จึงไม่ต้องใช้ library ภายนอก
+- export ด้วย kicad-cli 7.0.11 เป็น `RevA_v3_Schematic.pdf/.svg/.png`
+- ตรวจ netlist (`kicad-cli sch export netlist`): 42 net ถูกต้องตามที่ออกแบบ ขาที่ไม่ได้ต่อ 10 ขาเป็นขาที่ตั้งใจเว้นไว้ (nc) ทั้งหมด ระหว่างทำพบและแก้ 3 จุด คือ T-junction ที่ CLI ไม่นับว่าต่อกัน, สาย SDA/SCL ซ้อนทับกับราง 3V3/GND ของ J10 และ J14 ทับแถวขา SC4 ของ TCA, และสายคร่อม R5 จนลัดวงจร
+- ลบ `schematic_v3.py` (เวอร์ชัน schemdraw ที่ทำเมื่อชั่วโมงก่อน) เพราะถูกแทนด้วยไฟล์ KiCad
