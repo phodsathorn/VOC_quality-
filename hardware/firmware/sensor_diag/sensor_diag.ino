@@ -13,7 +13,8 @@
  * - PMS5003   : UART2 -> RX=16 (ต่อ PMS TX), TX=17 (ต่อ PMS RX), SET=23
  * - DHT22     : GPIO 27 (Pull-up 4.7 kOhm -> 3.3V)
  * - MQ-2/3/8/135 : ผ่าน Divider 10k/15k เข้า ADC1 (MQ2=33 [RL=0.99k], MQ3=36 [RL=8.00k], MQ8=34 [RL=0.98k], MQ135=39 [RL=0.98k])
- * - Fans x3   : Active-LOW + High-Z OFF -> IN1/Intake=25, IN2/Exhaust=26, IN3/Aux=4
+ * - Fans x2   : Active-LOW + High-Z OFF -> IN2/Chamber 2 Exhaust=26, IN3/Chamber 2 Intake=4
+ *               (IN1=25 พัดลมห้องวางสารถอดออกแล้ว: ไม่สั่งเปิด)
  */
 
 #include <Wire.h>
@@ -41,9 +42,8 @@
 #define MQ8_PIN       34
 #define MQ135_PIN     39
 
-#define FAN_INTAKE    25
-#define FAN_EXHAUST   26
-#define FAN_AUX       4
+#define FAN_EXHAUST   26   // Chamber 2 เป่าออก
+#define FAN_AUX       4    // Chamber 2 ดูดเข้า
 
 // ─── Objects & State ─────────────────────────────────────────
 DHT dht(DHT_PIN, DHT_TYPE);
@@ -74,7 +74,6 @@ void writeRelayHiZ(uint8_t pin, bool turnOn) {
 }
 
 void allFansOff() {
-  writeRelayHiZ(FAN_INTAKE, false);
   writeRelayHiZ(FAN_EXHAUST, false);
   writeRelayHiZ(FAN_AUX, false);
 }
@@ -140,7 +139,7 @@ void printMenu() {
   Serial.println("  [3] Test CCS811          (I2C1 21/22 -> TVOC / eCO2)");
   Serial.println("  [4] Test MiCS-6814+ADS   (I2C2 32/13 -> A0..A3 mV & Rs kOhm)");
   Serial.println("  [5] Test PMS5003         (UART2 RX=16, TX=17, SET=23)");
-  Serial.println("  [6] Test Relays/Fans x3  (GPIO 25, 26, 4 - Active LOW)");
+  Serial.println("  [6] Test Relays/Fans x2  (GPIO 26, 4 - Active LOW)");
   Serial.println("  [a] Auto-Monitor ALL connected sensors (every 2s)");
   Serial.println("  [r] Re-init I2C sensors (CCS811 & ADS1115)");
   Serial.println("  [m] Show this menu");
@@ -299,12 +298,12 @@ void testPms5003() {
 
 void testRelays() {
   Serial.println("\n[Relays / Fans] Testing Active-LOW + High-Z OFF one by one...");
-  const uint8_t pins[3] = {FAN_INTAKE, FAN_EXHAUST, FAN_AUX};
-  const char* names[3]  = {"Fan 1 Intake (GPIO 25 / IN1)", "Fan 2 Exhaust (GPIO 26 / IN2)", "Fan 3 Sample (GPIO 4 / IN3)"};
+  const uint8_t pins[2] = {FAN_EXHAUST, FAN_AUX};
+  const char* names[2]  = {"Fan 2 Chamber 2 Exhaust (GPIO 26 / IN2)", "Fan 3 Chamber 2 Intake (GPIO 4 / IN3)"};
 
   allFansOff();
   delay(300);
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 2; ++i) {
     Serial.printf("  -> Turning ON  %s for 1.5s...\n", names[i]);
     writeRelayHiZ(pins[i], true);
     delay(1500);

@@ -246,6 +246,84 @@ static int test_circuit_physics() {
   return 0;
 }
 
+static int test_fail_safe_latch() {
+  using voc_logic::FailSafeLatch;
+  // Trigger threshold; invalid samples never trigger
+  FailSafeLatch t;
+  CHECK(!t.update(219.9f, 0U));
+  CHECK(!t.update(-1.0f, 1000U));
+  CHECK(!t.update(NAN, 2000U));
+  CHECK(t.update(220.0f, 3000U));
+  CHECK(t.active());
+
+  // Minimum hold: clean air from t=3 s still keeps fans on until 60 s
+  FailSafeLatch h;
+  CHECK(h.update(830.0f, 0U));
+  CHECK(h.update(20.0f, 3000U));
+  CHECK(h.update(20.0f, 59999U));
+  CHECK(!h.update(20.0f, 60000U));
+
+  // Chatter seen on 2026-12-23 (160 <-> 830 ppb every 3 s) and around 220: never switches off
+  FailSafeLatch c;
+  bool stayedOn = true;
+  for (uint32_t i = 0; i < 200; ++i) stayedOn = c.update((i % 2) ? 160.0f : 830.0f, i * 3000U) && stayedOn;
+  CHECK(stayedOn);
+  FailSafeLatch e;
+  stayedOn = true;
+  for (uint32_t i = 0; i < 200; ++i) stayedOn = e.update((i % 2) ? 219.0f : 221.0f, i * 3000U) && stayedOn;
+  CHECK(stayedOn);
+
+  // Release needs 10 s continuously below 180 ppb; 180 itself resets the window
+  FailSafeLatch r;
+  CHECK(r.update(300.0f, 0U));
+  CHECK(r.update(200.0f, 70000U));
+  CHECK(r.update(179.0f, 73000U));
+  CHECK(r.update(180.0f, 80000U));
+  CHECK(r.update(179.0f, 81000U));
+  CHECK(r.update(179.0f, 90999U));
+  CHECK(!r.update(179.0f, 91000U));
+  CHECK(!r.update(200.0f, 94000U));
+  CHECK(r.update(220.0f, 97000U));
+
+  // Invalid TVOC: restarts the clean window, releases only at the 5 min cap
+  FailSafeLatch v;
+  CHECK(v.update(300.0f, 0U));
+  CHECK(v.update(100.0f, 65000U));
+  CHECK(v.update(-1.0f, 70000U));
+  CHECK(v.update(100.0f, 76000U));
+  CHECK(v.update(-1.0f, 80000U));
+  CHECK(v.update(NAN, 375999U));
+  CHECK(!v.update(-1.0f, 376000U));
+  CHECK(!v.update(-1.0f, 379000U));
+
+  // clear() (manual override) drops the latch at once
+  FailSafeLatch m;
+  CHECK(m.update(300.0f, 0U));
+  m.clear();
+  CHECK(!m.active());
+  CHECK(!m.update(200.0f, 3000U));
+
+  // millis() rollover inside hold, clean window and invalid cap
+  const uint32_t s = 0xFFFFFFFFU - 5000U;
+  FailSafeLatch w;
+  CHECK(w.update(300.0f, s));
+  CHECK(w.update(100.0f, s + 3000U));
+  CHECK(w.update(100.0f, s + 59999U));
+  CHECK(!w.update(100.0f, s + 60000U));
+  FailSafeLatch x;
+  CHECK(x.update(300.0f, s));
+  CHECK(x.update(-1.0f, s + 299999U));
+  CHECK(!x.update(-1.0f, s + 300000U));
+
+  // Latched for a full millis() period: the minimum hold must not restart
+  FailSafeLatch l;
+  CHECK(l.update(300.0f, 1000U));
+  CHECK(l.update(300.0f, 0x80000000U));
+  CHECK(l.update(100.0f, 2000U));
+  CHECK(!l.update(100.0f, 12000U));
+  return 0;
+}
+
 int main() {
   if (test_semver() != 0) return 1;
   if (test_ota_url_whitelist() != 0) return 1;
@@ -254,6 +332,7 @@ int main() {
   if (test_html_escape_and_hostname() != 0) return 1;
   if (test_ring_buffer() != 0) return 1;
   if (test_circuit_physics() != 0) return 1;
+  if (test_fail_safe_latch() != 0) return 1;
   std::printf("ALL %d ASSERTIONS PASSED!\n", g_passed);
   return 0;
 }

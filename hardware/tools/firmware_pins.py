@@ -19,7 +19,6 @@ CURRENT_WROOM32_PINS: dict[str, int] = {
     "MQ3_PIN": 36,
     "MQ8_PIN": 34,
     "MQ135_PIN": 39,
-    "FAN_INTAKE": 25,
     "FAN_EXHAUST": 26,
     "FAN_AUX": 4,
 }

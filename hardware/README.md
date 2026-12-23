@@ -34,7 +34,7 @@ hardware/
 │       └── v2-pcb-preliminary-layout.svg # ภาพเลย์เอาต์การจัดวางตำแหน่งชิ้นส่วนบน PCB
 │
 ├── wiring/                          # แผนผังการต่อสายและ Pinout ระดับฮาร์ดแวร์ชุด PROTO
-│   └── wiring_design.md             # รายละเอียดการต่อขาเซนเซอร์ Dual I2C พัดลม 3 ตัว และ Pull-up 100k/10k/100k
+│   └── wiring_design.md             # รายละเอียดการต่อขาเซนเซอร์ Dual I2C พัดลม 2 ตัว และ Pull-up 100k/10k/100k
 │
 ├── validation/                      # ข้อมูลจำเพาะเซนเซอร์ ทฤษฎีการสอบเทียบ MOX และกฎตรวจจับ Fault
 │   └── SENSOR_SPECS_AND_VALIDATION.md # คู่มือรวมสเปก 8 หัววัด ลิงก์ Datasheet ทฤษฎี Rs/R0 และกฎ Preheat/Fault
@@ -64,7 +64,7 @@ hardware/
 | **CCS811** | MOX MEMS + MCU | TVOC, eCO₂ | **I2C Bus #1 (`Wire`: SDA 21 / SCL 22)**<br>Addr `0x5B` (probed first) / `0x5A` (fallback) | WAKE ต่อลง GND, pull-up 4.7 kΩ ที่ 3.3V |
 | **PMS5003** | Laser Scattering | ฝุ่นละเอียด PM1.0, PM2.5, PM10 | **UART2** (RX 16 / TX 17 / SET 23) | สื่อสาร Serial 9600 bps (3.3V TTL) |
 | **DHT22** | Capacitive / RTD | อุณหภูมิ และความชื้นสัมพัทธ์ | **Digital GPIO 27** | สื่อสารแบบ 1-Wire ดิจิทัล + pull-up 4.7 kΩ |
-| **พัดลมดูด/เป่า (3 ตัว)** | 5V DC Fan + Opto Relay | ระบายอากาศ, ฟลัชสารเคมี และดูดสารจากกล่องใส่สารเข้าท่อ Intake | **GPIO 25 (`FAN_INTAKE`) / GPIO 26 (`FAN_EXHAUST`) / GPIO 4 (`FAN_AUX`)** | ควบคุมแบบ **Active-LOW + High-Z OFF** (`OUTPUT LOW`=ON, `INPUT`=OFF) วัดแรงดันขา IN ลอยให้ ≤3.6V หรือจ่าย opto VCC จาก 3.3V (JD-VCC) |
+| **พัดลมดูด/เป่า (2 ตัว)** | 5V DC Fan + Opto Relay | ระบายอากาศ, ฟลัชสารเคมี และดูดสารจากกล่องใส่สารเข้าท่อ Intake | **GPIO 26 (`FAN_EXHAUST`, เป่าออก) / GPIO 4 (`FAN_AUX`, ดูดเข้า)** | ควบคุมแบบ **Active-LOW + High-Z OFF** (`OUTPUT LOW`=ON, `INPUT`=OFF) วัดแรงดันขา IN ลอยให้ ≤3.6V หรือจ่าย opto VCC จาก 3.3V (JD-VCC) |
 
 > ⚠️ **กฎสำคัญ:** ใช้เฉพาะขาของ **ADC1** เท่านั้นสำหรับ Analog Read (ห้ามใช้ ADC2 เนื่องจากพินจะชนกับโมดูล Wi-Fi ของ ESP32 ขณะทำงาน)
 

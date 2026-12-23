@@ -299,4 +299,75 @@ class OfflineRingBuffer {
   size_t count_ = 0;
 };
 
+// L1 fail-safe latch: without hysteresis the fans switched every ~3 s because running them pulled
+// TVOC back under the trigger. Trigger at >= triggerPpb, hold for minHoldMs, then release only after
+// TVOC has stayed below releasePpb for belowMs. Invalid TVOC (negative/NaN) never counts as "clean",
+// but a sensor that stays invalid for invalidCapMs releases the latch so fans cannot run forever.
+// All times use uint32_t subtraction, so millis() rollover is safe.
+struct FailSafeLatchConfig {
+  float triggerPpb = 220.0f;
+  float releasePpb = 180.0f;
+  uint32_t minHoldMs = 60000U;
+  uint32_t belowMs = 10000U;
+  uint32_t invalidCapMs = 300000U;
+};
+
+class FailSafeLatch {
+ public:
+  FailSafeLatch() = default;
+  explicit FailSafeLatch(const FailSafeLatchConfig& cfg) : cfg_(cfg) {}
+
+  // Feed one TVOC sample; returns true while the fans must be forced ON.
+  bool update(float tvocPpb, uint32_t nowMs) {
+    const bool valid = tvocPpb >= 0.0f;  // false for NaN too
+    if (!active_) {
+      if (!valid || tvocPpb < cfg_.triggerPpb) return false;
+      active_ = true;
+      holdDone_ = false;
+      below_ = false;
+      sinceMs_ = nowMs;
+      lastValidMs_ = nowMs;
+      return true;
+    }
+
+    // Sticky, so a latch held longer than one millis() period does not restart the minimum hold.
+    if ((uint32_t)(nowMs - sinceMs_) >= cfg_.minHoldMs) holdDone_ = true;
+
+    if (!valid) {
+      below_ = false;
+      if ((uint32_t)(nowMs - lastValidMs_) >= cfg_.invalidCapMs) clear();
+      return active_;
+    }
+    lastValidMs_ = nowMs;
+
+    if (tvocPpb >= cfg_.releasePpb) {
+      below_ = false;
+      return true;
+    }
+    if (!below_) {
+      below_ = true;
+      belowSinceMs_ = nowMs;
+    }
+    if (holdDone_ && (uint32_t)(nowMs - belowSinceMs_) >= cfg_.belowMs) clear();
+    return active_;
+  }
+
+  void clear() {
+    active_ = false;
+    holdDone_ = false;
+    below_ = false;
+  }
+
+  bool active() const { return active_; }
+
+ private:
+  FailSafeLatchConfig cfg_;
+  bool active_ = false;
+  bool holdDone_ = false;
+  bool below_ = false;
+  uint32_t sinceMs_ = 0;
+  uint32_t belowSinceMs_ = 0;
+  uint32_t lastValidMs_ = 0;
+};
+
 }  // namespace voc_logic

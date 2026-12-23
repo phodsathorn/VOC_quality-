@@ -7,7 +7,7 @@
  * - PMS5003 (UART2: RX=16, TX=17, SET=23) -> PM2.5
  * - DHT22 (GPIO 27) -> Temp, RH
  * - MQ Sensors (ADC1 3.3V) -> MQ-2(33), MQ-3(36), MQ-8(34), MQ-135(39)
- * - Fans / Relays (Active-LOW + High-Z OFF) -> Fan1 Intake (GPIO 25), Fan2 Exhaust (GPIO 26), Fan3 Sample Chamber Aux (GPIO 4)
+ * - Fans / Relays (Active-LOW + High-Z OFF) -> Fan2 Exhaust (GPIO 26), Fan3 Chamber 2 Intake (GPIO 4)
  *
  * Dependencies (Arduino Library Manager):
  * - ArduinoJson @ 7.x
@@ -70,10 +70,10 @@
   #define DEVICE_BOX_ID "BOX-001"
 #endif
 
-// ─── Fans / Relays (3-Fan Experiment Configuration) ──────────
-#define FAN_INTAKE    25     // พัดลมตัวที่ 1 (IN1 - GPIO 25): ดูดไอสารเข้า / Transfer Fan
-#define FAN_EXHAUST   26     // พัดลมตัวที่ 2 (IN2 - GPIO 26): ระบายอากาศออก / Exhaust Fan
-#define FAN_AUX       4      // พัดลมตัวที่ 3 (IN3 - GPIO 4): พัดลมเสริม / Chamber Circulation Fan
+// ─── Fans / Relays (กล่องจริงมีพัดลม 2 ตัว ตั้งแต่ 2026-12-23) ──
+// ชื่อ FAN_AUX เป็นชื่อเดิมที่ผังวงจรและ hardware/tools/firmware_pins.py อ้างอิง หน้าที่จริงตามคำอธิบายด้านขวา
+#define FAN_EXHAUST   26     // พัดลมตัวที่ 2 (IN2 - GPIO 26): เป่าออกจาก Chamber 2 ไปภายนอก
+#define FAN_AUX       4      // พัดลมตัวที่ 3 (IN3 - GPIO 4): ดูดไอสารจาก Chamber 1 เข้า Chamber 2
 
 // ─── Data Structure ──────────────────────────────────────────
 struct SensorData {
@@ -82,26 +82,25 @@ struct SensorData {
 };
 
 WebServer server(80);
-const char* FIRMWARE_VER = "1.4.0";
+const char* FIRMWARE_VER = "1.4.3";
 const char* HW_REV       = "PROTO";
 const char* BOX_ID       = DEVICE_BOX_ID;
 unsigned long packetSeqNo = 0;
 
 // ─── Phase 7: Hardware Watchdog, Local L1 Fail-safe & Offline Ring Buffer ──
 const uint32_t WDT_TIMEOUT_SEC       = 30;
-const float    L1_CRITICAL_TVOC_PPB  = 220.0f;
+// L1: เปิดที่ TVOC >= 220 ppb ค้างอย่างน้อย 60 s และปิดเมื่อต่ำกว่า 180 ppb ต่อเนื่อง 10 s (ค่าอยู่ใน voc_logic.h)
+voc_logic::FailSafeLatch l1Latch;
 bool           fanBoostActive        = false;
 unsigned long  fanBoostUntilMs       = 0;
 
-// สถานะพัดลมทั้ง 3 ตัวสำหรับการทดลองและมอนิเตอร์ผ่านเว็บ
-bool           fan1State             = false;  // GPIO 25 (IN1) เริ่มต้นปิดไว้เพื่อความปลอดภัย
-bool           fan2State             = false;  // GPIO 26 (IN2)
-bool           fan3State             = false;  // GPIO 4  (IN3)
+// สถานะช่องพัดลมสำหรับการทดลองและมอนิเตอร์ผ่านเว็บ
+bool           fan2State             = false;  // GPIO 26 (IN2) Chamber 2 เป่าออก
+bool           fan3State             = false;  // GPIO 4  (IN3) Chamber 2 ดูดเข้า
 bool           fanManualOverride     = false;  // เปิดโหมดควบคุมพัดลมจากการทดลองบนหน้าเว็บ
 bool           fanRelayActiveLow     = true;   // true = Active LOW + High-Z OFF (สำหรับบอร์ดรีเลย์ 5V สีน้ำเงิน 4 ช่องกับ ESP32 3.3V)
 // เก็บสถานะก่อนเข้า FAN_BOOST ชั่วคราว เพื่อคืนค่าเดิมหลังหมดเวลา Boost
 bool           savedPreBoostValid    = false;
-bool           savedPreBoostF1       = false;
 bool           savedPreBoostF2       = false;
 bool           savedPreBoostF3       = false;
 bool           savedPreBoostManual   = false;
@@ -139,50 +138,38 @@ void writeRelayPin(uint8_t pin, bool turnOn) {
 void setFanRelayPolarity(bool activeLow) {
   if (fanRelayActiveLow == activeLow) return;
   // Transition all relay GPIOs to High-Z INPUT before flipping polarity to prevent unintended relay actuation.
-  pinMode(FAN_INTAKE, INPUT);
   pinMode(FAN_EXHAUST, INPUT);
   pinMode(FAN_AUX, INPUT);
   fanRelayActiveLow = activeLow;
   Serial.printf("[Fans] Relay polarity changed -> %s (re-applying state)\n",
                 fanRelayActiveLow ? "ACTIVE_LOW_HIZ" : "ACTIVE_HIGH");
-  writeRelayPin(FAN_INTAKE, fan1State);
   writeRelayPin(FAN_EXHAUST, fan2State);
   writeRelayPin(FAN_AUX, fan3State);
 }
 
-void applyThreeFans(bool f1, bool f2, bool f3, bool isManual = false) {
+void applyFans(bool f2, bool f3, bool isManual = false) {
   static bool hasLoggedFans     = false;
   static bool lastLogActiveLow  = true;
 
-  bool prev1      = fan1State;
   bool prev2      = fan2State;
   bool prev3      = fan3State;
   bool prevManual = fanManualOverride;
 
-  fan1State = f1;
   fan2State = f2;
   fan3State = f3;
   if (isManual) {
     fanManualOverride = true;
+    l1Latch.clear();  // คำสั่งจากผู้ใช้ชนะ L1 เสมอ
   }
 
   // สั่งปิดพัดลมที่ต้องปิดก่อนทันที (ลดโหลดไฟก่อนเปิดตัวใหม่)
-  if (!fan1State) writeRelayPin(FAN_INTAKE, false);
   if (!fan2State) writeRelayPin(FAN_EXHAUST, false);
   if (!fan3State) writeRelayPin(FAN_AUX, false);
 
   // สั่งเปิดแบบหน่วงจังหวะ (Staggered Soft-Start 450ms ต่อตัว) เพื่อลดกระแสกระชาก (Inrush Current)
-  // ป้องกันไฟ 5V วูบหรือ Power Supply ตัดตอนเปิด IN1 + IN2 พร้อมกัน
+  // ป้องกันไฟ 5V วูบหรือ Power Supply ตัดตอนเปิด IN2 + IN3 พร้อมกัน
   bool turnedOneOn = false;
-  if (fan1State) {
-    writeRelayPin(FAN_INTAKE, true);
-    if (!prev1) turnedOneOn = true;
-  }
   if (fan2State) {
-    if (turnedOneOn && !prev2) {
-      esp_task_wdt_reset();
-      delay(450);
-    }
     writeRelayPin(FAN_EXHAUST, true);
     if (!prev2) turnedOneOn = true;
   }
@@ -195,13 +182,12 @@ void applyThreeFans(bool f1, bool f2, bool f3, bool isManual = false) {
   }
 
   bool stateChanged = !hasLoggedFans ||
-                      prev1 != fan1State || prev2 != fan2State || prev3 != fan3State ||
+                      prev2 != fan2State || prev3 != fan3State ||
                       prevManual != fanManualOverride || lastLogActiveLow != fanRelayActiveLow;
   if (stateChanged) {
     hasLoggedFans = true;
     lastLogActiveLow = fanRelayActiveLow;
-    Serial.printf("[Fans] Fan1(GPIO25):%s | Fan2(GPIO26):%s | Fan3(GPIO4):%s [Mode:%s, Trigger:%s]\n",
-                  fan1State ? "ON" : "OFF",
+    Serial.printf("[Fans] Fan2(GPIO26):%s | Fan3(GPIO4):%s [Mode:%s, Trigger:%s]\n",
                   fan2State ? "ON" : "OFF",
                   fan3State ? "ON" : "OFF",
                   fanManualOverride ? "MANUAL_EXP" : "AUTO",
@@ -211,35 +197,38 @@ void applyThreeFans(bool f1, bool f2, bool f3, bool isManual = false) {
 
 void setFansState(bool boostOrFailSafe) {
   if (boostOrFailSafe) {
-    applyThreeFans(true, true, true, false);
+    applyFans(true, true, false);
     return;
   }
   if (fanManualOverride) {
     // รักษาสถานะพัดลมที่ผู้ทดลองสั่งเปิด-ปิดจากหน้าเว็บ
-    writeRelayPin(FAN_INTAKE, fan1State);
     writeRelayPin(FAN_EXHAUST, fan2State);
     writeRelayPin(FAN_AUX, fan3State);
     return;
   }
-  applyThreeFans(false, false, false, false);
+  applyFans(false, false, false);
 }
 
 void evaluateLocalFailSafe(const SensorData& d) {
   if (!fanManualOverride) {
-    bool l1Triggered = (d.tvoc >= L1_CRITICAL_TVOC_PPB);
-    if (l1Triggered) {
-      Serial.printf("[L1 FAIL-SAFE] Critical TVOC %.1f ppb >= %.1f ppb -> Forcing All Fans HIGH!\n",
-                    d.tvoc, L1_CRITICAL_TVOC_PPB);
+    bool wasLatched = l1Latch.active();
+    bool latched    = l1Latch.update(d.tvoc, millis());
+    if (latched != wasLatched) {
+      Serial.printf("[L1 FAIL-SAFE] TVOC %.1f ppb -> fans %s\n", d.tvoc, latched ? "LATCHED ON" : "RELEASED");
+    }
+    if (latched) {
       setFansState(true);
       return;
     }
+  } else {
+    l1Latch.clear();
   }
   if (fanBoostActive && (long)(millis() - fanBoostUntilMs) >= 0) {
     fanBoostActive = false;
     Serial.println("[Fan] Boost timer expired; returning to previous fan mode.");
     if (savedPreBoostValid) {
       savedPreBoostValid = false;
-      applyThreeFans(savedPreBoostF1, savedPreBoostF2, savedPreBoostF3, savedPreBoostManual);
+      applyFans(savedPreBoostF2, savedPreBoostF3, savedPreBoostManual);
       return;
     }
   }
@@ -825,7 +814,6 @@ void pollDeviceCommand() {
     int calibrationId = cmd["calibration_id"] | 0;
     if (calibrationId > 0) reportCalibration(calibrationId);
   } else if (strcmp(action, "SET_FANS") == 0) {
-    bool f1 = cmd["fan1"] | false;
     bool f2 = cmd["fan2"] | false;
     bool f3 = cmd["fan3"] | false;
     if (cmd["active_low"].is<bool>()) {
@@ -833,30 +821,29 @@ void pollDeviceCommand() {
     }
     fanBoostActive = false;
     savedPreBoostValid = false;
-    applyThreeFans(f1, f2, f3, true);
-    Serial.printf("[Fan] Remote SET_FANS executed -> Fan1(25):%d, Fan2(26):%d, Fan3(4):%d [ActiveLow:%d]\n", f1, f2, f3, fanRelayActiveLow);
-    ackDeviceCommand(cmdId, "COMPLETE", "3-fan state applied");
+    applyFans(f2, f3, true);
+    Serial.printf("[Fan] Remote SET_FANS executed -> Fan2(26):%d, Fan3(4):%d [ActiveLow:%d]\n", fan2State, fan3State, fanRelayActiveLow);
+    ackDeviceCommand(cmdId, "COMPLETE", "fan state applied");
   } else if (strcmp(action, "FAN_BOOST") == 0) {
     unsigned long durSec = cmd["duration_seconds"] | 300UL;
     if (durSec < 30) durSec = 30;
     if (durSec > 3600) durSec = 3600;
     if (!fanBoostActive) {
       savedPreBoostValid  = true;
-      savedPreBoostF1     = fan1State;
       savedPreBoostF2     = fan2State;
       savedPreBoostF3     = fan3State;
       savedPreBoostManual = fanManualOverride;
     }
     fanBoostActive = true;
     fanBoostUntilMs = millis() + (durSec * 1000UL);
-    applyThreeFans(true, true, true, false);
+    applyFans(true, true, false);
     Serial.printf("[Fan] Remote FAN_BOOST activated for %lu s\n", durSec);
     ackDeviceCommand(cmdId, "COMPLETE", "Fan boost relay activated");
   } else if (strcmp(action, "FAN_NORMAL") == 0) {
     fanBoostActive = false;
     savedPreBoostValid = false;
     fanManualOverride = false;
-    setFansState(false);
+    setFansState(l1Latch.active());  // ไม่ให้พัดลมดับวูบถ้า L1 ยังล็อกอยู่
     Serial.println("[Fan] Remote FAN_NORMAL command received.");
     ackDeviceCommand(cmdId, "COMPLETE", "Fan returned to normal mode");
   }
@@ -979,7 +966,7 @@ void setup() {
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
 
   // ปิดพัดลมทั้ง 3 ตัวทันทีตั้งแต่บรรทัดแรกของ setup() (High-Z INPUT) กันรีเลย์กระตุกติดตอนบูต
-  applyThreeFans(false, false, false, false);
+  applyFans(false, false, false);
 
   Serial.begin(115200);
   Serial2.setRxBufferSize(512);
@@ -1357,7 +1344,6 @@ bool sendData(const SensorData& d, bool allowBuffer) {
   if (d.pm10 >= 0.0f)   doc["pm10"] = d.pm10; else doc["pm10"] = nullptr;
   if (d.tvoc >= 0.0f)   doc["tvoc"] = d.tvoc; else doc["tvoc"] = nullptr;
   if (d.eco2 >= 0.0f)   doc["eco2"] = d.eco2; else doc["eco2"] = nullptr;
-  doc["fan1"]              = fan1State;
   doc["fan2"]              = fan2State;
   doc["fan3"]              = fan3State;
   
@@ -1454,14 +1440,13 @@ bool sendData(const SensorData& d, bool allowBuffer) {
         }
       }
 
-      // ─── Instant 3-Fan Remote Actuation Piggyback ────────────
+      // ─── Instant Fan Remote Actuation Piggyback ────────────
       if (resp_doc["fan_control"].is<JsonObject>()) {
         JsonObject fc = resp_doc["fan_control"].as<JsonObject>();
         if (fc["active_low"].is<bool>()) {
           setFanRelayPolarity(fc["active_low"].as<bool>());
         }
         if (fc["apply"] | false) {
-          bool f1 = fc["fan1"] | false;
           bool f2 = fc["fan2"] | false;
           bool f3 = fc["fan3"] | false;
           bool isAuto = fc["auto_mode"] | false;
@@ -1469,13 +1454,13 @@ bool sendData(const SensorData& d, bool allowBuffer) {
           savedPreBoostValid = false;
           if (isAuto) {
             fanManualOverride = false;
-            setFansState(false);
+            setFansState(l1Latch.active());
           } else {
-            applyThreeFans(f1, f2, f3, true);
+            applyFans(f2, f3, true);
           }
           int cmdId = fc["command_id"] | 0;
           if (cmdId > 0) {
-            ackDeviceCommand(cmdId, "COMPLETE", "3-fan state applied via ingest response");
+            ackDeviceCommand(cmdId, "COMPLETE", "fan state applied via ingest response");
           }
         }
       }

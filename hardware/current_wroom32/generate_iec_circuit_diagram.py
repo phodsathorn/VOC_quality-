@@ -24,7 +24,8 @@ W, H = 2200, 1380
 
 
 def build_svg() -> tuple[str, int]:
-    pins = assert_firmware_pins(INO_PATH, CURRENT_WROOM32_PINS)
+    # This drawing still shows the 3-fan harness; IN1/GPIO 25 is no longer in the firmware.
+    pins = {**assert_firmware_pins(INO_PATH, CURRENT_WROOM32_PINS), "FAN_INTAKE": 25}
 
     el: list[str] = []
 
@@ -617,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     rc = write_or_check(OUT_DIR, {SVG_NAME: svg_content}, args.check)
     if rc == 0:
         verb = "Verified" if args.check else "Generated"
-        print(f"{verb} {OUT_DIR / SVG_NAME} ({count} elements; 15 firmware pins verified)")
+        print(f"{verb} {OUT_DIR / SVG_NAME} ({count} elements; {len(CURRENT_WROOM32_PINS)} firmware pins verified)")
     return rc
 
 
