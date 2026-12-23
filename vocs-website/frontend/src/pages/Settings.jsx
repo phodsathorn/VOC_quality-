@@ -39,7 +39,7 @@ const DEFAULT_TELEGRAM_CONFIG = {
 };
 
 const DEFAULT_EMAIL_CONFIG = {
-  recipients: 'safety@plant-ops.com, mitchell@safety-dept.org',
+  recipients: '',
   interval: 'Immediate (Real-time)',
 };
 

@@ -3,6 +3,8 @@ import { Download, FileSpreadsheet, PlusCircle, Sparkles, CheckCircle2, Table as
 import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { mqAdcToVaout, mqAdcToRs } from '../utils/ppmConverter';
+import { experimentStage } from '../utils/fanState';
+import { refreshUnusedRunDoses, RUN_DOSES } from '../utils/experimentDose';
 
 function adcToVout(adc) {
   if (!adc || adc <= 0) return 0.01;
@@ -20,8 +22,8 @@ const EMPTY_SINGLE_RUNS = [
     runId: 'Run 1',
     substanceTh: 'สีฝุ่น (Powder Dust)',
     substanceEn: 'Powder Coating Dust',
-    dose: '0.5 กรัม',
-    doseEn: '0.5 g',
+    dose: RUN_DOSES['Run 1'].dose,
+    doseEn: RUN_DOSES['Run 1'].doseEn,
     aiPred: '—',
     sensors: [
       { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
@@ -38,8 +40,8 @@ const EMPTY_SINGLE_RUNS = [
     runId: 'Run 2',
     substanceTh: 'แอลกอฮอล์ (Alcohol 70%)',
     substanceEn: 'Alcohol 70%',
-    dose: '0.3 ml (~6 หยด)',
-    doseEn: '0.3 ml (~6 drops)',
+    dose: RUN_DOSES['Run 2'].dose,
+    doseEn: RUN_DOSES['Run 2'].doseEn,
     aiPred: '—',
     sensors: [
       { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
@@ -56,8 +58,8 @@ const EMPTY_SINGLE_RUNS = [
     runId: 'Run 3',
     substanceTh: 'ทินเนอร์ (Thinner VOC)',
     substanceEn: 'Industrial Thinner',
-    dose: '0.15 ml (~3 หยด)',
-    doseEn: '0.15 ml (~3 drops)',
+    dose: RUN_DOSES['Run 3'].dose,
+    doseEn: RUN_DOSES['Run 3'].doseEn,
     aiPred: '—',
     sensors: [
       { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
@@ -74,8 +76,8 @@ const EMPTY_SINGLE_RUNS = [
     runId: 'Run 4',
     substanceTh: 'แอมโมเนีย (Ammonia 10%)',
     substanceEn: 'Diluted Ammonia 10%',
-    dose: '0.15 ml (~3 หยด)',
-    doseEn: '0.15 ml (~3 drops)',
+    dose: RUN_DOSES['Run 4'].dose,
+    doseEn: RUN_DOSES['Run 4'].doseEn,
     aiPred: '—',
     sensors: [
       { id: '1. MQ-3', base: null, peak: null, unit: 'ADC counts', t90: '-', t10: '-', cleanRatio: 60.0 },
@@ -115,7 +117,7 @@ export default function ExperimentPaperTables({
   const [singleRuns, setSingleRuns] = useState(() => {
     try {
       const saved = localStorage.getItem('voc_paper_single_runs_v2');
-      if (saved) return JSON.parse(saved);
+      if (saved) return refreshUnusedRunDoses(JSON.parse(saved));
     } catch { /* ignore */ }
     return EMPTY_SINGLE_RUNS;
   });
@@ -172,7 +174,7 @@ export default function ExperimentPaperTables({
         const data = await apiClient.get('/api/experiment/persisted-state');
         if (mounted && data?.state) {
           if (Array.isArray(data.state.singleRuns) && data.state.singleRuns.length > 0 && !hadLocalRunsRef.current) {
-            setSingleRuns(data.state.singleRuns);
+            setSingleRuns(refreshUnusedRunDoses(data.state.singleRuns));
           }
           if (Array.isArray(data.state.mixRuns)) {
             setMixRuns(data.state.mixRuns);
@@ -445,7 +447,7 @@ export default function ExperimentPaperTables({
       timestamp: new Date().toISOString(),
       run_id: selectedRunToRecord.replace(' ', ''),
       label: selectedRunToRecord === 'Run 1' ? 'POWDER_DUST' : selectedRunToRecord === 'Run 2' ? 'ALCOHOL' : selectedRunToRecord === 'Run 3' ? 'THINNER' : 'AMMONIA',
-      stage: fans?.fan1 && fans?.fan2 ? '3_PURGE' : fans?.fan1 ? '2_EXPOSURE' : '1_BASELINE',
+      stage: experimentStage(fans),
       elapsed_sec: 0,
       temp: liveEnv?.temp ?? null,
       rh: liveEnv?.rh ?? null,
@@ -472,7 +474,7 @@ export default function ExperimentPaperTables({
       mq135_rs_r0: rs135 != null && rClean135 ? Number(((rs135 / rClean135) * 3.6).toFixed(2)) : null,
       mq2_rs_r0: rs2 != null && rClean2 ? Number(((rs2 / rClean2) * 9.83).toFixed(2)) : null,
       mq8_rs_r0: rs8 != null && rClean8 ? Number(((rs8 / rClean8) * 70.0).toFixed(2)) : null,
-      fan1_gpio25: fans?.fan1 ? 1 : 0,
+      fan1_gpio25: 0, // fan removed 2026-12-23; column kept so old and new tables line up
       fan2_gpio26: fans?.fan2 ? 1 : 0,
       fan3_gpio4: fans?.fan3 ? 1 : 0,
     };
@@ -494,6 +496,9 @@ export default function ExperimentPaperTables({
       const res = await fetch(`${API}/api/experiment/export/xlsx`, {
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
       });
+      if (res.status === 401) {
+        window.dispatchEvent(new CustomEvent('voc:auth-expired'));
+      }
       if (res.ok) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -507,10 +512,28 @@ export default function ExperimentPaperTables({
         if (onToast) onToast(isThai ? 'ดาวน์โหลดไฟล์ Excel (.xlsx ครบ 5 ชีต) สำเร็จแล้ว ✓' : 'Downloaded 5-Sheet Excel Workbook (.xlsx) ✓');
         return;
       }
+      const errData = await res.json().catch(() => ({}));
+      const detail = Array.isArray(errData.detail)
+        ? errData.detail.map((d) => d?.msg || JSON.stringify(d)).join(', ')
+        : errData.detail;
+      if (onToast) {
+        onToast(
+          isThai
+            ? `ดาวน์โหลด .xlsx ไม่สำเร็จ (${detail || res.status})`
+            : `Failed to download .xlsx (${detail || res.status})`
+        );
+      }
+      return;
     } catch {
-      /* Fallback to client-side ML CSV if backend is sleeping */
+      if (onToast) {
+        onToast(
+          isThai
+            ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ส่งออกเป็น ML CSV สำรองแทน'
+            : 'Backend unreachable — falling back to local ML CSV export'
+        );
+      }
+      handleExportMlDatasetCsv();
     }
-    handleExportMlDatasetCsv();
   }
 
   // ─── 2. Export CSV สำหรับนำไปเทรนโมเดล AI (34 คอลัมน์) ───
@@ -684,10 +707,10 @@ export default function ExperimentPaperTables({
             onChange={(e) => setSelectedRunToRecord(e.target.value)}
             className="px-3 py-1.5 rounded-xl bg-[#f2f3ff] border border-[#c3c6d7] text-[12px] font-semibold text-[#131b2e] cursor-pointer"
           >
-            <option value="Run 1">{isThai ? 'Run 1: สีฝุ่น (0.5g)' : 'Run 1: Powder Dust (0.5g)'}</option>
-            <option value="Run 2">{isThai ? 'Run 2: แอลกอฮอล์ (0.3ml)' : 'Run 2: Alcohol 70% (0.3ml)'}</option>
-            <option value="Run 3">{isThai ? 'Run 3: ทินเนอร์ (0.15ml)' : 'Run 3: Thinner (0.15ml)'}</option>
-            <option value="Run 4">{isThai ? 'Run 4: แอมโมเนีย (0.15ml)' : 'Run 4: Ammonia 10% (0.15ml)'}</option>
+            <option value="Run 1">{isThai ? 'Run 1: สีฝุ่น' : 'Run 1: Powder Dust'}</option>
+            <option value="Run 2">{isThai ? 'Run 2: แอลกอฮอล์ (30 µL)' : 'Run 2: Alcohol 70% (30 µL)'}</option>
+            <option value="Run 3">{isThai ? 'Run 3: ทินเนอร์ (15 µL)' : 'Run 3: Thinner (15 µL)'}</option>
+            <option value="Run 4">{isThai ? 'Run 4: แอมโมเนีย (10 µL)' : 'Run 4: Ammonia 10% (10 µL)'}</option>
           </select>
           <button
             type="button"
@@ -979,7 +1002,7 @@ export default function ExperimentPaperTables({
                 <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">nh3</th>
                 <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq3_Rs/R0</th>
                 <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">mq135_Rs/R0</th>
-                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">Fans(G25/26/4)</th>
+                <th style={{ color: '#ffffff' }} className="py-2.5 px-2 !text-white">Fans(G26/4)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaedff] text-[#131b2e]">
@@ -1017,7 +1040,7 @@ export default function ExperimentPaperTables({
                   <td className="py-2 px-2 text-[#004ac6] font-semibold">{r.mq3_rs_r0}</td>
                   <td className="py-2 px-2 text-[#004ac6] font-semibold">{r.mq135_rs_r0}</td>
                   <td className="py-2 px-2">
-                    {r.fan1_gpio25}/{r.fan2_gpio26}/{r.fan3_gpio4}
+                    {r.fan2_gpio26}/{r.fan3_gpio4}
                   </td>
                 </tr>
               ))}

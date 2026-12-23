@@ -10,8 +10,11 @@ export default function CalibrationModal({
   handleConfirmCalibration,
   selectedFilter,
   setSelectedFilter,
+  canManageFilter = false,
+  onReplaceFilter = null,
 }) {
   const { t, lang } = useLanguage();
+  const [replaceCycleDays, setReplaceCycleDays] = React.useState(60);
 
   return (
     <>
@@ -51,7 +54,7 @@ export default function CalibrationModal({
                 rows={3}
                 value={calibStandard}
                 onChange={(e) => setCalibStandard(e.target.value)}
-                placeholder={lang === 'TH' ? 'เช่น ก๊าซศูนย์มาตรฐาน Zero Air + ถังก๊าซ Span 50 ppm (ชุดผลิต #4902-A)' : 'e.g. Standard Zero Air + 50 ppm Span canister (Batch #4902-A)'}
+                placeholder={lang === 'TH' ? 'เช่น Zero-Air Baseline (อากาศสะอาดในห้อง)' : 'e.g. Zero-Air Baseline (Clean Ambient Air)'}
                 className="w-full p-3 rounded-2xl bg-[#f2f3ff] text-[#131b2e] text-[13px] focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 resize-none"
               />
             </div>
@@ -106,13 +109,13 @@ export default function CalibrationModal({
               <div>
                 <span className="text-xs text-[#505f76]">{t('estRemainingLife', 'Estimated Remaining Life')}</span>
                 <div className="text-[32px] font-bold text-[#131b2e] tabular-nums">
-                  {selectedFilter.percent}%
+                  {selectedFilter.percent != null ? `${selectedFilter.percent}%` : '—'}
                 </div>
               </div>
               <div className="w-24 bg-[#eaedff] h-2 rounded-full overflow-hidden">
                 <div
                   className="bg-[#004ac6] h-full rounded-full"
-                  style={{ width: `${selectedFilter.percent}%` }}
+                  style={{ width: `${selectedFilter.percent ?? 0}%` }}
                 />
               </div>
             </div>
@@ -131,6 +134,33 @@ export default function CalibrationModal({
                 <span className="font-semibold text-[#131b2e]">{selectedFilter.lifespan}</span>
               </div>
             </div>
+
+            {selectedFilter.canReplace && canManageFilter && onReplaceFilter && (
+              <div className="p-4 rounded-2xl bg-[#faf8ff] border border-[#eaedff] flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-semibold text-[#434655]">
+                    {lang === 'TH' ? 'รอบเปลี่ยนมาตรฐาน (วัน)' : 'Replacement Cycle (days)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={replaceCycleDays}
+                    onChange={(e) => setReplaceCycleDays(Number(e.target.value) || 60)}
+                    className="w-24 px-3 py-1.5 rounded-xl bg-white border border-[#dbe1ff] text-xs font-semibold text-[#131b2e] text-right"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onReplaceFilter(replaceCycleDays)}
+                  className="w-full py-2.5 rounded-2xl bg-emerald-600 text-white text-[13px] font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  {lang === 'TH'
+                    ? 'บันทึกเปลี่ยนแผงกรองใยแก้ววันนี้ (รีเซ็ต 100%)'
+                    : 'Record Fiberglass Filter Replacement Today (Reset 100%)'}
+                </button>
+              </div>
+            )}
 
             <div className="flex justify-end pt-2">
               <button

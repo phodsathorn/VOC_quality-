@@ -4,7 +4,8 @@ import {
   HardHat, Activity
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { calculatePm25Aqi } from '../utils/aqiHelper';
+import { useLive } from '../context/LiveContext';
+import { calculatePm25Aqi, getAqiCategory } from '../utils/aqiHelper';
 
 function interpolatePiecewise(value, breakpoints) {
   const v = Math.max(0, Number(value) || 0);
@@ -35,6 +36,24 @@ const NH3_BREAKPOINTS = [
 
 export default function AirQualityGuide() {
   const { t, lang } = useLanguage();
+  const { liveData } = useLive();
+
+  const livePm25 = liveData?.environment?.pm25;
+  const liveAqi =
+    liveData?.aqi?.value != null
+      ? Math.round(Number(liveData.aqi.value))
+      : livePm25 != null && Number(livePm25) >= 0
+        ? calculatePm25Aqi(Number(livePm25))
+        : null;
+  const liveCategory = liveAqi != null ? getAqiCategory(liveAqi) : null;
+  const livePinPercent = (() => {
+    if (liveAqi == null) return null;
+    if (liveAqi <= 25) return (liveAqi / 25) * 20;
+    if (liveAqi <= 50) return 20 + ((liveAqi - 25) / 25) * 20;
+    if (liveAqi <= 100) return 40 + ((liveAqi - 50) / 50) * 20;
+    if (liveAqi <= 200) return 60 + ((liveAqi - 100) / 100) * 20;
+    return Math.min(98, 80 + ((liveAqi - 200) / 100) * 20);
+  })();
 
   const [selectedLevel, setSelectedLevel] = useState(null);
   const [isMethodModalOpen, setIsMethodModalOpen] = useState(false);
@@ -54,6 +73,7 @@ export default function AirQualityGuide() {
       bgLight: 'bg-[#00C0FF]/10 text-[#0088cc]',
       descEn: 'Safe, ideal for all operations',
       descTh: 'ปลอดภัย ทำงานได้ปกติ',
+      isActiveNow: liveAqi != null && liveAqi <= 25,
       generalEn: 'Air quality is pristine. Normal industrial operations proceed without ventilation adjustment.',
       generalTh: 'คุณภาพอากาศดีมาก ไม่มีผลกระทบต่อสุขภาพ สามารถปฏิบัติงานในโรงงานได้ตามรอบปกติ',
       sensitiveEn: 'No precautions needed. Ideal air baseline for all personnel.',
@@ -69,7 +89,7 @@ export default function AirQualityGuide() {
       bgLight: 'bg-[#00CC66]/15 text-[#00994d]',
       descEn: 'Normal work activities acceptable',
       descTh: 'ทำงานได้ปกติ',
-      isActiveNow: true,
+      isActiveNow: liveAqi != null && liveAqi > 25 && liveAqi <= 50,
       generalEn: 'Air quality is satisfactory. Routine spray booth and curing oven tasks operate normally.',
       generalTh: 'คุณภาพอากาศดี สามารถทำกิจกรรมและการทำงานในโรงงานได้ตามปกติ',
       sensitiveEn: 'Sensitive workers may continue tasks; ensure regular baseline air change rate is active.',
@@ -85,6 +105,7 @@ export default function AirQualityGuide() {
       bgLight: 'bg-[#FFD100]/20 text-[#b38600]',
       descEn: 'Monitor sensitive individuals',
       descTh: 'เฝ้าระวังผู้ที่ไวต่อสาร',
+      isActiveNow: liveAqi != null && liveAqi > 50 && liveAqi <= 100,
       generalEn: 'Acceptable air quality; consider increasing fresh air intake if odor persists.',
       generalTh: 'คุณภาพอากาศยอมรับได้ เฝ้าระวังผู้ปฏิบัติงานที่มีความไวต่อกลิ่นสารเคมี',
       sensitiveEn: 'Workers with asthma or solvent sensitivity should limit continuous spray exposure.',
@@ -100,8 +121,9 @@ export default function AirQualityGuide() {
       bgLight: 'bg-[#FF7E00]/15 text-[#cc6600]',
       descEn: 'Increase ventilation and wear PPE',
       descTh: 'เพิ่มการระบายอากาศและสวมใส่ PPE',
-      generalEn: 'Elevated VOC or particulate levels. Increase exhaust fan duty cycle to 80%.',
-      generalTh: 'ความเข้มข้นสารเกินเกณฑ์มาตรฐานชั่วคราว เร่งพัดลมดูดอากาศ (Exhaust Boost 80%)',
+      isActiveNow: liveAqi != null && liveAqi > 100 && liveAqi <= 200,
+      generalEn: 'Elevated VOC or particulate levels. Verify booth exhaust ventilation is running and wear required PPE.',
+      generalTh: 'ความเข้มข้นสารเกินเกณฑ์ชั่วคราว ตรวจสอบและเปิดพัดลมระบายอากาศตู้พ่นสีตามขั้นตอนโรงงาน',
       sensitiveEn: 'Reassign sensitive personnel away from active coating booths until levels normalize.',
       sensitiveTh: 'กลุ่มเสี่ยงควรหยุดพักหรือสลับไปปฏิบัติหน้าที่นอกพื้นที่ห้องพ่นสี',
       ppeEn: 'Mandatory organic vapor cartridge respirator (OV/P100).',
@@ -115,6 +137,7 @@ export default function AirQualityGuide() {
       bgLight: 'bg-[#FF0000]/15 text-[#cc0000]',
       descEn: 'Execute emergency protocol & evacuate',
       descTh: 'ใช้ขั้นตอนฉุกเฉินและอพยพ',
+      isActiveNow: liveAqi != null && liveAqi > 200,
       generalEn: 'Hazardous air contamination! Emergency ventilation override and halt spray lines immediately.',
       generalTh: 'มลพิษทางอากาศระดับอันตราย สั่งหยุดสายการผลิตและตัดจ่ายสารทำละลายทันที',
       sensitiveEn: 'Immediate evacuation of enclosure required.',
@@ -171,38 +194,56 @@ export default function AirQualityGuide() {
                 {t('currentValue', 'Current Value')}
               </span>
               <span className="text-[32px] font-bold text-[#131b2e] leading-none tabular-nums">
-                38
+                {liveAqi != null ? liveAqi : '—'}
               </span>
             </div>
             <div className="h-8 w-px bg-[#eaedff]" />
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00CC66]/15 border border-[#00CC66]/30 text-[#00994d]">
-              <span className="w-2 h-2 rounded-full bg-[#00CC66]" />
+            <div
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border"
+              style={
+                liveCategory
+                  ? {
+                      backgroundColor: `${liveCategory.color}20`,
+                      borderColor: `${liveCategory.color}50`,
+                      color: '#131b2e',
+                    }
+                  : { backgroundColor: '#f1f5f9', borderColor: '#cbd5e1', color: '#475569' }
+              }
+            >
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: liveCategory?.color || '#94a3b8' }}
+              />
               <span className="text-[13px] font-semibold leading-none">
-                {t('aqiLevelGood', 'Good')}
+                {liveCategory
+                  ? (lang === 'TH' ? liveCategory.labelTh : liveCategory.labelEn)
+                  : (lang === 'TH' ? 'ไม่มีข้อมูลสด' : 'Offline')}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 5-Color Horizontal Scale with Indicator Pin matching Stitch */}
+        {/* 5-Color Horizontal Scale with Dynamic Live Indicator Pin */}
         <div className="mt-8 mb-2 relative w-full">
-          {/* Floating Pin / Pointer at 38: 20% + ((38-25)/25 * 20%) = 30.4% */}
-          <div
-            className="absolute -top-7 left-[30.4%] -translate-x-1/2 flex flex-col items-center pointer-events-none select-none z-10"
-          >
-            <span className="text-[11px] font-bold text-[#131b2e] px-1.5 py-0.5 rounded-md bg-white shadow-xs border border-[#eaedff] leading-none mb-0.5">
-              38
-            </span>
-            <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-[#131b2e]" />
-          </div>
+          {livePinPercent != null && (
+            <div
+              className="absolute -top-7 -translate-x-1/2 flex flex-col items-center pointer-events-none select-none z-10 transition-all duration-500"
+              style={{ left: `${livePinPercent.toFixed(1)}%` }}
+            >
+              <span className="text-[11px] font-bold text-[#131b2e] px-1.5 py-0.5 rounded-md bg-white shadow-xs border border-[#eaedff] leading-none mb-0.5 tabular-nums">
+                {liveAqi}
+              </span>
+              <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-[#131b2e]" />
+            </div>
+          )}
 
           {/* Segmented Bar */}
           <div className="w-full h-3 rounded-full overflow-hidden flex shadow-inner bg-[#f2f3ff]">
-            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#00C0FF' }} title="0–25: ดีมาก" />
-            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#00CC66' }} title="26–50: ดี" />
-            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#FFD100' }} title="51–100: ปานกลาง" />
-            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#FF7E00' }} title="101–200: เริ่มมีผลกระทบ" />
-            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#FF0000' }} title="201+: มีผลกระทบ" />
+            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#00C0FF' }} title={lang === 'TH' ? '0–25: ดีมาก' : '0–25: Very Good'} />
+            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#00CC66' }} title={lang === 'TH' ? '26–50: ดี' : '26–50: Good'} />
+            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#FFD100' }} title={lang === 'TH' ? '51–100: ปานกลาง' : '51–100: Moderate'} />
+            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#FF7E00' }} title={lang === 'TH' ? '101–200: เริ่มมีผลกระทบ' : '101–200: Unhealthy for Sensitive'} />
+            <div className="h-full transition-all" style={{ width: '20%', backgroundColor: '#FF0000' }} title={lang === 'TH' ? '201+: มีผลกระทบ' : '201+: Very Unhealthy'} />
           </div>
 
           {/* Interval Labels */}
@@ -434,7 +475,7 @@ export default function AirQualityGuide() {
                 >
                   <option>PM2.5</option>
                   <option>TVOC</option>
-                  <option>Ammonia MQ-137</option>
+                  <option>Ammonia (MiCS-6814 / MQ-135)</option>
                 </select>
               </div>
 

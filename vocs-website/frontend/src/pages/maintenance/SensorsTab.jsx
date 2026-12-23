@@ -9,8 +9,9 @@ export default function SensorsTab({
   handleDownloadCertificate,
   setCalibModalSensor,
   setIsHistoryDrawerOpen,
+  canManage = false,
 }) {
-  const { t } = useLanguage();
+  const { t, isThai } = useLanguage();
 
   return (
     <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-[#eaedff]">
@@ -102,19 +103,30 @@ export default function SensorsTab({
                     <td className="py-4 px-4 text-right rounded-r-2xl whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
-                        onClick={() => setCalibModalSensor(s)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border transition-all cursor-pointer ${
-                          s.isDueSoon
-                            ? 'bg-amber-50 text-amber-800 border-amber-200/80 hover:bg-amber-100'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100'
+                        disabled={!canManage}
+                        onClick={() => canManage && setCalibModalSensor(s)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border transition-all ${
+                          canManage ? 'cursor-pointer' : 'cursor-default opacity-80'
+                        } ${
+                          !s.calibrated
+                            ? 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            : s.isDueSoon
+                              ? 'bg-amber-50 text-amber-800 border-amber-200/80 hover:bg-amber-100'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100'
                         }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
-                            s.isDueSoon ? 'bg-amber-500' : 'bg-emerald-500'
+                            !s.calibrated ? 'bg-slate-400' : s.isDueSoon ? 'bg-amber-500' : 'bg-emerald-500'
                           }`}
                         />
-                        <span>{s.isDueSoon ? t('dueSoon', 'Due soon') : t('calibrated', 'Calibrated')}</span>
+                        <span>
+                          {!s.calibrated
+                            ? (isThai ? 'ยังไม่สอบเทียบ' : 'Uncalibrated')
+                            : s.isDueSoon
+                              ? t('dueSoon', 'Due soon')
+                              : t('calibrated', 'Calibrated')}
+                        </span>
                       </button>
                     </td>
                   </tr>
@@ -134,7 +146,7 @@ export default function SensorsTab({
             <div className="flex flex-wrap items-center gap-6">
               <div className="flex flex-col">
                 <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-bold">
-                  Calibrated by
+                  {t('calibratedBy', 'Calibrated by')}
                 </span>
                 <span className="text-[#131b2e] font-medium text-[13px] mt-0.5">
                   {rowItem.technician || '—'}
@@ -143,9 +155,9 @@ export default function SensorsTab({
               <div className="flex flex-col">
                 <div className="flex items-center gap-1">
                   <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-bold">
-                    Baseline Drift
+                    {isThai ? 'ค่า Drift จาก Baseline' : 'Baseline Drift'}
                   </span>
-                  <span title="Change from first factory baseline" className="text-[#505f76]">
+                  <span title={isThai ? 'การเปลี่ยนแปลงจากค่าอ้างอิงเริ่มต้น' : 'Change from baseline'} className="text-[#505f76]">
                     <Info size={12} />
                   </span>
                 </div>
@@ -155,7 +167,15 @@ export default function SensorsTab({
               </div>
               <div className="flex flex-col">
                 <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-bold">
-                  Span Gas Conc.
+                  {isThai ? 'ชั่วโมงทำงานสะสม (จริง)' : 'Runtime Hours (Real)'}
+                </span>
+                <span className="text-[#131b2e] font-medium text-[13px] mt-0.5">
+                  {rowItem.runtimeHours != null ? `${rowItem.runtimeHours} ${isThai ? 'ชม.' : 'h'}` : '—'}
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-bold">
+                  {isThai ? 'มาตรฐานอ้างอิง' : 'Reference Standard'}
                 </span>
                 <span className="text-[#131b2e] font-medium text-[13px] mt-0.5">
                   {rowItem.spanGas}
@@ -164,21 +184,23 @@ export default function SensorsTab({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCalibModalSensor(rowItem)}
-                className="px-3 py-1.5 rounded-xl bg-[#004ac6] text-white hover:bg-[#003ea8] text-xs font-medium transition-colors inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Wrench size={14} />
-                <span>Calibrate now</span>
-              </button>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setCalibModalSensor(rowItem)}
+                  className="px-3 py-1.5 rounded-xl bg-[#004ac6] text-white hover:bg-[#003ea8] text-xs font-medium transition-colors inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Wrench size={14} />
+                  <span>{isThai ? 'สอบเทียบตอนนี้' : 'Calibrate now'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsHistoryDrawerOpen(true)}
                 className="px-3 py-1.5 rounded-xl bg-white text-[#505f76] hover:text-[#131b2e] border border-[#eaedff] text-xs font-medium transition-colors inline-flex items-center gap-1 cursor-pointer"
               >
                 <History size={14} />
-                <span>History</span>
+                <span>{isThai ? 'ประวัติ' : 'History'}</span>
               </button>
             </div>
           </div>

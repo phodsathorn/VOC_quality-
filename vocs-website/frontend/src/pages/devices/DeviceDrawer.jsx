@@ -123,7 +123,9 @@ export default function DeviceDrawer({
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5 px-3 rounded-2xl bg-[#f2f3ff]">
-                <span className="text-[13px] text-[#505f76]">{t('mqttBroker', 'MQTT')}</span>
+                <span className="text-[13px] text-[#505f76]">
+                  {lang === 'TH' ? 'การเชื่อมต่อ HTTPS' : 'HTTPS Telemetry'}
+                </span>
                 <div className="flex items-center gap-1.5">
                   <span className={`w-2 h-2 rounded-full inline-block ${selectedDevice.isOnline ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                   <span className="text-[13px] font-semibold text-[#131b2e]">

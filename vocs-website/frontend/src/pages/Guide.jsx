@@ -17,20 +17,23 @@ export default function Guide() {
   }
 
   const jsonPayload = `{
-  "device_id": "ENOSE-NODE-B1",
-  "timestamp": "${new Date().toISOString()}",
-  "sensors": {
-    "mq3_analog_mv": 842.1,
-    "mq2_combustible_mv": 312.4,
-    "mini_pid_ppb": 18.2,
-    "sgp40_voc_index": 114,
-    "tgs2602_odor_mv": 965.8
-  },
-  "diagnostics": {
-    "chamber_fan_rpm": 3450,
-    "internal_temp_c": 24.8,
-    "status": "HEALTHY"
-  }
+  "box_id": "BOX-001",
+  "hw_rev": "PROTO",
+  "firmware": "1.4.0",
+  "temp": 28.5,
+  "rh": 55.2,
+  "pm25": 12.0,
+  "pm10": 16.0,
+  "tvoc": 64.0,
+  "eco2": 450.0,
+  "mq2": 410,
+  "mq3": 385,
+  "mq8": 340,
+  "mq135": 420,
+  "mics_co": 2980.0,
+  "no2": 892.0,
+  "nh3": 2740.0,
+  "mics_vdd": 3298.0
 }`;
 
   function handleCopyPayload() {
@@ -43,98 +46,97 @@ export default function Guide() {
   const handleDownloadManual = () => {
     const manualContent =
       'VOC / E-Nose Telemetry System - Technical User Guide & SOP Manual\n' +
-      'Version: Revision 2.4 - Node Rev-D (IP65 / NEMA 4X)\n' +
-      'Date: 2026-11-07\n\n' +
-      '1. HARDWARE PIN MAPPING (ESP32-S3)\n' +
-      '===================================\n' +
-      '- MQ-3 (Alcohol/Vapor): Analog ADC -> GPIO 34 (ADC1_CH6)\n' +
-      '- MQ-2 (Combustibles/Smoke): Analog ADC -> GPIO 35 (ADC1_CH7)\n' +
-      '- Mini PID (High-Sensitivity VOCs): UART / 0-5V -> GPIO 32 / RX2\n' +
-      '- SGP40 (MOx VOC Index): I2C (0x59) -> GPIO 21 (SDA) / GPIO 22 (SCL)\n' +
-      '- TGS2602 (Odors & Solvents): Analog ADC -> GPIO 33 (ADC1_CH5)\n\n' +
-      '2. EMERGENCY SOP (Level 2 Hazard - Chemical Solvent Leak)\n' +
-      '========================================================\n' +
-      'Step 1: Evacuate Booth 1 to designated muster point.\n' +
-      'Step 2: Engage Emergency Ventilation (100% stack damper purge).\n' +
-      'Step 3: Isolate Solvents - shut manual valves on bulk supply.\n' +
-      'Step 4: Notify Incident Commander & safety response team.\n\n' +
-      '3. EMERGENCY CONTACTS\n' +
-      '=====================\n' +
-      '- Somchai Jaidee (Chief Safety Officer): +66 81 234 5678 (Radio Ch 4)\n' +
-      '- E. Mitchell (Industrial Hygiene & H&S): +66 82 345 6789 (Radio Ch 2)\n' +
-      '- Maintenance Dispatch (24/7 Facility Response): +66 2 987 6543 (Ext 1999)\n';
+      'Hardware: BOX-001 (ESP32-WROOM-32U, PROTO) · Firmware v1.4.0\n' +
+      'Transport: HTTPS POST /api/ingest (TLS Root CA Verified)\n\n' +
+      '1. HARDWARE PIN MAPPING (ESP32-WROOM-32U)\n' +
+      '=========================================\n' +
+      '- MQ-2 (Combustibles/Smoke): Analog ADC (10k/15k divider) -> GPIO 33\n' +
+      '- MQ-3 (Alcohol/Solvent): Analog ADC (10k/15k divider) -> GPIO 36 (VP)\n' +
+      '- MQ-8 (Hydrogen H2): Analog ADC (10k/15k divider) -> GPIO 34\n' +
+      '- MQ-135 (NH3/Benzene/Smoke): Analog ADC (10k/15k divider) -> GPIO 39 (VN)\n' +
+      '- CCS811 (TVOC/eCO2): I2C1 -> GPIO 21 (SDA) / GPIO 22 (SCL) (0x5A)\n' +
+      '- MiCS-6814 via ADS1115 (CO/NO2/NH3 + A3 VDD): I2C2 -> GPIO 32 (SDA) / GPIO 13 (SCL) (0x48)\n' +
+      '- PMS5003 (PM2.5/PM10): UART2 -> GPIO 16 (RX) / GPIO 17 (TX), SET=GPIO 23\n' +
+      '- DHT22 (Temp/RH): Digital -> GPIO 27\n' +
+      '- Sensor-Box Relay Fans (IN2 exhaust, IN3 intake): GPIO 26, GPIO 4 (Box fans only — NOT factory booth blower)\n\n' +
+      '2. EMERGENCY SOP (Monitoring & Escalation Only)\n' +
+      '===============================================\n' +
+      'Step 1: Halt spray operations and evacuate Booth 1 if Critical alarm triggers.\n' +
+      'Step 2: Operator manually verifies/engages factory booth exhaust ventilation.\n' +
+      'Step 3: Isolate solvent sources and inspect Fiberglass Paint Arrestor filter.\n' +
+      'Step 4: Acknowledge incident in Kiosk/Dashboard and notify plant safety officer (JorPor).\n';
 
     const encodedUri = encodeURI('data:text/plain;charset=utf-8,' + manualContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'ENose_User_Guide_Technical_Handbook_Rev2.4.txt');
+    link.setAttribute('download', 'BOX001_Technical_User_Guide.txt');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast(isThai ? 'ดาวน์โหลดคู่มือทางเทคนิคเรียบร้อยแล้ว ✓' : 'Downloaded Technical Manual ✓');
+    showToast(isThai ? 'ดาวน์โหลดคู่มือทางเทคนิค (.txt) เรียบร้อยแล้ว ✓' : 'Downloaded Technical Manual (.txt) ✓');
   };
 
   const handleDownloadSop = () => {
     const sopContent =
-      'STANDARD OPERATING PROCEDURE (SOP) - LEVEL 2 HAZARD\n' +
-      'Protocol: Chemical Solvent Leak Response\n' +
-      'Powder Coating Booth 1 - VOC / E-Nose Platform\n\n' +
-      '1. Evacuate Booth: Immediately halt spray operations and evacuate personnel.\n' +
-      '2. Engage Emergency Ventilation: Switch exhaust damper to purge mode (100% extraction).\n' +
-      '3. Isolate Solvents: Close manual shutoff valves on bulk solvent supply lines.\n' +
-      '4. Notify Incident Commander: Verify LINE alert delivery and notify EHS.\n' +
-      'Automated interlocks activate when total VOC > 350 ppm for 30s.\n';
+      'STANDARD OPERATING PROCEDURE (SOP) - VOC / PM ALERT RESPONSE\n' +
+      'Paint Spray Booth 1 - VOC / E-Nose Monitoring Platform (BOX-001)\n' +
+      'Scope Notice: Monitoring & alerting only (does NOT control factory booth fans).\n\n' +
+      '1. Evacuate Booth: Immediately halt spray operations and evacuate personnel on Critical alarm.\n' +
+      '2. Verify Ventilation Manually: Operator checks factory booth exhaust blower and fiberglass filter.\n' +
+      '3. Isolate Solvents: Close manual shutoff valves / seal open thinner containers.\n' +
+      '4. Notify Safety Officer (JorPor): Confirm LINE OA / Email escalation and log resolution in /alerts.\n';
 
     const encodedUri = encodeURI('data:text/plain;charset=utf-8,' + sopContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'SOP_Chemical_Solvent_Leak_Response.txt');
+    link.setAttribute('download', 'SOP_VOC_Alert_Response.txt');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast(isThai ? 'ดาวน์โหลดเอกสารขั้นตอนปฏิบัติการ SOP เรียบร้อยแล้ว ✓' : 'Downloaded SOP Document ✓');
+    showToast(isThai ? 'ดาวน์โหลดเอกสาร SOP (.txt) เรียบร้อยแล้ว ✓' : 'Downloaded SOP Document (.txt) ✓');
   };
 
   const wiringRows = [
     {
-      sensor: 'MQ-3',
-      sub: isThai ? 'ไอระเหยแอลกอฮอล์ / สารอินทรีย์' : 'Alcohol / Vapor',
+      sensor: 'MQ-2 / MQ-3 / MQ-8 / MQ-135',
+      sub: isThai ? 'ก๊าซติดไฟ / แอลกอฮอล์ / H₂ / NH₃ (Divider 10k/15kΩ)' : 'Gas Array (10k/15kΩ divider)',
       dotColor: 'bg-[#505f76]',
-      interface: 'Analog ADC',
-      pin: 'GPIO 34 (ADC1_CH6)',
+      interface: 'Analog ADC1',
+      pin: 'GPIO 33 / 36 / 34 / 39',
       addr: '—',
     },
     {
-      sensor: 'MQ-2',
-      sub: isThai ? 'ก๊าซติดไฟ / ควัน' : 'Combustibles / Smoke',
-      dotColor: 'bg-[#505f76]',
-      interface: 'Analog ADC',
-      pin: 'GPIO 35 (ADC1_CH7)',
-      addr: '—',
-    },
-    {
-      sensor: 'Mini PID',
-      sub: isThai ? 'ไอระเหยความไวสูง (โฟโตไอออไนเซชัน)' : 'High-Sensitivity VOCs',
+      sensor: 'CCS811',
+      sub: isThai ? 'สารระเหยรวม (TVOC) และ eCO₂' : 'TVOC (ppb) & eCO₂ (ppm)',
       dotColor: 'bg-[#004ac6]',
-      interface: 'UART / 0-5V',
-      pin: 'GPIO 32 / RX2',
-      addr: '—',
-    },
-    {
-      sensor: 'SGP40',
-      sub: isThai ? 'ดัชนีสารอินทรีย์ระเหย MOx' : 'MOx VOC Index',
-      dotColor: 'bg-[#004ac6]',
-      interface: 'I2C',
+      interface: 'I2C Bus 1',
       pin: 'GPIO 21 (SDA) / 22 (SCL)',
-      addr: '0x59',
+      addr: '0x5A',
       isBadge: true,
     },
     {
-      sensor: 'TGS2602',
-      sub: isThai ? 'กลิ่นและตัวทำละลายอินทรีย์' : 'Odors & Solvents',
-      dotColor: 'bg-[#505f76]',
-      interface: 'Analog ADC',
-      pin: 'GPIO 33 (ADC1_CH5)',
+      sensor: 'MiCS-6814 + ADS1115',
+      sub: isThai ? 'CO / NO₂ / NH₃ + A3 VDD (Pull-up 100k/10k/100kΩ)' : 'CO / NO₂ / NH₃ + A3 VDD',
+      dotColor: 'bg-[#004ac6]',
+      interface: 'I2C Bus 2',
+      pin: 'GPIO 32 (SDA) / 13 (SCL)',
+      addr: '0x48',
+      isBadge: true,
+    },
+    {
+      sensor: 'PMS5003',
+      sub: isThai ? 'ฝุ่นละออง PM2.5 / PM10 (หลังแผงกรองใยแก้ว)' : 'PM2.5 / PM10 Laser Particle',
+      dotColor: 'bg-[#0284c7]',
+      interface: 'UART2',
+      pin: 'GPIO 16 (RX) / 17 (TX) · SET 23',
+      addr: '9600 bps',
+    },
+    {
+      sensor: 'DHT22 & Box Fans (IN2, IN3)',
+      sub: isThai ? 'อุณหภูมิ/ความชื้น และรีเลย์พัดลมกล่องตรวจวัด 2 ตัว' : 'Temp/RH & 2 Sensor-Box Relay Fans',
+      dotColor: 'bg-[#16a34a]',
+      interface: 'Digital / Relay',
+      pin: 'GPIO 27 · Fans 26 / 4',
       addr: '—',
     },
   ];
@@ -540,71 +542,59 @@ export default function Guide() {
                 </div>
               </div>
 
-              {/* 3 Specific Contacts */}
+              {/* Role-based Plant Emergency Contacts (configure per site) */}
               <div className="space-y-4">
-                {/* Contact 1 */}
                 <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-2">
                   <div className="flex items-start justify-between">
                     <div>
-                      <h3 className="text-[14px] font-bold text-[#131b2e]">Somchai Jaidee</h3>
+                      <h3 className="text-[14px] font-bold text-[#131b2e]">
+                        {isThai ? 'เจ้าหน้าที่ความปลอดภัย (จป.) ประจำโรงงาน' : 'Plant Safety Officer (EHS)'}
+                      </h3>
                       <span className="text-[12px] text-[#505f76] font-medium">{t('contact1Title')}</span>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#dbe1ff] text-[#004ac6]">
-                      PRIORITY 1
+                      {isThai ? 'ลำดับที่ 1' : 'PRIORITY 1'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-[#eaedff] text-[12px]">
-                    <a href="tel:+66812345678" className="font-mono text-[#131b2e] font-semibold flex items-center gap-1.5 hover:text-[#004ac6]">
-                      <Phone size={14} className="text-[#505f76]" />
-                      <span>+66 81 234 5678</span>
-                    </a>
-                    <span className="px-2 py-0.5 rounded bg-[#eaedff] text-[#737686] text-[11px] font-mono font-medium">
-                      Radio: Ch 4
-                    </span>
+                  <div className="flex items-center justify-between pt-2 border-t border-[#eaedff] text-[12px] text-[#505f76]">
+                    <span>{isThai ? 'แจ้งเตือนอัตโนมัติผ่าน LINE OA / อีเมลของโรงงาน' : 'Notified via plant LINE OA / Email escalation'}</span>
                   </div>
                 </div>
 
-                {/* Contact 2 */}
                 <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-2">
                   <div className="flex items-start justify-between">
                     <div>
-                      <h3 className="text-[14px] font-bold text-[#131b2e]">E. Mitchell</h3>
+                      <h3 className="text-[14px] font-bold text-[#131b2e]">
+                        {isThai ? 'หัวหน้ากะ / วิศวกรดูแลระบบ' : 'Shift Supervisor / Process Engineer'}
+                      </h3>
                       <span className="text-[12px] text-[#505f76] font-medium">{t('contact2Title')}</span>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#eaedff] text-[#505f76]">
-                      PRIORITY 2
+                      {isThai ? 'ลำดับที่ 2' : 'PRIORITY 2'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-[#eaedff] text-[12px]">
-                    <a href="tel:+66823456789" className="font-mono text-[#131b2e] font-semibold flex items-center gap-1.5 hover:text-[#004ac6]">
-                      <Phone size={14} className="text-[#505f76]" />
-                      <span>+66 82 345 6789</span>
-                    </a>
-                    <span className="px-2 py-0.5 rounded bg-[#eaedff] text-[#737686] text-[11px] font-mono font-medium">
-                      Radio: Ch 2
-                    </span>
+                  <div className="flex items-center justify-between pt-2 border-t border-[#eaedff] text-[12px] text-[#505f76]">
+                    <span>{isThai ? 'ตรวจสอบหน้างานและยืนยันการแก้ไขในหน้าการแจ้งเตือน' : 'Inspects booth & resolves incident in Alerts'}</span>
                   </div>
                 </div>
 
-                {/* Contact 3 */}
                 <div className="p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] flex flex-col gap-2">
                   <div className="flex items-start justify-between">
                     <div>
-                      <h3 className="text-[14px] font-bold text-[#131b2e]">Maintenance Dispatch</h3>
+                      <h3 className="text-[14px] font-bold text-[#131b2e]">
+                        {isThai ? 'หน่วยฉุกเฉินและดับเพลิง (ประเทศไทย)' : 'Emergency Medical / Fire Response (Thailand)'}
+                      </h3>
                       <span className="text-[12px] text-[#505f76] font-medium">{t('contact3Title')}</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#dbe1ff] text-[#004ac6]">
-                      EXT 1999
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                      1669 / 199
                     </span>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-[#eaedff] text-[12px]">
-                    <a href="tel:+6629876543" className="font-mono text-[#131b2e] font-semibold flex items-center gap-1.5 hover:text-[#004ac6]">
+                    <a href="tel:1669" className="font-mono text-[#131b2e] font-semibold flex items-center gap-1.5 hover:text-[#004ac6]">
                       <Phone size={14} className="text-[#505f76]" />
-                      <span>+66 2 987 6543</span>
+                      <span>1669 ({isThai ? 'การแพทย์ฉุกเฉิน' : 'EMS'}) · 199 ({isThai ? 'ดับเพลิง' : 'Fire'})</span>
                     </a>
-                    <span className="px-2 py-0.5 rounded bg-[#eaedff] text-[#737686] text-[11px] font-mono font-medium">
-                      Desk: Station B
-                    </span>
                   </div>
                 </div>
               </div>
@@ -612,7 +602,7 @@ export default function Guide() {
 
             <div className="mt-6 pt-4 border-t border-[#eaedff]">
               <a
-                href="tel:+6629876543"
+                href="tel:199"
                 className="w-full py-2.5 rounded-xl bg-[#ba1a1a] text-white font-medium text-[13px] flex items-center justify-center gap-2 hover:bg-[#93000a] transition-colors shadow-sm cursor-pointer"
               >
                 <Phone size={16} />

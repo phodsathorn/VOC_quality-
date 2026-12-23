@@ -37,7 +37,7 @@ export default function Roles() {
         alerts: 'Full',
         history: 'Full',
         devices: 'Full',
-        settings: 'Full',
+        settings: 'None',
       },
     },
     {
@@ -45,8 +45,8 @@ export default function Roles() {
       roleKey: 'operator',
       name: isThai ? 'พนักงานปฏิบัติการ (Operator)' : 'Line Operator (operator)',
       desc: isThai
-        ? 'ใช้งานหน้าจอ Kiosk ควบคุมพัดลม รับทราบเหตุฉุกเฉิน และดูรายงานย้อนหลัง'
-        : 'Operates Kiosk, acknowledges live alerts, and views telemetry & emissions reports.',
+        ? 'ใช้งานหน้าจอ Kiosk เร่งพัดลมกล่องตรวจวัด รับทราบเหตุฉุกเฉิน และดูรายงานย้อนหลัง'
+        : 'Operates Kiosk, triggers sensor-box fan boost, acknowledges live alerts, and views reports.',
       bg: 'bg-[#e2e7ff] text-[#434655]',
       perms: {
         dashboard: 'View',

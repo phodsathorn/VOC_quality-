@@ -16,7 +16,7 @@ export default function useAutoTestProtocol(ctx) {
     defaultOperatorName,
     handleCaptureBaseline,
     handleResetPeaks,
-    handleSetThreeFans,
+    handleSetFans,
     isSampling,
     lang,
     liquidMl,
@@ -101,7 +101,7 @@ export default function useAutoTestProtocol(ctx) {
       setIsSampling(false);
       await loadSessions();
     }
-    await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+    await handleSetFans(false, false, 'STAGE1_BASELINE_OFF');
     await setExperimentAlertMute(false, 0, 'Auto-Test Aborted');
     showToast(
       lang === 'TH'
@@ -140,8 +140,8 @@ export default function useAutoTestProtocol(ctx) {
       {
         idx: 1,
         sec: Math.max(5, Number(autoDurations.s2) || 60),
-        titleTh: '2. ดูดสารเข้า Chamber 2 + บันทึกค่า (เปิดพัดลมห้องวางสาร + พัดลมดูดเข้า)',
-        titleEn: '2. Push-Pull Exposure + Recording (Sample + Intake ON)',
+        titleTh: '2. ดูดสารเข้า Chamber 2 + บันทึกค่า (เปิดพัดลมดูดเข้า)',
+        titleEn: '2. Exposure + Recording (Intake ON)',
       },
       {
         idx: 2,
@@ -154,10 +154,10 @@ export default function useAutoTestProtocol(ctx) {
         sec: smartPurge ? Math.max(30, Number(smartPurgeMaxSec) || 360) : Math.max(5, Number(autoDurations.s4) || 40),
         titleTh: smartPurge
           ? `4. ระบายอากาศอัตโนมัติจนสะอาด ≥ ${smartPurgeTargetPct}% เทียบอากาศก่อนเริ่ม`
-          : '4. ระบายอากาศทิ้ง 100% (เปิดพัดลมทั้ง 3 ตัว)',
+          : '4. ระบายอากาศทิ้ง 100% (เปิดพัดลมทั้ง 2 ตัว)',
         titleEn: smartPurge
           ? `4. Smart Purge until Clean ≥ ${smartPurgeTargetPct}% vs Pre-Run Baseline`
-          : '4. Purge Exhaust 100% (All 3 Fans ON)',
+          : '4. Purge Exhaust 100% (Both Fans ON)',
       },
     ];
 
@@ -184,13 +184,13 @@ export default function useAutoTestProtocol(ctx) {
       await setExperimentAlertMute(true, totalMuteBudget, `Auto-Test: ${cleanCompound}`);
 
       // Stage 1: Baseline (All OFF) -> Reset peaks -> Capture Pre-Run Clean Air R0 as Purge Target
-      await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      await handleSetFans(false, false, 'STAGE1_BASELINE_OFF');
       handleResetPeaks();
       if (!(await waitStage(stages[0]))) return;
       const preRunBaseline = handleCaptureBaseline();
 
-      // Stage 2: Push-Pull Exposure (Chamber 1 Fan + Chamber 2 Intake Fan ON) + Start DB Recording Session
-      await handleSetThreeFans(true, false, true, 'STAGE2_EXPOSURE_PUSH_PULL');
+      // Stage 2: Exposure (Chamber 2 Intake Fan ON) + Start DB Recording Session
+      await handleSetFans(false, true, 'STAGE2_EXPOSURE_PUSH_PULL');
       const dose = buildDosePayload({ compound: cleanCompound, concentration, liquidMl, chamberL, tempC: currentTempC });
       const combinedNote = `[AUTO-4STAGE] ${(note || '').trim()}`.trim();
       const created = await apiClient.post('/api/training/sessions', {
@@ -213,10 +213,10 @@ export default function useAutoTestProtocol(ctx) {
       if (!(await waitStage(stages[1]))) return;
 
       // Stage 3: Static Equilibrium Hold (All Fans OFF) — vapor settles steadily on MOS heaters while recording continues
-      await handleSetThreeFans(false, false, false, 'STAGE3_STATIC_HOLD_OFF');
+      await handleSetFans(false, false, 'STAGE3_STATIC_HOLD_OFF');
       if (!(await waitStage(stages[2]))) return;
 
-      // Stage 4: Stop DB Recording FIRST (keep dataset pure!), then Purge Exhaust (All 3 ON)
+      // Stage 4: Stop DB Recording FIRST (keep dataset pure!), then Purge Exhaust (both fans ON)
       if (autoSessionIdRef.current) {
         await apiClient.patch(`/api/training/sessions/${autoSessionIdRef.current}/end`, {});
         autoSessionIdRef.current = null;
@@ -225,7 +225,7 @@ export default function useAutoTestProtocol(ctx) {
       setIsSampling(false);
       await loadSessions();
 
-      await handleSetThreeFans(true, true, true, 'STAGE4_PURGE_ALL');
+      await handleSetFans(true, true, 'STAGE4_PURGE_ALL');
       let purgeResult = { reachedClean: true, cleanlinessPct: 100, elapsedSec: stages[3].sec };
 
       if (smartPurge) {
@@ -283,8 +283,8 @@ export default function useAutoTestProtocol(ctx) {
         return;
       }
 
-      // Finish: All 3 Fans OFF cleanly + restore live Alerts / LINE OA / Email
-      await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      // Finish: All Fans OFF cleanly + restore live Alerts / LINE OA / Email
+      await handleSetFans(false, false, 'STAGE1_BASELINE_OFF');
       await setExperimentAlertMute(false, 0, 'Auto-Test Completed');
       setAutoTest(null);
       if (smartPurge && !purgeResult.reachedClean) {
@@ -311,7 +311,7 @@ export default function useAutoTestProtocol(ctx) {
       setActiveSessionId(null);
       setIsSampling(false);
       setAutoTest(null);
-      await handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF');
+      await handleSetFans(false, false, 'STAGE1_BASELINE_OFF');
       await setExperimentAlertMute(false, 0, 'Auto-Test Error');
       showToast(
         err?.message || (lang === 'TH' ? 'เกิดข้อผิดพลาดระหว่างทดสอบอัตโนมัติ' : 'Auto-test protocol failed'),

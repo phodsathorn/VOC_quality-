@@ -25,6 +25,7 @@ export default function LoginPage() {
       }, 3500);
     } else {
       clearTimeout(loadingTimerRef.current);
+      setColdStartNotice(false);
     }
     return () => clearTimeout(loadingTimerRef.current);
   }, [loading]);

@@ -693,7 +693,7 @@ export default {
     mlEdgeDownloadSuccess: 'ดาวน์โหลดไฟล์ voc_edge_model.h สำหรับ ESP32 แล้ว',
     dcAdvancedSectionTitle: 'เครื่องมือฮาร์ดแวร์และตารางวิจัย (ขั้นสูง)',
     dcAdvancedSectionSubtitle: 'คลิกเพื่อเปิดเมื่อต้องการคุมพัดลม ตรวจสอบสูตร R0 หรือดูตารางใบงานวิจัย',
-    dcAccordionFansTitle: 'แผงควบคุมพัดลม 3 ตัว',
+    dcAccordionFansTitle: 'แผงควบคุมพัดลม 2 ตัว',
     dcAccordionSensorsTitle: 'ตารางค่าเซนเซอร์ 8 ตัว และคำนวณ R0',
     dcAccordionPaperTitle: 'ตารางใบงานวิจัยและชุดข้อมูลเทรน ML',
     dcR0NotCaptured: 'ยังไม่จับค่า R0',

@@ -30,46 +30,46 @@ export default function Kiosk() {
   const [toastMessage, setToastMessage] = useState(null);
   const toastTimerRef = useRef(null);
 
-  // Maintenance Checklist state
+  // Maintenance Checklist state (aligned with real BOX-001 + Fiberglass Paint Arrestor)
   const [checklist, setChecklist] = useState([
     {
       id: 1,
-      textTh: '1. ตรวจสอบแผ่นกรองขั้นต้น (HEPA Filter)',
-      textEn: '1. Inspect HEPA pre-filter',
-      subTh: 'ความดันตกคร่อมปกติ',
-      subEn: 'Nominal differential pressure',
-      checked: true,
+      textTh: '1. ตรวจสอบแผงกรองใยแก้ว (Fiberglass Paint Arrestor)',
+      textEn: '1. Inspect Fiberglass Paint Arrestor',
+      subTh: 'ตรวจการอุดตันของละอองสีและขอบซีลไม่ให้รั่ว',
+      subEn: 'Check overspray loading and frame seal',
+      checked: false,
     },
     {
       id: 2,
-      textTh: '2. ตรวจสอบแผ่นกรองคาร์บอนกัมมันต์',
-      textEn: '2. Inspect activated carbon scrubber',
-      subTh: 'ไม่พบกลิ่นเล็ดลอด',
-      subEn: 'No breakthrough odor',
-      checked: true,
+      textTh: '2. ตรวจสอบท่อชักตัวอย่างและหัววัดฝุ่น PMS5003',
+      textEn: '2. Inspect sampling tube & PMS5003 intake',
+      subTh: 'ไม่มีฝุ่นอุดตันที่ช่องดูดอากาศเข้ากล่อง BOX-001',
+      subEn: 'Ensure unobstructed intake to BOX-001',
+      checked: false,
     },
     {
       id: 3,
-      textTh: '3. ตรวจเช็คหลอด UV Lamp และความเข้มแสง',
-      textEn: '3. Check PID UV lamp & radiation intensity',
-      subTh: 'อายุใช้งาน 1,420 ชม.',
-      subEn: 'Runtime: 1,420 hrs',
+      textTh: '3. ตรวจสอบค่าอากาศสะอาด (Zero-Air Baseline) ของ MQ & MiCS-6814',
+      textEn: '3. Check clean-air baseline (MQ-2/3/8/135 & MiCS-6814)',
+      subTh: 'ยืนยันค่าสัญญาณในอากาศสะอาดอยู่ในเกณฑ์ปกติ',
+      subEn: 'Verify clean ambient baseline readings',
       checked: false,
     },
     {
       id: 4,
-      textTh: '4. สอบเทียบหัววัดเซนเซอร์ VOC',
-      textEn: '4. Calibrate VOC electrochemical probes',
-      subTh: 'ความแม่นยำ ±2%',
-      subEn: 'Accuracy ±2% verified',
-      checked: true,
+      textTh: '4. ตรวจสอบเซนเซอร์ CCS811 (TVOC) และ DHT22 (อุณหภูมิ/ความชื้น)',
+      textEn: '4. Check CCS811 (TVOC) & DHT22 (Temp/RH)',
+      subTh: 'อ่านค่าได้ต่อเนื่อง ไม่มีสถานะผิดปกติ',
+      subEn: 'Confirm continuous valid readings',
+      checked: false,
     },
     {
       id: 5,
-      textTh: '5. ตรวจสอบท่อระบายอากาศและพัดลมดูด',
-      textEn: '5. Inspect exhaust ductwork & blower fan',
-      subTh: 'ไม่มีสิ่งอุดตัน',
-      subEn: 'No obstructions detected',
+      textTh: '5. ตรวจสอบพัดลมกล่องตรวจวัด 2 ตัว (IN2, IN3) และพัดลมตู้พ่นสี',
+      textEn: '5. Inspect sensor-box fans (IN2, IN3) & booth exhaust',
+      subTh: 'พัดลมหมุนปกติ ไม่มีเสียงผิดปกติหรือสิ่งอุดตัน',
+      subEn: 'Verify normal airflow and no obstructions',
       checked: false,
     },
   ]);
@@ -652,7 +652,7 @@ export default function Kiosk() {
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
                 <span className={`text-[48px] leading-[50px] font-bold tracking-tight ${isPm25Fault ? 'text-rose-600' : 'text-[#131b2e]'}`}>
-                  {isPm25Fault ? 'FAULT' : (pm25Val ?? '—')}
+                  {isPm25Fault ? (isThai ? 'ผิดปกติ' : 'FAULT') : (pm25Val ?? '—')}
                 </span>
                 <span className="text-[16px] font-semibold text-[#505f76] mt-0.5">
                   {isPm25Fault ? (isThai ? 'อ่านค่าผิดพลาด' : 'Read Error') : 'µg/m³'}
@@ -989,15 +989,15 @@ export default function Kiosk() {
                   {formatTime(fanCountdown)}
                 </span>
                 <span className="text-[14px] sm:text-[16px] text-[#004ac6] font-bold mt-1">
-                  {isThai ? 'กำลังระบายอากาศสูงสุด' : 'Max Exhaust Active'}
+                  {isThai ? 'พัดลมกล่องตรวจวัด 100%' : 'Sensor-Box Fans 100%'}
                 </span>
               </div>
             </div>
 
-            <p className="text-[15px] sm:text-[18px] text-[#505f76] mb-6 sm:mb-8">
+            <p className="text-[14px] sm:text-[16px] text-[#505f76] mb-6 sm:mb-8">
               {isThai
-                ? 'รอบพัดลม: 2,850 RPM | อัตราถ่ายเทอากาศ 4,200 CFM'
-                : 'Fan RPM: 2,850 RPM | Flow Rate: 4,200 CFM'}
+                ? 'สั่งงานเฉพาะพัดลม 2 ตัวในกล่อง BOX-001 (ไม่ได้ควบคุมพัดลมตู้พ่นสีโรงงาน)'
+                : 'Drives BOX-001 internal fans only (does not control factory booth blower)'}
             </p>
 
             <button

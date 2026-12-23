@@ -153,18 +153,35 @@ export default function History() {
     try {
       const token = localStorage.getItem('voc_auth_token') || '';
       const params = new URLSearchParams({ box_id: 'BOX-001' });
+      const fmtIso = (d) => d.toISOString().slice(0, 10);
+      const today = new Date();
       if (activeRange === 'custom' && customFrom && customTo) {
         params.set('date_from', customFrom);
         params.set('date_to', customTo);
+      } else if (activeRange === 'today') {
+        params.set('date_from', fmtIso(today));
+        params.set('date_to', fmtIso(today));
+      } else if (activeRange === '7d' || activeRange === '30d') {
+        const days = activeRange === '7d' ? 6 : 29;
+        const from = new Date(today);
+        from.setDate(from.getDate() - days);
+        params.set('date_from', fmtIso(from));
+        params.set('date_to', fmtIso(today));
       }
       const endpoint = format === 'pdf' ? '/api/export/pdf' : '/api/export/csv';
       const res = await fetch(`${API}${endpoint}?${params.toString()}`, {
         method: 'GET',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (res.status === 401) {
+        window.dispatchEvent(new CustomEvent('voc:auth-expired'));
+      }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Export failed (${res.status})`);
+        const detail = Array.isArray(errData.detail)
+          ? errData.detail.map((d) => d?.msg || JSON.stringify(d)).join(', ')
+          : errData.detail;
+        throw new Error(detail || `Export failed (${res.status})`);
       }
       const blob = await res.blob();
       const contentType = res.headers.get('content-type') || '';

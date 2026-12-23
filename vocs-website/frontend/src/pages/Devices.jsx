@@ -22,13 +22,20 @@ export default function Devices() {
       ) && !apiDev.is_stale;
       const realRssi = apiDev.wifi_rssi != null ? `${apiDev.wifi_rssi} dBm` : '—';
       const realHeap = apiDev.free_heap_kb != null ? `${apiDev.free_heap_kb} KB` : '—';
+      const rawProbes = liveData?.probe_statuses;
       const probeList =
-        devId === (liveData?.box_id || 'BOX-001') && Array.isArray(liveData?.probe_statuses)
-          ? liveData.probe_statuses.map((p) => ({
-              name: p.label || p.name || p.id,
-              status: p.status || (p.is_fault ? 'FAULT' : 'OK'),
-              isFault: Boolean(p.is_fault || p.status === 'CRITICAL' || p.status === 'WARNING'),
-            }))
+        devId === (liveData?.box_id || 'BOX-001') && rawProbes
+          ? (Array.isArray(rawProbes)
+              ? rawProbes.map((p) => ({
+                  name: p.label || p.name || p.id,
+                  status: p.status || (p.is_fault ? 'FAULT' : 'OK'),
+                  isFault: Boolean(p.is_fault || p.status === 'CRITICAL' || p.status === 'WARNING'),
+                }))
+              : Object.entries(rawProbes).map(([key, p]) => ({
+                  name: p?.label || p?.name || key.toUpperCase(),
+                  status: p?.status || (p?.is_fault ? 'FAULT' : 'OK'),
+                  isFault: Boolean(p?.is_fault || p?.status === 'CRITICAL' || p?.status === 'WARNING'),
+                })))
           : Array.isArray(apiDev.sensors)
             ? apiDev.sensors
             : [];
@@ -146,6 +153,7 @@ export default function Devices() {
     setOtaError(null);
     try {
       await apiClient.post('/api/ota/rollback', { version: targetVer });
+      setOtaVersionInput(targetVer);
       setOtaUploadSuccess(true);
       setOtaUploadResult({ message: `Rollback to v${targetVer} scheduled` });
       fetchOtaHistory();
@@ -205,9 +213,15 @@ export default function Devices() {
         fetchOtaHistory();
         setTimeout(refreshLive, 1500);
       } else {
+        if (xhr.status === 401) {
+          window.dispatchEvent(new CustomEvent('voc:auth-expired'));
+        }
         try {
           const err = JSON.parse(xhr.responseText);
-          setOtaError(err.detail || 'Upload failed');
+          const detail = Array.isArray(err.detail)
+            ? err.detail.map((d) => d?.msg || JSON.stringify(d)).join(', ')
+            : err.detail;
+          setOtaError(detail || `Upload failed (${xhr.status})`);
         } catch {
           setOtaError(`Upload failed (${xhr.status})`);
         }

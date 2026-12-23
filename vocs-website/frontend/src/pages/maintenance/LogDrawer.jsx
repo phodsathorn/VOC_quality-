@@ -22,11 +22,9 @@ const TARGET_EQUIPMENT_PRESETS = [
   'MiCS-6814 (CO / NO2 / NH3)',
   'PMS5003 (PM1.0 / PM2.5 / PM10)',
   'DHT22 (Temperature / Humidity)',
-  'HEPA Filter',
-  'Carbon Filter',
-  'UV Lamp',
+  'Fiberglass Paint Arrestor (แผงกรองใยแก้ว)',
   'ESP32 Controller',
-  'Relay Module & Fans (IN1–IN3)',
+  'Relay Module & Fans (IN2–IN3)',
   'Power Supply (5V / 3.3V)',
 ];
 

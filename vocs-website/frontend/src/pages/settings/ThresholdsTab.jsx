@@ -52,7 +52,7 @@ export default function ThresholdsTab({
                     <span className="text-[15px] font-bold text-[#131b2e] block leading-tight">
                       {item.name}
                     </span>
-                    <span className="text-[11px] text-[#505f76] uppercase tracking-wider font-medium">
+                    <span className="text-[11px] text-[#505f76] tracking-wider font-medium">
                       {item.sub}
                     </span>
                   </div>

@@ -60,55 +60,38 @@ export default function TelemetryCard({
                   {t('sensorResponse', 'Sensor response (Rs/R0)')}
                 </h2>
               </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d0e1fb] text-[#0b1c30] text-[11px] font-semibold self-start sm:self-auto">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] animate-ping" />
-                <span>{t('acquiringArrayTransient', 'Acquiring array transient')}</span>
+              <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold self-start sm:self-auto ${
+                isSampling
+                  ? 'bg-[#d0e1fb] text-[#0b1c30]'
+                  : 'bg-[#f2f3ff] text-[#505f76]'
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${isSampling ? 'bg-[#004ac6] animate-ping' : 'bg-emerald-500'}`} />
+                <span>
+                  {isSampling
+                    ? (lang === 'TH' ? `กำลังบันทึกตัวอย่าง · ${timerSeconds} วินาที` : `Recording session · ${timerSeconds}s`)
+                    : (lang === 'TH' ? `ติดตามสัญญาณสด (${transientHistory.length} เฟรม)` : `Live monitoring (${transientHistory.length} frames)`)}
+                </span>
               </div>
             </div>
     
-            {/* 3-Phase Stepper Tracker */}
-            <div className="w-full pt-1">
-              <div className="grid grid-cols-3 gap-2 text-[12px] mb-2 font-medium">
-                {/* Phase 1: Completed */}
-                <div className="flex items-center gap-1.5 text-[#131b2e]">
-                  <span className="w-4 h-4 rounded-full bg-[#e2e7ff] flex items-center justify-center text-[#004ac6] text-[10px] font-bold">
-                    ✓
-                  </span>
-                  <span className="text-[#505f76]">
-                    {t('baseline', 'Baseline')} <span className="font-mono text-[11px]">30s</span>
-                  </span>
-                </div>
-                {/* Phase 2: Active */}
-                <div className="flex items-center justify-center gap-1.5 text-[#004ac6] font-semibold">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#004ac6] opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#004ac6]" />
-                  </span>
-                  <span>
-                    {t('exposure', 'Exposure')} <span className="font-mono text-[11px]">60s</span>
-                  </span>
-                  <span className="hidden sm:inline-block px-1.5 py-0.2 rounded bg-[#dbe1ff] text-[#00174b] font-mono text-[10px]">
-                    {timerSeconds}s
-                  </span>
-                </div>
-                {/* Phase 3: Pending */}
-                <div className="flex items-center justify-end gap-1.5 text-[#737686]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#c3c6d7]" />
-                  <span>
-                    {t('recovery', 'Recovery')} <span className="font-mono text-[11px]">90s</span>
-                  </span>
-                </div>
-              </div>
-              {/* Progress bar */}
-              <div className="w-full h-1 bg-[#eaedff] rounded-full overflow-hidden flex">
-                <div className="h-full bg-[#004ac6]" style={{ width: '35.5%' }} />
-                <div className="h-full bg-[#004ac6]/30" style={{ width: '17.5%' }} />
-                <div className="h-full bg-transparent flex-1" />
-              </div>
-            </div>
-    
-            {/* Multi-Channel Line Graph (SVG) matching Stitch */}
+            {/* Multi-Channel Line Graph (SVG) with dynamic Y-axis matching live Rs/R0 */}
             <div className="relative w-full h-[260px] my-2 flex items-center">
+              {(() => {
+                const allVals = transientHistory.length >= 2
+                  ? transientHistory.flatMap((pt) => [pt.mq3, pt.mq2, pt.mq135, pt.mq8, pt.mics_co, pt.no2])
+                  : [0.8, 2.4];
+                const minR = Math.min(0.8, ...allVals);
+                const maxR = Math.max(2.4, ...allVals);
+                const span = Math.max(0.4, maxR - minR);
+                const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => (minR + span * (1 - f)).toFixed(2));
+                const toX = (idx) => 45 + (idx / Math.max(1, transientHistory.length - 1)) * 665;
+                const toY = (val) => 210 - ((val - minR) / span) * 180;
+                const buildLivePath = (key) =>
+                  transientHistory
+                    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(idx).toFixed(1)} ${toY(pt[key]).toFixed(1)}`)
+                    .join(' ');
+                const lastIdx = transientHistory.length - 1;
+                return (
               <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 720 240">
                 <defs>
                   <linearGradient id="ch1-fade" x1="0" x2="0" y1="0" y2="1">
@@ -116,65 +99,50 @@ export default function TelemetryCard({
                     <stop offset="100%" stopColor="#2563EB" stopOpacity="0.0" />
                   </linearGradient>
                 </defs>
-                <line stroke="#E2E8F0" strokeDasharray="3 3" strokeWidth="1.5" x1="120" x2="120" y1="10" y2="210" />
-                <line stroke="#E2E8F0" strokeDasharray="3 3" strokeWidth="1.5" x1="360" x2="360" y1="10" y2="210" />
                 <line stroke="#F1F5F9" strokeWidth="1" x1="45" x2="710" y1="30" y2="30" />
                 <line stroke="#F1F5F9" strokeWidth="1" x1="45" x2="710" y1="75" y2="75" />
                 <line stroke="#F1F5F9" strokeWidth="1" x1="45" x2="710" y1="120" y2="120" />
                 <line stroke="#F1F5F9" strokeWidth="1" x1="45" x2="710" y1="165" y2="165" />
                 <line stroke="#E2E8F0" strokeWidth="1" x1="45" x2="710" y1="210" y2="210" />
                 
-                {/* Y-axis labels */}
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="35" y="34">2.4</text>
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="35" y="79">2.0</text>
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="35" y="124">1.6</text>
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="35" y="169">1.2</text>
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="35" y="214">0.8</text>
+                {/* Dynamic Y-axis labels matching [minR, maxR] */}
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="38" y="34">{yTicks[0]}</text>
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="38" y="79">{yTicks[1]}</text>
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="38" y="124">{yTicks[2]}</text>
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="38" y="169">{yTicks[3]}</text>
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="38" y="214">{yTicks[4]}</text>
                 
-                {/* X-axis labels */}
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="start" x="45" y="232">0s</text>
-                <text fill="#2563EB" fontFamily="Inter" fontSize="11" fontWeight="600" textAnchor="middle" x="120" y="232">
-                  30s ({t('exposureStart', 'Exposure start')})
+                {/* Honest X-axis frame window labels */}
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="start" x="45" y="232">
+                  {transientHistory.length >= 2 ? `-${transientHistory.length} ${lang === 'TH' ? 'เฟรม' : 'frames'}` : '0'}
                 </text>
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="middle" x="360" y="232">
-                  90s ({t('purgeRecovery', 'Purge recovery')})
+                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="middle" x="377" y="232">
+                  {lang === 'TH' ? 'ช่วงหน้าต่างสัญญาณสด (สูงสุด 60 เฟรม)' : 'Rolling live window (up to 60 frames)'}
                 </text>
-                <text fill="#64748B" fontFamily="Inter" fontSize="11" textAnchor="end" x="700" y="232">180s</text>
+                <text fill="#2563EB" fontFamily="Inter" fontSize="11" fontWeight="600" textAnchor="end" x="708" y="232">
+                  {lang === 'TH' ? 'ล่าสุด' : 'Now'}
+                </text>
                 
                 {/* Live Rs/R0 Curves from LiveContext transientHistory */}
-                {(() => {
-                  if (transientHistory.length < 2) {
-                    return (
-                      <text fill="#64748B" fontFamily="Inter" fontSize="12" textAnchor="middle" x="377" y="120">
-                        {lang === 'TH' ? 'กำลังรอข้อมูลสัญญาณสดจากเซ็นเซอร์...' : 'Waiting for live sensor transient samples...'}
-                      </text>
-                    );
-                  }
-                  const allVals = transientHistory.flatMap((pt) => [pt.mq3, pt.mq2, pt.mq135, pt.mq8, pt.mics_co, pt.no2]);
-                  const minR = Math.min(0.8, ...allVals);
-                  const maxR = Math.max(2.4, ...allVals);
-                  const span = Math.max(0.4, maxR - minR);
-                  const toX = (idx) => 45 + (idx / (transientHistory.length - 1)) * 665;
-                  const toY = (val) => 210 - ((val - minR) / span) * 180;
-                  const buildLivePath = (key) =>
-                    transientHistory
-                      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(idx).toFixed(1)} ${toY(pt[key]).toFixed(1)}`)
-                      .join(' ');
-                  const lastIdx = transientHistory.length - 1;
-                  return (
-                    <>
-                      <path d={buildLivePath('mq3')} fill="none" stroke="#2563EB" strokeLinecap="round" strokeWidth="2.5" />
-                      <path d={buildLivePath('mq2')} fill="none" stroke="#00CC66" strokeLinecap="round" strokeWidth="2" />
-                      <path d={buildLivePath('mq135')} fill="none" stroke="#00C0FF" strokeLinecap="round" strokeWidth="2" />
-                      <path d={buildLivePath('mq8')} fill="none" stroke="#FF7E00" strokeLinecap="round" strokeWidth="2" />
-                      <path d={buildLivePath('mics_co')} fill="none" stroke="#8B5CF6" strokeLinecap="round" strokeWidth="2" />
-                      <path d={buildLivePath('no2')} fill="none" stroke="#BA1A1A" strokeLinecap="round" strokeWidth="2" />
-                      <line stroke="#2563EB" strokeDasharray="2 2" strokeWidth="1.5" x1={toX(lastIdx)} x2={toX(lastIdx)} y1="20" y2="210" />
-                      <circle cx={toX(lastIdx)} cy={toY(transientHistory[lastIdx].mq3)} fill="#2563EB" r="4.5" stroke="#FFFFFF" strokeWidth="2" />
-                    </>
-                  );
-                })()}
+                {transientHistory.length < 2 ? (
+                  <text fill="#64748B" fontFamily="Inter" fontSize="12" textAnchor="middle" x="377" y="120">
+                    {lang === 'TH' ? 'กำลังรอข้อมูลสัญญาณสดจากเซ็นเซอร์...' : 'Waiting for live sensor transient samples...'}
+                  </text>
+                ) : (
+                  <>
+                    <path d={buildLivePath('mq3')} fill="none" stroke="#2563EB" strokeLinecap="round" strokeWidth="2.5" />
+                    <path d={buildLivePath('mq2')} fill="none" stroke="#00CC66" strokeLinecap="round" strokeWidth="2" />
+                    <path d={buildLivePath('mq135')} fill="none" stroke="#00C0FF" strokeLinecap="round" strokeWidth="2" />
+                    <path d={buildLivePath('mq8')} fill="none" stroke="#FF7E00" strokeLinecap="round" strokeWidth="2" />
+                    <path d={buildLivePath('mics_co')} fill="none" stroke="#8B5CF6" strokeLinecap="round" strokeWidth="2" />
+                    <path d={buildLivePath('no2')} fill="none" stroke="#BA1A1A" strokeLinecap="round" strokeWidth="2" />
+                    <line stroke="#2563EB" strokeDasharray="2 2" strokeWidth="1.5" x1={toX(lastIdx)} x2={toX(lastIdx)} y1="20" y2="210" />
+                    <circle cx={toX(lastIdx)} cy={toY(transientHistory[lastIdx].mq3)} fill="#2563EB" r="4.5" stroke="#FFFFFF" strokeWidth="2" />
+                  </>
+                )}
               </svg>
+                );
+              })()}
             </div>
     
             {/* Sensor Channels Legend matching Stitch */}

@@ -693,7 +693,7 @@ export default {
     mlEdgeDownloadSuccess: 'Downloaded voc_edge_model.h for ESP32',
     dcAdvancedSectionTitle: 'Hardware & Research Tools (Advanced)',
     dcAdvancedSectionSubtitle: 'Expand when calibrating fans, checking raw R0 formulas, or exporting workbook tables',
-    dcAccordionFansTitle: '3-Fan Relay Controller',
+    dcAccordionFansTitle: '2-Fan Relay Controller',
     dcAccordionSensorsTitle: '8-Sensor Live Datasheet & R0 Calculator',
     dcAccordionPaperTitle: 'Paper & ML Research Workbook Tables',
     dcR0NotCaptured: 'R0 not captured',

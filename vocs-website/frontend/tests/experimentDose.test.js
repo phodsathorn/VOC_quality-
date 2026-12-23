@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeIdealGasPpm, buildDosePayload, compoundNameProblem } from '../src/utils/experimentDose.js';
+import {
+  computeIdealGasPpm, buildDosePayload, compoundNameProblem, initialChamberL, refreshUnusedRunDoses, RUN_DOSES,
+} from '../src/utils/experimentDose.js';
 
 describe('computeIdealGasPpm (mirrors ml/train_regression_benchmark.py)', () => {
   it('0.2 ml alcohol 70% in 20 L at 25 °C', () => {
@@ -45,5 +47,41 @@ describe('compoundNameProblem', () => {
     assert.equal(compoundNameProblem('Alcohol'), null);
     assert.equal(compoundNameProblem('Alcohol 70%'), null);
     assert.equal(compoundNameProblem('Mix_Thinner_Alcohol'), null);
+  });
+});
+
+describe('initialChamberL', () => {
+  it('starts at 12 L and moves an old saved default of 20 once', () => {
+    assert.equal(initialChamberL(null), '12');
+    assert.equal(initialChamberL({}), '12');
+    assert.equal(initialChamberL({ chamberL: '20' }), '12');
+  });
+  it('keeps values the user typed, including a later 20 or an emptied field', () => {
+    assert.equal(initialChamberL({ chamberL: '8.5' }), '8.5');
+    assert.equal(initialChamberL({ chamberL: '20', chamberDefault: '12' }), '20');
+    assert.equal(initialChamberL({ chamberL: '' }), '');
+  });
+});
+
+describe('refreshUnusedRunDoses', () => {
+  const row = (over = {}) => ({
+    runId: 'Run 2', dose: '0.3 ml (~6 หยด)', doseEn: '0.3 ml (~6 drops)',
+    sensors: [{ id: 'a', base: null, peak: null }, { id: 'b', base: null, peak: null }], ...over,
+  });
+  it('replaces the old suggestion in rows without measurements', () => {
+    const [r] = refreshUnusedRunDoses([row()]);
+    assert.equal(r.dose, RUN_DOSES['Run 2'].dose);
+    assert.equal(r.doseEn, RUN_DOSES['Run 2'].doseEn);
+  });
+  it('keeps recorded rows, edited doses and unknown runs unchanged', () => {
+    const recorded = row({ sensors: [{ id: 'a', base: null, peak: 900 }] });
+    const edited = row({ dose: '0.02 ml' });
+    const unknown = row({ runId: 'Run 9' });
+    assert.deepEqual(refreshUnusedRunDoses([recorded, edited, unknown]), [recorded, edited, unknown]);
+  });
+  it('keeps every liquid dose within the SOP cap at 12 L', () => {
+    assert.equal(Math.round(computeIdealGasPpm('ALCOHOL', 0.03, 12)), 822);
+    assert.equal(Math.round(computeIdealGasPpm('THINNER', 0.015, 12)), 288);
+    assert.equal(Math.round(computeIdealGasPpm('AMMONIA', 0.01, 12)), 115);
   });
 });

@@ -1,9 +1,10 @@
 import { ChevronDown, ChevronUp, Fan } from 'lucide-react';
+import { countActiveFans } from '../../utils/fanState';
 
 // Extracted from pages/DataCollection.jsx (2026-12-20); markup unchanged, state stays in the page.
 export default function FanRelayAccordion({
   fans,
-  handleSetThreeFans,
+  handleSetFans,
   isThai,
   isUpdatingFans,
   setShowFanControls,
@@ -20,15 +21,14 @@ export default function FanRelayAccordion({
       >
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-[#e2e7ff] flex items-center justify-center text-[#004ac6]">
-            <Fan size={17} className={fans.fan1 || fans.fan2 || fans.fan3 ? 'animate-spin' : ''} />
+            <Fan size={17} className={countActiveFans(fans) > 0 ? 'animate-spin' : ''} />
           </div>
           <span className="text-[14px] font-semibold text-[#131b2e]">
-            {t('dcAccordionFansTitle', '3-Fan Relay Controller')}
+            {t('dcAccordionFansTitle', '2-Fan Relay Controller')}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { label: isThai ? 'ห้องวางสาร' : 'Sample Ch.1', active: fans.fan1 },
             { label: isThai ? 'ดูดเข้าเซนเซอร์' : 'Sensor Intake', active: fans.fan3 },
             { label: isThai ? 'ระบายออก' : 'Exhaust Out', active: fans.fan2 },
           ].map((pill) => (
@@ -58,9 +58,9 @@ export default function FanRelayAccordion({
             <button
               type="button"
               disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(false, false, false, 'STAGE1_BASELINE_OFF')}
+              onClick={() => handleSetFans(false, false, 'STAGE1_BASELINE_OFF')}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                !fans.fan1 && !fans.fan2 && !fans.fan3
+                !fans.fan2 && !fans.fan3
                   ? 'bg-[#004ac6] text-white border-[#004ac6]'
                   : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
               }`}
@@ -70,31 +70,31 @@ export default function FanRelayAccordion({
             <button
               type="button"
               disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(true, false, true, 'STAGE2_EXPOSURE_PUSH_PULL')}
+              onClick={() => handleSetFans(false, true, 'STAGE2_EXPOSURE_PUSH_PULL')}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.fan1 && !fans.fan2 && fans.fan3
+                !fans.fan2 && fans.fan3
                   ? 'bg-[#004ac6] text-white border-[#004ac6]'
                   : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
               }`}
             >
-              {isThai ? '2. ดูดสารเข้า Chamber 2 (ห้องวางสาร + ดูดเข้า)' : '2. Push-Pull Exposure (Sample + Intake)'}
+              {isThai ? '2. ดูดสารเข้า Chamber 2 (เปิดพัดลมดูดเข้า)' : '2. Exposure (Intake ON)'}
             </button>
             <button
               type="button"
               disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(true, true, true, 'STAGE4_PURGE_ALL')}
+              onClick={() => handleSetFans(true, true, 'STAGE4_PURGE_ALL')}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.fan1 && fans.fan2 && fans.fan3
+                fans.fan2 && fans.fan3
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
               }`}
             >
-              {isThai ? '3. ระบายอากาศทิ้ง 100% (เปิดทั้ง 3 ตัว)' : '3. Purge Exhaust (All 3 ON)'}
+              {isThai ? '3. ระบายอากาศทิ้ง 100% (เปิดทั้ง 2 ตัว)' : '3. Purge Exhaust (Both ON)'}
             </button>
             <button
               type="button"
               disabled={isUpdatingFans}
-              onClick={() => handleSetThreeFans(fans.fan1, fans.fan2, fans.fan3, 'TOGGLE_POLARITY', !fans.active_low)}
+              onClick={() => handleSetFans(fans.fan2, fans.fan3, 'TOGGLE_POLARITY', !fans.active_low)}
               title={isThai ? 'สลับโหมดทริกรีเลย์ Active HIGH <-> Active LOW (ถ้ารีเลย์ทำงานสลับทิศ)' : 'Toggle Relay Trigger Active HIGH / Active LOW'}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
                 fans.active_low
@@ -108,25 +108,16 @@ export default function FanRelayAccordion({
             </button>
           </div>
     
-          {/* 3 Individual Fan Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Individual fan cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {[
-              {
-                key: 'fan1',
-                pin: 'Chamber 1',
-                titleTh: 'พัดลมห้องวางสาร (Chamber 1)',
-                titleEn: 'Sample Chamber Fan (Ch.1)',
-                descTh: 'ดันไอสารเคมีจากห้องวางสาร (Chamber 1) เข้าสู่ท่อเชื่อม',
-                descEn: 'Pushes chemical vapor from Chamber 1 toward Chamber 2',
-                active: fans.fan1,
-              },
               {
                 key: 'fan3',
                 pin: 'Chamber 2 · Intake',
                 titleTh: 'พัดลมดูดเข้าห้องเซนเซอร์ (Chamber 2)',
                 titleEn: 'Sensor Chamber Intake Fan (Ch.2)',
-                descTh: 'ดูดไอสารเคมีจากท่อเชื่อมเข้ามาในห้องเซนเซอร์ (ทำงานคู่กับห้องวางสาร)',
-                descEn: 'Pulls chemical vapor into Chamber 2 across the sensor array',
+                descTh: 'ดูดไอสารเคมีจากห้องวางสาร (Chamber 1) ผ่านท่อเชื่อมเข้ามาในห้องเซนเซอร์',
+                descEn: 'Pulls chemical vapor from Chamber 1 through the duct into Chamber 2',
                 active: fans.fan3,
               },
               {
@@ -165,9 +156,8 @@ export default function FanRelayAccordion({
                   type="button"
                   disabled={isUpdatingFans}
                   onClick={() => {
-                    if (item.key === 'fan1') handleSetThreeFans(!fans.fan1, fans.fan2, fans.fan3, 'MANUAL_FAN1');
-                    else if (item.key === 'fan2') handleSetThreeFans(fans.fan1, !fans.fan2, fans.fan3, 'MANUAL_FAN2');
-                    else handleSetThreeFans(fans.fan1, fans.fan2, !fans.fan3, 'MANUAL_FAN3');
+                    if (item.key === 'fan2') handleSetFans(!fans.fan2, fans.fan3, 'MANUAL_FAN2');
+                    else handleSetFans(fans.fan2, !fans.fan3, 'MANUAL_FAN3');
                   }}
                   className={`px-3.5 py-2 rounded-xl text-[12px] font-semibold border transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
                     item.active

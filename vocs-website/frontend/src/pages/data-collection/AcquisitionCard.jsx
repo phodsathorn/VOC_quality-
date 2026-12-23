@@ -213,11 +213,11 @@ export default function AcquisitionCard({
                   id="liquid-ml-input"
                   type="number"
                   min="0"
-                  step="0.01"
+                  step="0.001"
                   inputMode="decimal"
                   value={liquidMl}
                   onChange={(e) => setLiquidMl(e.target.value)}
-                  placeholder="0.08"
+                  placeholder="0.01"
                   className="w-full bg-[#f2f3ff] text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 pr-12 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 font-mono tabular-nums"
                 />
                 <span className="absolute right-4 text-[#505f76] pointer-events-none font-medium text-[12px]">ml</span>
@@ -236,7 +236,7 @@ export default function AcquisitionCard({
                   inputMode="decimal"
                   value={chamberL}
                   onChange={(e) => setChamberL(e.target.value)}
-                  placeholder="20"
+                  placeholder="12"
                   className="w-full bg-[#f2f3ff] text-[#131b2e] text-[14px] font-medium rounded-2xl px-4 py-3 pr-12 focus:outline-none focus:ring-2 focus:ring-[#004ac6]/20 font-mono tabular-nums"
                 />
                 <span className="absolute right-4 text-[#505f76] pointer-events-none font-medium text-[12px]">L</span>

@@ -74,6 +74,8 @@ export default function SolventRadarModal({
                     ? 'ไอแอลกอฮอล์'
                     : detectedLabel === 'THINNER'
                     ? 'ไอทินเนอร์'
+                    : detectedLabel === 'TURPENTINE'
+                    ? 'ไอน้ำมันสน'
                     : detectedLabel === 'SMOKE'
                     ? 'ควัน / การเผาไหม้'
                     : detectedLabel === 'AMBIENT'
@@ -83,6 +85,8 @@ export default function SolventRadarModal({
                     ? 'Alcohol Vapor'
                     : detectedLabel === 'THINNER'
                     ? 'Thinner Vapor'
+                    : detectedLabel === 'TURPENTINE'
+                    ? 'Turpentine Vapor'
                     : detectedLabel === 'SMOKE'
                     ? 'Smoke / Combustion'
                     : detectedLabel === 'AMBIENT'
@@ -106,8 +110,8 @@ export default function SolventRadarModal({
 
         <p className="text-[13px] text-[#505f76] mb-4">
           {isThai
-            ? 'การเปรียบเทียบสัญญาณแผงเซนเซอร์ตรวจวัดไอระเหยโลหะออกไซด์ 8 ช่องสัญญาณเทียบกับฐานข้อมูลลายเซ็นสารระเหย NIST'
-            : 'Expanded 8-channel metal-oxide sensor matrix comparison against reference NIST VOC signature library.'}
+            ? 'การเปรียบเทียบสัญญาณแผงเซนเซอร์ตรวจวัดก๊าซโลหะออกไซด์กับชุดข้อมูลลายเซ็นสารระเหยที่เทรนในระบบ'
+            : 'Multi-channel metal-oxide sensor matrix comparison against the system trained VOC dataset.'}
         </p>
 
         {/* Large 8-Channel Radar Chart */}

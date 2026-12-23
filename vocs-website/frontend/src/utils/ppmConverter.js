@@ -168,6 +168,7 @@ export function micsMvToRsR0(mv, r0Mv, channelKey = 'mics_co', options = {}) {
 export const CHEMICAL_PROPERTIES = {
   Alcohol: { name: 'Ethanol (70%)', rhoGPerMl: 0.885, purity: 0.70, mwGPerMol: 46.07 },
   Thinner: { name: 'Toluene-eq Thinner', rhoGPerMl: 0.867, purity: 1.00, mwGPerMol: 92.14 },
+  Turpentine: { name: 'Turpentine (C10H16)', rhoGPerMl: 0.860, purity: 1.00, mwGPerMol: 136 },
   Ammonia: { name: 'Ammonia (10%)', rhoGPerMl: 0.960, purity: 0.10, mwGPerMol: 17.03 },
 };
 

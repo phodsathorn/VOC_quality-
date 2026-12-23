@@ -5,11 +5,15 @@ import {
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function EmissionsReport() {
   const { t, isThai } = useLanguage();
+  const { user } = useAuth();
+  const canRecordMeasurement = user?.role === 'admin' || user?.role === 'engineer';
+  const currentYear = new Date().getFullYear();
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'methodology'
-  const [selectedYear, setSelectedYear] = useState(2026);
+  const [selectedYear, setSelectedYear] = useState(currentYear);
   const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
   const [selectedStack, setSelectedStack] = useState('STACK-01');
   const [toastMsg, setToastMsg] = useState(null);
@@ -183,9 +187,9 @@ export default function EmissionsReport() {
       await apiClient.post('/api/emissions/stack-measurement', {
         stack_id: selectedStack,
         pollutant: 'Total VOCs (as Carbon)',
-        concentration_mg_m3: Number(uploadConc) || concMgM3,
-        verified_flow_m3_h: Number(uploadFlow) || flowRate,
-        operating_hours_annual: Number(uploadHours) || operatingHours,
+        concentration_mg_m3: uploadConc !== '' && !Number.isNaN(Number(uploadConc)) ? Number(uploadConc) : concMgM3,
+        verified_flow_m3_h: uploadFlow !== '' && !Number.isNaN(Number(uploadFlow)) ? Number(uploadFlow) : flowRate,
+        operating_hours_annual: uploadHours !== '' && !Number.isNaN(Number(uploadHours)) ? Number(uploadHours) : operatingHours,
         lab_cert_id: certId,
         is_accredited_lab: true,
         year: selectedYear,
@@ -203,7 +207,7 @@ export default function EmissionsReport() {
     }
   };
 
-  const yearOptions = [2026, 2025, 2024];
+  const yearOptions = [currentYear, currentYear - 1, currentYear - 2];
 
   return (
     <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full">
@@ -263,8 +267,8 @@ export default function EmissionsReport() {
               <Calendar size={15} className="text-[#505f76]" />
               <span>
                 {isThai
-                  ? `ปีงบประมาณ: ${selectedYear + 543}${selectedYear === 2026 ? ' (ปัจจุบัน)' : ''}`
-                  : `Year: ${selectedYear}${selectedYear === 2026 ? ' (Current)' : ''}`}
+                  ? `ปีงบประมาณ: ${selectedYear + 543}${selectedYear === currentYear ? ' (ปัจจุบัน)' : ''}`
+                  : `Year: ${selectedYear}${selectedYear === currentYear ? ' (Current)' : ''}`}
               </span>
               <ChevronDown size={15} className="text-[#505f76]" />
             </button>
@@ -283,27 +287,29 @@ export default function EmissionsReport() {
                     }`}
                   >
                     {isThai
-                      ? `ปี ${yr + 543} (${yr === 2026 ? 'ปัจจุบัน' : 'ประวัติ'})`
-                      : `Year: ${yr} (${yr === 2026 ? 'Current' : 'Archived'})`}
+                      ? `ปี ${yr + 543} (${yr === currentYear ? 'ปัจจุบัน' : 'ประวัติ'})`
+                      : `Year: ${yr} (${yr === currentYear ? 'Current' : 'Archived'})`}
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Record Stack Measurement */}
-          <button
-            type="button"
-            onClick={() => {
-              setUploadError(null);
-              if (flowRate > 0) setUploadFlow(String(flowRate));
-              setIsUploadModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border border-[#004ac6] text-[#004ac6] hover:bg-[#eaedff] font-medium text-[13px] transition-colors cursor-pointer"
-          >
-            <Upload size={15} />
-            <span>{t('uploadPdfBtn')}</span>
-          </button>
+          {/* Record Stack Measurement (Admin / Engineer only) */}
+          {canRecordMeasurement && (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadError(null);
+                if (flowRate > 0) setUploadFlow(String(flowRate));
+                setIsUploadModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border border-[#004ac6] text-[#004ac6] hover:bg-[#eaedff] font-medium text-[13px] transition-colors cursor-pointer"
+            >
+              <Upload size={15} />
+              <span>{t('uploadPdfBtn')}</span>
+            </button>
+          )}
 
           {/* Export PCD audit report */}
           <button

@@ -26,7 +26,7 @@ const Roles = lazy(() => import('./pages/Roles'));
 // RBAC Guard Component สำหรับป้องกันเส้นทาง URL โดยตรง
 function RoleProtectedRoute({ allowedRoles, children, fallback = "/" }) {
   const { user } = useAuth();
-  const userRole = user?.role || 'operator';
+  const userRole = user?.role || 'viewer';
 
   if (!allowedRoles.includes(userRole)) {
     return <Navigate to={fallback} replace />;
@@ -42,7 +42,7 @@ function AppContent() {
     return <LoginPage />;
   }
 
-  const role = user.role || 'operator';
+  const role = user.role || 'viewer';
 
   return (
     <Layout>

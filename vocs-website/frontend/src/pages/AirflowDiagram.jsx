@@ -7,6 +7,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useLive } from '../context/LiveContext';
 import { useSettings } from '../context/SettingsContext';
+import { countActiveFans, INSTALLED_FAN_COUNT } from '../utils/fanState';
 
 export default function AirflowDiagram() {
   const { isThai } = useLanguage();
@@ -21,15 +22,12 @@ export default function AirflowDiagram() {
 
   const env = liveData?.environment || {};
   const sensors = liveData?.sensors || {};
-  const fansState = liveData?.fans || liveData?.fan || { fan1: false, fan2: false, fan3: false };
-  const activeFanCount = (fansState.fan1 ? 1 : 0) + (fansState.fan2 ? 1 : 0) + (fansState.fan3 ? 1 : 0);
+  const fansState = liveData?.fans || liveData?.fan || { fan2: false, fan3: false };
+  const activeFanCount = countActiveFans(fansState);
 
   const bedTemp = env.temp != null ? Number(env.temp).toFixed(1) : null;
-  const rawFilterHi =
-    maintenance?.filter?.components?.carbon?.hi ??
-    maintenance?.filter?.hi ??
-    maintenance?.filter?.healthIndex ??
-    null;
+  const filterData = maintenance?.filter?.fiberglass ?? maintenance?.filter ?? null;
+  const rawFilterHi = filterData?.hi ?? maintenance?.filter?.hi ?? null;
   const mediaPercent = rawFilterHi != null ? Math.round(Number(rawFilterHi)) : null;
   const tvocVal = env.tvoc != null ? Math.round(Number(env.tvoc)) : null;
 
@@ -51,12 +49,10 @@ export default function AirflowDiagram() {
     },
     {
       id: 'hepa',
-      name: isThai ? 'แผ่นกรองขั้นต้น (HEPA)' : 'HEPA Pre-Filter',
-      role: isThai ? 'ดักจับละอองฝุ่น' : 'Particulate Trap',
-      value: maintenance?.filter?.components?.hepa?.hi != null
-        ? `${Math.round(Number(maintenance.filter.components.hepa.hi))}%`
-        : '—',
-      metric: isThai ? 'สุขภาพตัวกรอง HEPA' : 'HEPA Health',
+      name: isThai ? 'แผงกรองใยแก้ว (Paint Arrestor)' : 'Fiberglass Paint Arrestor',
+      role: isThai ? 'ดักจับละอองสีและฝุ่น' : 'Overspray & PM Trap',
+      value: mediaPercent != null ? `${mediaPercent}%` : '—',
+      metric: isThai ? 'สุขภาพแผงกรองใยแก้ว' : 'Filter Health',
       bgIcon: 'bg-[#d3e4fe] text-[#0b1c30]',
     },
     {
@@ -85,7 +81,7 @@ export default function AirflowDiagram() {
       id: 'exhaust',
       name: isThai ? 'ช่องระบายอากาศย่อย' : 'Exhaust',
       role: isThai ? 'พัดลมกล่องตรวจวัด' : 'Sensor-box fans',
-      value: `${activeFanCount}/3 ${isThai ? 'เปิด' : 'ON'}`,
+      value: `${activeFanCount}/${INSTALLED_FAN_COUNT} ${isThai ? 'เปิด' : 'ON'}`,
       metric: isThai ? 'สถานะพัดลม' : 'Fan Channels',
       bgIcon: 'bg-[#e2e7ff] text-[#131b2e]',
     },
@@ -220,8 +216,8 @@ export default function AirflowDiagram() {
                 <Wind size={16} className="text-[#004ac6]" />
                 <span>
                   {isThai
-                    ? `พัดลมกล่องตรวจวัด ${activeFanCount}/3 ตัว`
-                    : `Sensor-box fans ${activeFanCount}/3`}
+                    ? `พัดลมกล่องตรวจวัด ${activeFanCount}/${INSTALLED_FAN_COUNT} ตัว`
+                    : `Sensor-box fans ${activeFanCount}/${INSTALLED_FAN_COUNT}`}
                 </span>
               </div>
             </div>
@@ -261,12 +257,12 @@ export default function AirflowDiagram() {
                       {activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
                     </span>
                     <span className="text-[13px] text-[#434655]">
-                      {isThai ? `พัดลมกล่องตรวจวัด ${activeFanCount}/3` : `Sensor-box fans ${activeFanCount}/3`}
+                      {isThai ? `พัดลมกล่องตรวจวัด ${activeFanCount}/${INSTALLED_FAN_COUNT}` : `Sensor-box fans ${activeFanCount}/${INSTALLED_FAN_COUNT}`}
                     </span>
                   </div>
                 </div>
 
-                {/* 3. Carbon Scrubber (Clickable with active drawer trigger) */}
+                {/* 3. Fiberglass Paint Arrestor (Clickable with active drawer trigger) */}
                 <div className="group flex flex-col items-center text-center">
                   <button
                     type="button"
@@ -280,17 +276,17 @@ export default function AirflowDiagram() {
                     <div className="w-12 h-12 rounded-full bg-[#004ac6] flex items-center justify-center text-white mb-3 transition-transform duration-300 group-hover:scale-110 shadow-sm">
                       <Filter size={22} />
                     </div>
-                    <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'ชุดถ่านกัมมันต์ดูดซับ' : 'Carbon Scrubber'}</span>
+                    <span className="text-[14px] font-bold text-[#131b2e]">{isThai ? 'แผงกรองใยแก้ว (Paint Arrestor)' : 'Fiberglass Paint Arrestor'}</span>
                     <span className="text-[12px] text-[#004ac6] font-semibold mt-0.5 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] inline-block" />
-                      {isThai ? 'ดูสถานะตัวกรอง' : 'Inspect Filter'}
+                      {isThai ? 'ดูสถานะแผงกรอง' : 'Inspect Filter'}
                     </span>
                   </button>
                   <div className="mt-4 flex flex-col items-center">
                     <span className="text-[28px] font-bold text-[#131b2e] leading-tight">
                       {mediaPercent != null ? `${mediaPercent}%` : '—'}
                     </span>
-                    <span className="text-[13px] text-[#434655]">{isThai ? 'สุขภาพชั้นถ่าน' : 'Filter Health'}</span>
+                    <span className="text-[13px] text-[#434655]">{isThai ? 'สุขภาพแผงกรองใยแก้ว' : 'Filter Health'}</span>
                   </div>
                 </div>
 
@@ -367,7 +363,7 @@ export default function AirflowDiagram() {
                 onClick={() => setIsScrubberDrawerOpen(true)}
                 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#004ac6] hover:underline cursor-pointer group"
               >
-                <span>{isThai ? 'รายละเอียดตัวกรองถ่านกัมมันต์' : 'Carbon scrubber filter details'}</span>
+                <span>{isThai ? 'รายละเอียดแผงกรองใยแก้ว' : 'Fiberglass paint-arrestor details'}</span>
                 <ArrowRight size={16} className="transition-transform duration-200 group-hover:translate-x-1" />
               </button>
             </div>
@@ -413,11 +409,15 @@ export default function AirflowDiagram() {
             <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between border border-[#eaedff]">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="text-[13px] font-semibold text-[#434655] uppercase tracking-wider">
-                  {isThai ? 'สุขภาพตัวกรองคาร์บอน' : 'Carbon Filter Health'}
+                  {isThai ? 'สุขภาพแผงกรองใยแก้ว (Paint Arrestor)' : 'Fiberglass Filter Health'}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {mediaPercent != null ? (isThai ? 'ซิงค์แล้ว' : 'Synced') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
+                  {mediaPercent != null
+                    ? (filterData?.data_source === 'REAL_PM_AND_CALENDAR'
+                      ? (isThai ? 'PMS5003 + ปฏิทิน' : 'PMS5003 + Calendar')
+                      : (isThai ? 'รอบปฏิทิน' : 'Calendar'))
+                    : (isThai ? 'ยังไม่บันทึกวันเปลี่ยน' : 'Not recorded')}
                 </span>
               </div>
               <div className="my-2">
@@ -428,12 +428,20 @@ export default function AirflowDiagram() {
                   {mediaPercent != null && <span className="text-[18px] sm:text-[20px] font-normal text-[#434655]">%</span>}
                 </div>
                 <span className="text-[13px] sm:text-[14px] text-[#434655] mt-1 block">
-                  {isThai ? 'ดัชนีสุขภาพไส้กรองจากระบบซ่อมบำรุง' : 'Filter health index from maintenance telemetry'}
+                  {mediaPercent != null
+                    ? (isThai
+                      ? `เปลี่ยนล่าสุด ${filterData?.replacedDate || '—'} · คงเหลือประมาณ ${filterData?.rul ?? '—'} วัน`
+                      : `Replaced ${filterData?.replacedDate || '—'} · Est. ${filterData?.rul ?? '—'} days left`)
+                    : (isThai
+                      ? 'ยังไม่ได้บันทึกวันเปลี่ยนแผงกรองใยแก้ว (ตั้งค่าได้ที่หน้าซ่อมบำรุง)'
+                      : 'Record filter replacement date on Maintenance page to start tracking')}
                 </span>
               </div>
               <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f1f5f9]">
                 <span className="text-[12px] text-[#434655]">
-                  {isThai ? 'แนะนำเปลี่ยนเมื่อต่ำกว่า 20%' : 'Replace below 20%'}
+                  {filterData?.breakthrough_detected
+                    ? (isThai ? '⚠️ พบ PM2.5 หลังแผงกรองสูงต่อเนื่อง' : '⚠️ Elevated post-filter PM2.5 detected')
+                    : (isThai ? 'แนะนำเปลี่ยนเมื่อต่ำกว่า 20%' : 'Replace below 20%')}
                 </span>
                 <button
                   type="button"
@@ -459,7 +467,7 @@ export default function AirflowDiagram() {
                 </span>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-semibold">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] animate-pulse" />
-                  {isThai ? `พัดลม: ${activeFanCount}/3 เปิด` : `Fans: ${activeFanCount}/3 ON`}
+                  {isThai ? `พัดลม: ${activeFanCount}/${INSTALLED_FAN_COUNT} เปิด` : `Fans: ${activeFanCount}/${INSTALLED_FAN_COUNT} ON`}
                 </div>
               </div>
               <div className="flex items-center gap-1 text-[#434655] text-[12px] font-semibold">
@@ -608,11 +616,12 @@ export default function AirflowDiagram() {
         </>
       )}
 
-      {/* Sub-State Right-side Drawer: Carbon Scrubber Telemetry */}
+      {/* Sub-State Right-side Drawer: Fiberglass Paint Arrestor Telemetry */}
       <CarbonScrubberDrawer
         isOpen={isScrubberDrawerOpen}
         onClose={() => setIsScrubberDrawerOpen(false)}
         mediaPercent={mediaPercent}
+        filterData={filterData}
         lastUpdated={lastUpdated}
       />
 

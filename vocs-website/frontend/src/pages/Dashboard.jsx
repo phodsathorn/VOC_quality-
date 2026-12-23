@@ -13,6 +13,7 @@ import {
   isOfflineAlert,
   isOpenAlertStatus,
 } from '../utils/offlineAlertFormat';
+import { countActiveFans, INSTALLED_FAN_COUNT } from '../utils/fanState';
 import { buildProbe } from '../utils/probeStatus';
 import { convertAllToPpm, formatPpm } from '../utils/ppmConverter';
 
@@ -143,15 +144,14 @@ export default function Dashboard() {
   const isStale = data?.is_stale ?? !isOnline;
   const dataAgeSec = data?.data_age_seconds;
 
-  const fansState = data?.fans || data?.fan || { fan1: false, fan2: false, fan3: false };
-  const activeFanCount = (fansState.fan1 ? 1 : 0) + (fansState.fan2 ? 1 : 0) + (fansState.fan3 ? 1 : 0);
+  const fansState = data?.fans || data?.fan || { fan2: false, fan3: false };
+  const activeFanCount = countActiveFans(fansState);
 
   async function handleQuickToggleFan(fanKey) {
     if (!canControlFans || fanBusy) return;
     setFanBusy(true);
     setFanError(null);
     const nextFans = {
-      fan1: fanKey === 'fan1' ? !fansState.fan1 : Boolean(fansState.fan1),
       fan2: fanKey === 'fan2' ? !fansState.fan2 : Boolean(fansState.fan2),
       fan3: fanKey === 'fan3' ? !fansState.fan3 : Boolean(fansState.fan3),
       auto_mode: false,
@@ -650,7 +650,7 @@ export default function Dashboard() {
           {/* Center Metric */}
           <div className="flex items-baseline">
             <span className={`text-[56px] font-bold leading-none tracking-tight ${isPm25Fault ? 'text-rose-600' : 'text-[#131b2e]'}`}>
-              {isPm25Fault ? 'FAULT' : (currentAqi ?? '—')}
+              {isPm25Fault ? (isThai ? 'ผิดปกติ' : 'FAULT') : (currentAqi ?? '—')}
             </span>
           </div>
 
@@ -726,7 +726,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Card 3: 3-Fan State & Control (GPIO 25, GPIO 26, GPIO 4) */}
+        {/* Card 3: Fan State & Control (GPIO 26 exhaust, GPIO 4 intake) */}
         <div className="min-w-0 bg-white rounded-3xl 2xl:rounded-[2rem] p-5 2xl:p-7 flex flex-col justify-between gap-3 min-h-[210px] 2xl:min-h-[230px] relative overflow-hidden">
           {/* Top Row: Label + Glowing Active Indicator */}
           <div>
@@ -755,7 +755,7 @@ export default function Dashboard() {
               {activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
             </span>
             <span className="text-[15px] font-semibold text-[#505f76]">
-              ({activeFanCount}/3 {isThai ? 'ตัว' : 'active'})
+              ({activeFanCount}/{INSTALLED_FAN_COUNT} {isThai ? 'ตัว' : 'active'})
             </span>
           </div>
 
@@ -763,16 +763,9 @@ export default function Dashboard() {
             <p className="text-[11px] text-[#ba1a1a] font-medium leading-tight">{fanError}</p>
           )}
 
-          {/* Bottom Interactive 3-Fan Toggle Pills (Plain-language labels for general users; pin info in tooltip) */}
-          <div className="grid grid-cols-3 gap-1.5 pt-1">
+          {/* Bottom Interactive Fan Toggle Pills (Plain-language labels for general users; pin info in tooltip) */}
+          <div className="grid grid-cols-2 gap-1.5 pt-1">
             {[
-              {
-                key: 'fan1',
-                shortLabel: isThai ? 'ดูดเข้า' : 'Intake',
-                subLabel: isThai ? 'เข้าห้องวัด' : 'Transfer',
-                techLabel: 'IN1 · GPIO 25',
-                active: fansState.fan1,
-              },
               {
                 key: 'fan2',
                 shortLabel: isThai ? 'ระบายออก' : 'Exhaust',
@@ -782,8 +775,8 @@ export default function Dashboard() {
               },
               {
                 key: 'fan3',
-                shortLabel: isThai ? 'กวนอากาศ' : 'Circulate',
-                subLabel: isThai ? 'กล่องสาร' : 'Chamber 1',
+                shortLabel: isThai ? 'ดูดเข้า' : 'Intake',
+                subLabel: isThai ? 'จากห้องวางสาร' : 'From Chamber 1',
                 techLabel: 'IN3 · GPIO 4',
                 active: fansState.fan3,
               },
@@ -822,8 +815,8 @@ export default function Dashboard() {
           {/* Top Row: Label + Status Badge */}
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-[13px] font-semibold text-[#505f76] uppercase tracking-wider">
-                {isThai ? 'ก๊าซคาร์บอนไดออกไซด์ (eCO₂)' : 'ECO₂ (ESTIMATED)'}
+              <span className="text-[13px] font-semibold text-[#505f76] tracking-wider">
+                {isThai ? 'ก๊าซคาร์บอนไดออกไซด์ (eCO₂)' : 'eCO₂ (Estimated)'}
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-semibold text-[#505f76] bg-[#eaedff]">
                 <span className={`w-1.5 h-1.5 shrink-0 rounded-full ${!hasEco2 ? 'bg-slate-400' : eco2AboveTarget ? 'bg-amber-500' : 'bg-emerald-500'}`} />
@@ -988,22 +981,30 @@ export default function Dashboard() {
             </div>
             <div className="text-[34px] md:text-[40px] font-semibold text-[#131b2e] leading-tight tracking-tight">
               {!detectedLabel
-                ? (isThai ? '—' : '—')
+                ? '—'
                 : isThai
                   ? (detectedLabel === 'ALCOHOL'
                       ? 'ไอแอลกอฮอล์'
                       : detectedLabel === 'THINNER'
                       ? 'ไอทินเนอร์'
+                      : detectedLabel === 'TURPENTINE'
+                      ? 'ไอน้ำมันสน'
                       : detectedLabel === 'SMOKE'
                       ? 'ควัน / การเผาไหม้'
-                      : 'บรรยากาศบริสุทธิ์')
+                      : detectedLabel === 'AMBIENT'
+                      ? 'บรรยากาศบริสุทธิ์'
+                      : detectedLabel)
                   : (detectedLabel === 'ALCOHOL'
                       ? 'Alcohol Vapor'
                       : detectedLabel === 'THINNER'
                       ? 'Thinner Vapor'
+                      : detectedLabel === 'TURPENTINE'
+                      ? 'Turpentine Vapor'
                       : detectedLabel === 'SMOKE'
                       ? 'Smoke / Combustion'
-                      : 'Clean Ambient Air')}
+                      : detectedLabel === 'AMBIENT'
+                      ? 'Clean Ambient Air'
+                      : detectedLabel)}
             </div>
           </div>
 
@@ -1085,7 +1086,7 @@ export default function Dashboard() {
               </div>
             )}
             <div className="flex justify-between items-center text-[11px] text-[#505f76] pt-1 border-t border-[#eaedff]">
-              <span>{isThai ? 'โมเดล Random Forest v2.1' : 'Random Forest v2.1'}</span>
+              <span>{liveData?.ai_detection?.model || (isThai ? 'โมเดล Random Forest (เซิร์ฟเวอร์)' : 'Random Forest (Server)')}</span>
               <span className="text-[#434655] font-medium">{isThai ? 'กล่องเซนเซอร์ BOX-001' : 'Node BOX-001'}</span>
             </div>
           </div>

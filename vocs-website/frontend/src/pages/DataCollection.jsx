@@ -7,7 +7,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useLive } from '../context/LiveContext';
 import { saveBaseline } from '../utils/ppmConverter';
 import { normalizeSampleTag } from '../utils/sampleTag';
-import { buildDosePayload } from '../utils/experimentDose';
+import { buildDosePayload, DEFAULT_CHAMBER_L, initialChamberL } from '../utils/experimentDose';
 import ExperimentPaperTables from './ExperimentPaperTables';
 import ModelTrainingCard from '../components/ModelTrainingCard';
 import { adcToVout, voutToResistance } from './data-collection/resistance';
@@ -48,7 +48,7 @@ export default function DataCollection() {
     try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.liquidMl ?? ''; } catch { return ''; }
   });
   const [chamberL, setChamberL] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('voc_exp_form_v1'))?.chamberL ?? '20'; } catch { return '20'; }
+    try { return initialChamberL(JSON.parse(localStorage.getItem('voc_exp_form_v1'))); } catch { return DEFAULT_CHAMBER_L; }
   });
   const [sampleId, setSampleId] = useState(() => {
     // User's own run label (e.g. "pilot"). Never replaced by the DB session id.
@@ -73,11 +73,11 @@ export default function DataCollection() {
   const [toastMsg, setToastMsg] = useState(null);
   const [toastIsError, setToastIsError] = useState(false);
 
-  // ─── Live Telemetry & 3-Fan State (GPIO 25, GPIO 26, GPIO 4) ───
+  // ─── Live Telemetry & Fan State (GPIO 26, GPIO 4) ───
   const [transientHistory, setTransientHistory] = useState([]);
   const {
     fans,
-    handleSetThreeFans,
+    handleSetFans,
     isUpdatingFans,
     lastManualFanChangeRef,
     setFans,
@@ -91,7 +91,7 @@ export default function DataCollection() {
     try {
       localStorage.setItem(
         'voc_exp_form_v1',
-        JSON.stringify({ compound, concentration, liquidMl, chamberL, sampleId, operator, note })
+        JSON.stringify({ compound, concentration, liquidMl, chamberL, chamberDefault: DEFAULT_CHAMBER_L, sampleId, operator, note })
       );
     } catch { /* ignore */ }
   }, [compound, concentration, liquidMl, chamberL, sampleId, operator, note]);
@@ -155,6 +155,7 @@ export default function DataCollection() {
     { id: 'Alcohol', labelEn: '2. Alcohol 70%', labelTh: '2. แอลกอฮอล์ 70%' },
     { id: 'Thinner', labelEn: '3. Industrial Thinner', labelTh: '3. ทินเนอร์ผสมสี' },
     { id: 'Ammonia', labelEn: '4. Diluted Ammonia 10%', labelTh: '4. แอมโมเนียเจือจาง 10%' },
+    { id: 'Turpentine', labelEn: '5. Turpentine', labelTh: '5. น้ำมันสน' },
     { id: 'Mix_Dust_Thinner', labelEn: 'Mix 1: Powder Dust + Thinner', labelTh: 'สารผสม 1: สีฝุ่น + ทินเนอร์' },
     { id: 'Mix_Thinner_Alcohol', labelEn: 'Mix 2: Thinner + Alcohol', labelTh: 'สารผสม 2: ทินเนอร์ + แอลกอฮอล์' },
     { id: 'Ambient', labelEn: 'Clean Ambient Air (R0 Baseline)', labelTh: 'อากาศสะอาดบริสุทธิ์ (วัดค่าเริ่มต้น R0)' },
@@ -194,7 +195,7 @@ export default function DataCollection() {
     setTimeout(() => setToastMsg(null), 3000);
   }
 
-  // ─── Sync Live Telemetry & 3-Fan State from LiveContext ───
+  // ─── Sync Live Telemetry & Fan State from LiveContext ───
   useEffect(() => {
     if (!liveTelemetry) return;
     const d = liveTelemetry;
@@ -202,7 +203,6 @@ export default function DataCollection() {
     if (d.fans && msSinceManualToggle > 15000 && d.fans.updated_at) {
       setFans((prev) => {
         const nextFanState = {
-          fan1: Boolean(d.fans.fan1),
           fan2: Boolean(d.fans.fan2),
           fan3: Boolean(d.fans.fan3),
           active_low: d.fans.active_low !== undefined ? Boolean(d.fans.active_low) : (prev.active_low ?? true),
@@ -250,8 +250,12 @@ export default function DataCollection() {
         mq2: calcRatio(sen.mq2, baselineData.mq2 || 380),
         mq135: calcRatio(sen.mq135, baselineData.mq135 || 380),
         mq8: calcRatio(sen.mq8, baselineData.mq8 || 380),
-        mics_co: sen.mics_co != null ? Number((sen.mics_co / 450).toFixed(3)) : 1.0,
-        no2: sen.no2 != null ? Number((sen.no2 / 450).toFixed(3)) : 1.0,
+        mics_co: sen.mics_co != null && baselineData.mics_co > 0
+          ? Number((sen.mics_co / baselineData.mics_co).toFixed(3))
+          : 1.0,
+        no2: sen.no2 != null && baselineData.no2 > 0
+          ? Number((sen.no2 / baselineData.no2).toFixed(3))
+          : 1.0,
       },
     ]);
   }, [liveTelemetry, baselineData, setFans, lastManualFanChangeRef]);
@@ -357,7 +361,7 @@ export default function DataCollection() {
     defaultOperatorName,
     handleCaptureBaseline,
     handleResetPeaks,
-    handleSetThreeFans,
+    handleSetFans,
     isSampling,
     lang,
     liveTelemetryRef,
@@ -535,10 +539,10 @@ export default function DataCollection() {
           </div>
         </div>
 
-        {/* Accordion 1: 3-Fan Relay Controller */}
+        {/* Accordion 1: 2-Fan Relay Controller */}
         <FanRelayAccordion
           fans={fans}
-          handleSetThreeFans={handleSetThreeFans}
+          handleSetFans={handleSetFans}
           isThai={isThai}
           isUpdatingFans={isUpdatingFans}
           setShowFanControls={setShowFanControls}

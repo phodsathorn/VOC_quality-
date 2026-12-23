@@ -12,7 +12,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
           {t('responseSlaTitle', 'Response Service Level Agreement (SLA)')}
         </h3>
         <p className="text-[13px] text-[#505f76] mt-1">
-          {t('responseSlaDesc', 'Specify response SLA target times before alarms escalate to plant supervisory management and emergency ventilation triggers.')}
+          {t('responseSlaDesc', 'Specify response SLA target times before alarms escalate via LINE OA / Email to supervisory staff.')}
         </p>
       </div>
 
@@ -46,7 +46,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
             </span>
           </div>
           <p className="text-[12px] text-[#505f76]">
-            {t('warningEscalateNote', 'If unresolved after 10 minutes, warnings dispatch reminders to the shift engineer.')}
+            {t('warningEscalateNote', `If unresolved after ${sla.warningMinutes} minutes, warnings dispatch LINE OA / Email escalation reminders.`)}
           </p>
         </div>
 
@@ -79,7 +79,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
             </span>
           </div>
           <p className="text-[12px] text-[#505f76]">
-            {t('criticalEscalateNote', 'If unacknowledged after 5 minutes, audible alarms trip and factory management is escalated.')}
+            {t('criticalEscalateNote', `If unacknowledged after ${sla.criticalMinutes} minutes, LINE OA / Email escalation alerts are dispatched to supervisors.`)}
           </p>
         </div>
       </div>

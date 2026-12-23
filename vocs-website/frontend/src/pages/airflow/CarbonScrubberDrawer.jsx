@@ -6,11 +6,34 @@ export default function CarbonScrubberDrawer({
   isOpen,
   onClose,
   mediaPercent = null,
+  filterData = null,
   lastUpdated = null,
 }) {
   const { isThai } = useLanguage();
 
   if (!isOpen) return null;
+
+  const pmStats = filterData?.pm_stats || null;
+  const hasPmData = Boolean(pmStats && pmStats.sample_count > 0);
+  const dpPa = filterData?.dp_pa ?? null;
+  const breakthrough = Boolean(filterData?.breakthrough_detected);
+
+  const sourceLabel = (() => {
+    switch (filterData?.data_source) {
+      case 'REAL_DP_PM_AND_CALENDAR':
+        return isThai ? 'คำนวณจาก ΔP + ฝุ่นสะสม PMS5003 + วันเปลี่ยนจริง' : 'Derived from ΔP + PMS5003 PM load + replacement date';
+      case 'REAL_DP_AND_CALENDAR':
+        return isThai ? 'คำนวณจาก ΔP + วันเปลี่ยนจริง' : 'Derived from ΔP + replacement date';
+      case 'REAL_PM_AND_CALENDAR':
+        return isThai ? 'ประมาณการจากฝุ่นสะสม PMS5003 + วันเปลี่ยนจริง' : 'Estimated from PMS5003 PM load + replacement date';
+      case 'CALENDAR_ONLY':
+        return isThai ? 'ประมาณการตามรอบปฏิทิน (รอข้อมูล PMS5003)' : 'Calendar estimate (awaiting PMS5003 readings)';
+      default:
+        return isThai
+          ? 'ยังไม่ได้บันทึกวันเปลี่ยนแผงกรอง — บันทึกได้ที่หน้าซ่อมบำรุง'
+          : 'No replacement date recorded — set on Maintenance page';
+    }
+  })();
 
   return (
     <>
@@ -27,11 +50,11 @@ export default function CarbonScrubberDrawer({
             </div>
             <div className="flex flex-col">
               <h2 className="text-[20px] font-bold text-[#131b2e] leading-tight">
-                {isThai ? 'โทรมาตรสครับเบอร์ถ่านกัมมันต์' : 'Carbon Scrubber Telemetry'}
+                {isThai ? 'สถานะแผงกรองใยแก้ว (Paint Arrestor)' : 'Fiberglass Paint Arrestor'}
               </h2>
               <span className="text-[12px] text-[#434655] mt-1 flex items-center gap-1.5 font-medium">
                 <span className="w-2 h-2 rounded-full bg-[#004ac6] inline-block" />
-                {isThai ? 'ชุดถ่านกัมมันต์สายที่ 01 • เรียลไทม์' : 'Adsorption Bed Line 01 • Real-time'}
+                {isThai ? 'แผงกรองฝุ่นละอองสี • ห้องพ่นสี 01' : 'Overspray Particulate Filter • Booth 01'}
               </span>
             </div>
           </div>
@@ -45,57 +68,81 @@ export default function CarbonScrubberDrawer({
         </div>
 
         {/* Telemetry Cards */}
-        <div className="p-8 flex-1 flex flex-col justify-around gap-8 my-4">
-          {/* Number 1: Differential Pressure (No physical ΔP sensor installed) */}
+        <div className="p-8 flex-1 flex flex-col justify-around gap-6 my-2">
+          {/* Card 1: Differential Pressure (ΔP) */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
-            <span className="text-[12px] font-semibold text-[#434655] uppercase tracking-widest mb-1">
-              {isThai ? 'แรงดันตกคร่อม' : 'Differential pressure'}
+            <span className="text-[12px] font-semibold text-[#434655] tracking-wider mb-1">
+              {isThai ? 'แรงดันตกคร่อมหน้า-หลังแผงกรอง (ΔP)' : 'Differential Pressure (ΔP)'}
             </span>
             <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-[54px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                —
+              <span className="text-[48px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+                {dpPa != null ? dpPa : '—'}
               </span>
-              <span className="text-[22px] font-medium text-[#434655]">Pa</span>
+              <span className="text-[20px] font-medium text-[#434655]">Pa</span>
             </div>
             <span className="text-[12px] text-[#505f76] font-medium mt-2">
-              {isThai ? 'ยังไม่ได้ติดตั้งเซนเซอร์วัดแรงดัน' : 'No differential pressure sensor installed'}
+              {dpPa != null
+                ? (isThai
+                  ? `เตือน ≥ ${filterData?.dp_warn_pa ?? 150} Pa · เปลี่ยน ≥ ${filterData?.dp_crit_pa ?? 250} Pa`
+                  : `Warn ≥ ${filterData?.dp_warn_pa ?? 150} Pa · Replace ≥ ${filterData?.dp_crit_pa ?? 250} Pa`)
+                : (isThai
+                  ? 'ยังไม่ได้ติดตั้งเซนเซอร์วัดแรงดัน ΔP (รองรับการพัฒนาต่อในอนาคต)'
+                  : 'No ΔP sensor installed (reserved for future expansion)')}
             </span>
           </div>
 
-          {/* Number 2: Efficiency (No dual-probe ΔVOC sensor installed) */}
+          {/* Card 2: Post-filter PM2.5 loading proxy from PMS5003 */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
-            <span className="text-[12px] font-semibold text-[#434655] uppercase tracking-widest mb-1">
-              {isThai ? 'ประสิทธิภาพการดูดซับ' : 'Efficiency'}
+            <span className="text-[12px] font-semibold text-[#434655] tracking-wider mb-1">
+              {isThai ? 'ฝุ่น PM2.5 เฉลี่ยหลังแผงกรอง (PMS5003)' : 'Post-Filter Avg PM2.5 (PMS5003)'}
             </span>
-            <div className="flex items-baseline gap-1 mt-1">
-              <span className="text-[54px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
-                —
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-[48px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+                {hasPmData && pmStats.avg_pm25 != null ? pmStats.avg_pm25 : '—'}
               </span>
-              <span className="text-[28px] font-semibold text-[#434655]">%</span>
+              <span className="text-[18px] font-medium text-[#434655]">µg/m³</span>
             </div>
             <span className="text-[12px] text-[#505f76] font-medium mt-2">
-              {isThai ? 'ไม่มีเซนเซอร์วัดขาเข้า/ขาออกแยกกัน' : 'Requires dual inlet/outlet VOC probes'}
+              {hasPmData
+                ? (isThai
+                  ? `สะสม ${pmStats.cumulative_pm25_ug_m3_h} µg/m³·ชม. (${pmStats.active_hours} ชม., ${pmStats.sample_count} เฟรม)`
+                  : `Cumulative ${pmStats.cumulative_pm25_ug_m3_h} µg/m³·h (${pmStats.active_hours}h, ${pmStats.sample_count} frames)`)
+                : (isThai
+                  ? 'รอข้อมูล PMS5003 นับตั้งแต่วันเปลี่ยนแผงกรองล่าสุด'
+                  : 'Awaiting PMS5003 readings since last filter replacement')}
             </span>
+            {breakthrough && (
+              <span className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
+                {isThai
+                  ? `⚠️ PM2.5 เฉลี่ย 24 ชม. (${pmStats?.recent_24h_pm25} µg/m³) สูงต่อเนื่อง — ควรตรวจการรั่ว/ทะลุ`
+                  : `⚠️ 24h avg PM2.5 (${pmStats?.recent_24h_pm25} µg/m³) elevated — inspect for breakthrough`}
+              </span>
+            )}
           </div>
 
-          {/* Number 3: Filter life (Real maintenance health index) */}
+          {/* Card 3: Fiberglass Filter Remaining Life */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
-            <span className="text-[12px] font-semibold text-[#434655] uppercase tracking-widest mb-1">
-              {isThai ? 'อายุการใช้งานชั้นถ่าน' : 'Filter life'}
+            <span className="text-[12px] font-semibold text-[#434655] tracking-wider mb-1">
+              {isThai ? 'อายุการใช้งานแผงกรองใยแก้ว' : 'Fiberglass Filter Life'}
             </span>
             <div className="flex items-baseline gap-1 mt-1">
-              <span className="text-[54px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
+              <span className="text-[48px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
                 {mediaPercent != null ? mediaPercent : '—'}
               </span>
               {mediaPercent != null && (
-                <span className="text-[28px] font-semibold text-[#434655]">%</span>
+                <span className="text-[24px] font-semibold text-[#434655]">%</span>
               )}
             </div>
-            <span className="text-[12px] text-[#434655] font-medium mt-2 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#505f76] inline-block" />
-              {mediaPercent != null
-                ? (isThai ? 'คำนวณจากข้อมูลซ่อมบำรุงจริง' : 'Derived from maintenance health index')
-                : (isThai ? 'ไม่มีข้อมูลอายุตัวกรอง' : 'Filter health data unavailable')}
+            {filterData?.configured && (
+              <span className="text-[12px] text-[#131b2e] font-semibold mt-1.5">
+                {isThai
+                  ? `เปลี่ยนล่าสุด: ${filterData.replacedDate || '—'} · คงเหลือ ~${filterData.rul ?? '—'} วัน (รอบ ${filterData.lifespan} วัน)`
+                  : `Replaced: ${filterData.replacedDate || '—'} · Est. ~${filterData.rul ?? '—'}d left (${filterData.lifespan}d cycle)`}
+              </span>
+            )}
+            <span className="text-[12px] text-[#434655] font-medium mt-1.5 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#505f76] inline-block shrink-0" />
+              {sourceLabel}
             </span>
           </div>
         </div>
@@ -119,4 +166,3 @@ export default function CarbonScrubberDrawer({
     </>
   );
 }
-

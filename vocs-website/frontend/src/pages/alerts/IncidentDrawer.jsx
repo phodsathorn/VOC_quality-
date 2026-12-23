@@ -131,7 +131,9 @@ export default function IncidentDrawer({
     const abs = Math.abs(Math.round(sec));
     const m = Math.floor(abs / 60);
     const s = abs % 60;
-    const str = m > 0 ? `${m}m ${s}s` : `${s}s`;
+    const str = isThai
+      ? (m > 0 ? `${m} นาที ${s} วินาที` : `${s} วินาที`)
+      : (m > 0 ? `${m}m ${s}s` : `${s}s`);
     if (sec < 0) return isThai ? `เกินกำหนด ${str}` : `Overdue ${str}`;
     return isThai ? `เหลือ ${str}` : `${str} left`;
   };
