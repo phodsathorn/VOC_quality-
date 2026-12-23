@@ -7,6 +7,7 @@ export default function TelemetryCard({
   handleExportCsv,
   handleFlag,
   handleRelabel,
+  isSampling,
   lang,
   pastSessions,
   setActiveTab,

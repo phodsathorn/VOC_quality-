@@ -510,6 +510,7 @@ export default function DataCollection() {
           handleExportCsv={handleExportCsv}
           handleFlag={handleFlag}
           handleRelabel={handleRelabel}
+          isSampling={isSampling}
           lang={lang}
           pastSessions={pastSessions}
           setActiveTab={setActiveTab}
