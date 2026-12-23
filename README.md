@@ -16,7 +16,7 @@
 ### ⚠️ ขอบเขตการควบคุม (Control Scope)
 
 - ระบบนี้เป็น **ระบบเฝ้าระวังและแจ้งเตือน** (Dashboard, Kiosk, LINE OA, Email) **ไม่ได้ต่อสายหรือสั่งงานพัดลมดูดอากาศ หรืออุปกรณ์ใด ๆ ของตู้พ่นสีโรงงาน**
-- พัดลมที่ระบบสั่งได้มีเพียง **พัดลมเล็ก 3 ตัวภายในกล่องตรวจวัด** (`GPIO 25 / 26 / 4`) ใช้ดูดตัวอย่าง ระบายห้องทดลอง และหมุนเวียนอากาศในกล่อง ปุ่ม Boost และ L1 Fail-safe มีผลกับพัดลมชุดนี้เท่านั้น
+- พัดลมที่ระบบสั่งได้มีเพียง **พัดลมเล็ก 2 ตัวของกล่องตรวจวัด** (`GPIO 26` เป่าออก, `GPIO 4` ดูดเข้า) ใช้ดูดตัวอย่างและระบายห้องทดลอง ปุ่ม Boost และ L1 Fail-safe มีผลกับพัดลมชุดนี้เท่านั้น
 - เมื่อค่าสูง ผู้ปฏิบัติงานต้องตรวจหรือเปิดพัดลมตู้ และออกจากพื้นที่เอง ตามขั้นตอนของโรงงาน
 - การเชื่อมสัญญาณเข้าวงจรพัดลมโรงงาน (เช่น Dry Contact) อยู่ใน Roadmap เท่านั้น และต้องได้รับอนุญาตจากโรงงาน ช่างไฟฟ้า และ จป. ก่อน
 
@@ -39,7 +39,7 @@
 
 | ชั้นระบบ (Layer) | เทคโนโลยีและไลบรารีหลัก | รายละเอียดการใช้งานในโปรเจกต์ |
 |---|---|---|
-| **Hardware (`PROTO` ปัจจุบัน)** | `ESP32-WROOM-32U` + เซนเซอร์ 8 ตัว + รีเลย์ 3 พัดลม | `MQ-2` (`GPIO 33`), `MQ-3` (`GPIO 36`), `MQ-8` (`GPIO 34`), `MQ-135` (`GPIO 39`) ผ่าน Divider `10kΩ/15kΩ`; `CCS811` (`I2C1: 21/22`); `MiCS-6814` ผ่าน `ADS1115` (`I2C2: 32/13`, Pull-up `100kΩ/10kΩ/100kΩ` + `A3=VDD`); `PMS5003` (`UART2: 16/17, SET=23`); `DHT22` (`GPIO 27`); พัดลม 3 ตัว (`GPIO 25, 26, 4`) |
+| **Hardware (`PROTO` ปัจจุบัน)** | `ESP32-WROOM-32U` + เซนเซอร์ 8 ตัว + รีเลย์ 2 พัดลม | `MQ-2` (`GPIO 33`), `MQ-3` (`GPIO 36`), `MQ-8` (`GPIO 34`), `MQ-135` (`GPIO 39`) ผ่าน Divider `10kΩ/15kΩ`; `CCS811` (`I2C1: 21/22`); `MiCS-6814` ผ่าน `ADS1115` (`I2C2: 32/13`, Pull-up `100kΩ/10kΩ/100kΩ` + `A3=VDD`); `PMS5003` (`UART2: 16/17, SET=23`); `DHT22` (`GPIO 27`); พัดลม 2 ตัว (`GPIO 26, 4`) |
 | **Hardware (`Rev A` อัปเกรด)** | `ESP32-S3` (หรือ `WROOM-32U`) + ดิจิทัลโมดูลเกรดอุตสาหกรรม | `BME690` + `SPS30` + `SCD41` (NDIR CO₂) + `SHT41-F` + `MiCS-6814/ADS1115` + `TCA9548A` (I2C Mux) + `INA226` + `MOSFET LR7843` + `Mini560 5V/3.3V` (ดู [`docs/product/upgrade_VOC_box.md`](docs/product/upgrade_VOC_box.md)) |
 | **Firmware & Edge AI** | C++17 (Arduino / ESP-IDF APIs) | `voc_esp32.ino` (`v1.3.0`): `analogReadMilliVolts()` ชดเชย eFuse, `ADS1115 GAIN_ONE`, Staggered Soft-Start พัดลม, TLS Root CA Verification สำหรับ Cloud OTA + Rollback, Offline Ring Buffer และ L1 Fail-safe *(ยังไม่มีโมเดล ML รันบนชิป)* |
 | **Backend & Database** | Python 3.9+, FastAPI, Uvicorn, PostgreSQL 16 (`asyncpg`), Pydantic v2 | RESTful Telemetry Ingestion (`/api/ingest`), JWT RBAC 4 บทบาท, Auto SQL Migrator (`migrations/`), SLA Alert Watchdog, LINE Messaging API Webhook, Excel (`openpyxl`) & ML CSV Exporter แบบ Zero-Hardcode |
@@ -105,7 +105,7 @@
 | **History & Export** | `/history` | ทุกบทบาท | ค้นหาข้อมูลย้อนหลังรายชั่วโมง/รายวันตามกล่องและช่วงวันที่ พร้อมปุ่ม Export CSV |
 | **Maintenance** | `/maintenance` | Engineer, Admin | คำนวณดัชนีสุขภาพเซนเซอร์ (Health Index 0–100%), อายุฟิลเตอร์สะสม (Virtual PM Proxy), สั่งสอบเทียบ Zero-Air Baseline และบันทึกงานซ่อมบำรุง |
 | **Devices & OTA** | `/devices` | Engineer, Admin | ทะเบียนกล่องตรวจวัด, สถานะ Online/Offline, ชั่วโมงทำงานรายหัววัด (`sensor_runtime`), และจัดการอัปเดตเฟิร์มแวร์ Cloud TLS OTA |
-| **Data Collection** | `/data-collection` | Engineer, Admin | แผงควบคุมพัดลม 3 ตัว (4 สเตจตามใบงาน 25 นาที), แสดงค่าความต้านทานจริง $R_s$ (`kΩ`) และ $R_s/R_0$ สด, สร้าง Session เก็บข้อมูลพร้อมปริมาตรสาร |
+| **Data Collection** | `/data-collection` | Engineer, Admin | แผงควบคุมพัดลม 2 ตัว (4 สเตจตามใบงาน 25 นาที), แสดงค่าความต้านทานจริง $R_s$ (`kΩ`) และ $R_s/R_0$ สด, สร้าง Session เก็บข้อมูลพร้อมปริมาตรสาร |
 | **Experiment Tables** | `/experiment-tables` | ทุกบทบาท (แก้ไขได้เฉพาะ Eng/Admin) | สมุดตารางบันทึกผลการทดลอง 12 หน้า (5 ชีตมาตรฐาน) คำนวณจากข้อมูลจริง 100% (Zero-Hardcode) พร้อมปุ่มส่งออก `.xlsx` และ ML CSV |
 | **Settings** | `/settings` | Admin เท่านั้น | ตั้งค่าเกณฑ์ Warning/Critical รายโซน, จัดการบัญชีผู้ใช้ RBAC, และตั้งค่าช่องทางแจ้งเตือน (พร้อม Mask ค่า Secret อัตโนมัติ) |
 
@@ -158,7 +158,7 @@ paper_sensor_VOC/
 │   │   └── tests/                   # ชุดทดสอบเฟิร์มแวร์ C++17 บนคอมพิวเตอร์ (logic 128 + edge model 113 checks)
 │   ├── pcb/                         # แบบร่างสถาปัตยกรรม PCB Backplane รุ่น 2 (Rev A JST-XH)
 │   ├── validation/                  # ข้อมูลจำเพาะเซนเซอร์ Datasheet และกฎตรวจจับความผิดปกติของสัญญาณ
-│   └── wiring/                      # ผังการต่อสายวงจร Dual I2C, พัดลม 3 ตัว และตัวต้านทาน Pull-up
+│   └── wiring/                      # ผังการต่อสายวงจร Dual I2C, พัดลม 2 ตัว และตัวต้านทาน Pull-up
 ├── logbook/                         # บันทึกประวัติการพัฒนา ข้อผิดพลาด และการแก้ไขตามลำดับเวลา
 └── vocs-website/
     ├── backend/                     # FastAPI Server, core/ services/ routers/ (แยกจาก main.py), SQL Migrations (001–009, schema อยู่ที่นี่ที่เดียว) & Unit Tests (69 tests)
