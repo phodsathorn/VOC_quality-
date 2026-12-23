@@ -40,7 +40,6 @@ class IngestPayload(BaseModel):
     pm10: Optional[float] = None
     tvoc: Optional[float] = None
     eco2: Optional[float] = None
-    fan1: Optional[bool] = None
     fan2: Optional[bool] = None
     fan3: Optional[bool] = None
     mq2: Optional[int] = None
@@ -429,7 +428,7 @@ async def ingest_reading(payload: IngestPayload, request: Request):
             except Exception:
                 pass
 
-    # 7. Sync PM10, Ratiometric mics_vdd & 3-Fan State (GPIO 25, GPIO 26, GPIO 4)
+    # 7. Sync PM10, Ratiometric mics_vdd & Fan State (GPIO 26, GPIO 4)
     if payload.box_id not in _box_experiment_extras:
         _box_experiment_extras[payload.box_id] = {"pm10": None, "mics_vdd": None, "hw_rev": "PROTO"}
     if payload.pm10 is not None and payload.pm10 >= 0:
@@ -442,10 +441,8 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     fan_state_entry = _box_fan_states.get(payload.box_id)
     if not fan_state_entry:
         fan_state_entry = {
-            "fan1": False,
             "fan2": False,
             "fan3": False,
-            "fan1_pin": 25,
             "fan2_pin": 26,
             "fan3_pin": 4,
             "auto_mode": False,
@@ -459,7 +456,6 @@ async def ingest_reading(payload: IngestPayload, request: Request):
 
     fan_control_resp = {
         "apply": False,
-        "fan1": fan_state_entry["fan1"],
         "fan2": fan_state_entry["fan2"],
         "fan3": fan_state_entry["fan3"],
         "auto_mode": fan_state_entry["auto_mode"],
@@ -487,21 +483,18 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         # ซิ้งสถานะพัดลมบนเว็บให้ตรงกับฮาร์ดแวร์จริงจาก ESP32 เสมอ (เว้นช่วง 6 วิหลังส่งคำสั่งจากเว็บเพื่อรอ ESP32 ทำงาน)
         delivered_ts = float(fan_state_entry.get("delivered_ts") or 0)
         if (now_ts - delivered_ts) > 6.0 and (
-            payload.fan1 is not None or payload.fan2 is not None or payload.fan3 is not None
+            payload.fan2 is not None or payload.fan3 is not None
         ):
-            new_f1 = bool(payload.fan1) if payload.fan1 is not None else bool(fan_state_entry.get("fan1", False))
             new_f2 = bool(payload.fan2) if payload.fan2 is not None else bool(fan_state_entry.get("fan2", False))
             new_f3 = bool(payload.fan3) if payload.fan3 is not None else bool(fan_state_entry.get("fan3", False))
             changed = (
-                new_f1 != bool(fan_state_entry.get("fan1", False))
-                or new_f2 != bool(fan_state_entry.get("fan2", False))
+                new_f2 != bool(fan_state_entry.get("fan2", False))
                 or new_f3 != bool(fan_state_entry.get("fan3", False))
             )
             if changed:
-                fan_state_entry["fan1"] = new_f1
                 fan_state_entry["fan2"] = new_f2
                 fan_state_entry["fan3"] = new_f3
-                fan_state_entry["preset"] = "HARDWARE_SYNC" if (new_f1 or new_f2 or new_f3) else "STAGE1_BASELINE_OFF"
+                fan_state_entry["preset"] = "HARDWARE_SYNC" if (new_f2 or new_f3) else "STAGE1_BASELINE_OFF"
                 fan_state_entry["updated_at"] = datetime.now(timezone.utc).isoformat()
                 _dashboard_cache.clear()
                 if pool:

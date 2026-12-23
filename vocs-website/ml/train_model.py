@@ -71,6 +71,8 @@ LABEL_MAP = {
     "ethanol": "ETHANOL",
     "ambient": "AMBIENT",
     "thinner": "THINNER",
+    "turpentine": "TURPENTINE",
+    "น้ำมันสน": "TURPENTINE",
     "acetone": "ACETONE",
     "ipa": "IPA",
     "ammonia": "AMMONIA",

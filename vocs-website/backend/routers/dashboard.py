@@ -10,9 +10,14 @@ from fastapi import APIRouter, HTTPException
 from model_loader import is_loaded
 from typing import Optional
 from core.config import DEVICE_OFFLINE_THRESHOLD_SEC, THRESHOLDS
-from core.state import _box_experiment_extras, _box_fan_states, _dashboard_cache, get_experiment_mute_state
+from core.state import _box_experiment_extras, _box_fan_states, _dashboard_cache, clean_fan_state, get_experiment_mute_state
 from routers.devices import _sensor_health, get_devices
-from services.maintenance_view import _calculate_maintenance_view
+from services.maintenance_view import (
+    _calculate_maintenance_view,
+    fetch_filter_pm_stats,
+    fetch_sensor_runtime_hours,
+)
+from core.state import _MAINTENANCE_STATE
 from services.system_config import _sync_system_config_from_db
 
 router = APIRouter()
@@ -305,7 +310,8 @@ async def get_dashboard_latest(
     try:
         fan_db_row = await pool.fetchrow("SELECT state FROM maintenance_state WHERE key = $1", f"fans:{box_id}")
         if fan_db_row and fan_db_row["state"]:
-            _box_fan_states[box_id] = json.loads(fan_db_row["state"]) if isinstance(fan_db_row["state"], str) else dict(fan_db_row["state"])
+            fan_db_state = json.loads(fan_db_row["state"]) if isinstance(fan_db_row["state"], str) else dict(fan_db_row["state"])
+            _box_fan_states[box_id] = clean_fan_state(fan_db_state)
     except Exception:
         pass
 
@@ -374,7 +380,27 @@ async def get_dashboard_latest(
     if include_devices:
         result["devices"] = devices_list
     if include_maintenance:
-        result["maintenance"] = _calculate_maintenance_view()
+        try:
+            m_rows = await pool.fetch("SELECT key, state FROM maintenance_state WHERE key IN ('sensors', 'filter')")
+            for mr in m_rows:
+                raw = mr["state"]
+                parsed = json.loads(raw) if isinstance(raw, str) else dict(raw)
+                if mr["key"] == "sensors" and isinstance(parsed, dict):
+                    _MAINTENANCE_STATE["sensors"].update(parsed)
+                elif mr["key"] == "filter" and isinstance(parsed, dict):
+                    _MAINTENANCE_STATE["filter"].update(parsed)
+        except Exception:
+            pass
+        pm_stats = await fetch_filter_pm_stats(
+            pool,
+            box_id=box_id,
+            replaced_date=_MAINTENANCE_STATE["filter"].get("replacedDate"),
+        )
+        runtime_hours = await fetch_sensor_runtime_hours(pool, box_id=box_id)
+        result["maintenance"] = _calculate_maintenance_view(
+            pm_stats=pm_stats,
+            runtime_hours=runtime_hours,
+        )
 
     _dashboard_cache[cache_key] = (now, result)
     return result

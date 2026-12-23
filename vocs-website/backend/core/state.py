@@ -259,13 +259,11 @@ _METRICS = {
 _in_memory_device_commands: list[dict] = []
 
 
-# สถานะพัดลม 3 ตัว (GPIO 25, GPIO 26, GPIO 4) และข้อมูลเสริมสำหรับการทดลอง
+# สถานะช่องพัดลมและข้อมูลเสริมสำหรับการทดลอง (2 ตัว)
 _box_fan_states: dict = {
     "BOX-001": {
-        "fan1": False,       # พัดลมตัวที่ 1 (IN1 - GPIO 25): เริ่มต้นปิด
-        "fan2": False,       # พัดลมตัวที่ 2 (IN2 - GPIO 26): เริ่มต้นปิด
-        "fan3": False,       # พัดลมตัวที่ 3 (IN3 - GPIO 4): เริ่มต้นปิด
-        "fan1_pin": 25,
+        "fan2": False,       # พัดลมตัวที่ 2 (IN2 - GPIO 26): Chamber 2 เป่าออก
+        "fan3": False,       # พัดลมตัวที่ 3 (IN3 - GPIO 4): Chamber 2 ดูดเข้า
         "fan2_pin": 26,
         "fan3_pin": 4,
         "auto_mode": False,
@@ -276,6 +274,13 @@ _box_fan_states: dict = {
         "updated_at": None,
     }
 }
+
+
+def clean_fan_state(state: dict) -> dict:
+    """Drop the removed Chamber 1 fan from a state stored before 2026-12-23."""
+    return {k: v for k, v in state.items() if k not in ("fan1", "fan1_pin")}
+
+
 _box_experiment_extras: dict = {
     "BOX-001": {
         "pm10": None,
@@ -296,16 +301,26 @@ _alcohol_confirmations: dict = defaultdict(int)
 # ==================================================================
 _MAINTENANCE_STATE = {
     "sensors": {
-        "mq2":    {"age": 180, "drift": 0.12, "noise": 0.08, "lastCalDaysAgo": 70},
-        "mq3":    {"age": 210, "drift": 0.18, "noise": 0.10, "lastCalDaysAgo": 85},
-        "mq8":    {"age": 95,  "drift": 0.06, "noise": 0.05, "lastCalDaysAgo": 30},
-        "mq135":  {"age": 320, "drift": 0.28, "noise": 0.16, "lastCalDaysAgo": 110},
-        "ccs811": {"age": 60,  "drift": 0.04, "noise": 0.03, "lastCalDaysAgo": 25},
-        "mics":   {"age": 145, "drift": 0.11, "noise": 0.07, "lastCalDaysAgo": 50},
-        "pms":    {"age": 400, "drift": 0.22, "noise": 0.12, "lastCalDaysAgo": 140},
-        "dht22":  {"age": 30,  "drift": 0.02, "noise": 0.01, "lastCalDaysAgo": 15},
+        sid: {
+            "age": None,
+            "drift": None,
+            "noise": None,
+            "lastCalDaysAgo": None,
+            "lastCalDate": None,
+            "lastCalibratedBy": None,
+            "lastStandard": None,
+        }
+        for sid in ("mq2", "mq3", "mq8", "mq135", "ccs811", "mics", "pms", "dht22")
     },
-    "filter": {"age": 95, "replacedDate": None},
+    "filter": {
+        "type": "fiberglass_paint_arrestor",
+        "age": None,
+        "replacedDate": None,
+        "lifespan_days": 60,
+        "pm_budget_ug_m3_h": 12000.0,
+        "dp_warn_pa": 150.0,
+        "dp_crit_pa": 250.0,
+    },
 }
 
 SENSOR_SPECS = {

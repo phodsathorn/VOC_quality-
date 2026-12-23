@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from typing import Optional
 from core.config import DEVICE_OFFLINE_THRESHOLD_SEC, IS_PRODUCTION
 from core.security import _verify_device_auth, get_current_user, get_current_user_optional, get_password_hash, record_audit_event, require_box_access, require_roles
-from core.state import _box_experiment_extras, _box_fan_states, _dashboard_cache, _in_memory_device_commands
+from core.state import _box_experiment_extras, _box_fan_states, _dashboard_cache, _in_memory_device_commands, clean_fan_state
 
 router = APIRouter()
 
@@ -211,8 +211,7 @@ class FanBoostBody(BaseModel):
     action: str = "FAN_BOOST"
 
 
-class ThreeFanControlBody(BaseModel):
-    fan1: bool = False
+class FanControlBody(BaseModel):
     fan2: bool = False
     fan3: bool = False
     auto_mode: bool = False
@@ -221,23 +220,21 @@ class ThreeFanControlBody(BaseModel):
 
 
 @router.get("/api/devices/{box_id}/fans")
-async def get_device_three_fans(box_id: str):
-    """ดึงสถานะพัดลมทั้ง 3 ตัว (GPIO 25, GPIO 26, GPIO 4) สำหรับมอนิเตอร์บนหน้าเว็บ"""
+async def get_device_fans(box_id: str):
+    """ดึงสถานะช่องพัดลม (GPIO 26 เป่าออก, GPIO 4 ดูดเข้า) สำหรับมอนิเตอร์บนหน้าเว็บ"""
     pool = await get_pool()
     if pool:
         try:
             row = await pool.fetchrow("SELECT state FROM maintenance_state WHERE key = $1", f"fans:{box_id}")
             if row and row["state"]:
                 db_state = json.loads(row["state"]) if isinstance(row["state"], str) else dict(row["state"])
-                _box_fan_states[box_id] = db_state
+                _box_fan_states[box_id] = clean_fan_state(db_state)
         except Exception:
             pass
 
     state = _box_fan_states.get(box_id) or {
-        "fan1": False,
         "fan2": False,
         "fan3": False,
-        "fan1_pin": 25,
         "fan2_pin": 26,
         "fan3_pin": 4,
         "auto_mode": False,
@@ -255,14 +252,14 @@ async def get_device_three_fans(box_id: str):
 
 
 @router.post("/api/devices/{box_id}/fans")
-async def set_device_three_fans(
+async def set_device_fans(
     box_id: str,
-    body: ThreeFanControlBody,
+    body: FanControlBody,
     request: Request,
     current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
 ):
     """
-    สั่งเปิด-ปิดพัดลมทั้ง 3 ตัว (Fan 1: GPIO 25, Fan 2: GPIO 26, Fan 3: GPIO 4) ผ่านหน้าเว็บ
+    สั่งเปิด-ปิดพัดลม 2 ตัว (Fan 2: GPIO 26 เป่าออก, Fan 3: GPIO 4 ดูดเข้า) ผ่านหน้าเว็บ
     บันทึกสถานะลงฐานข้อมูล PostgreSQL ถาวร (ไม่รีเซ็ตเมื่อรีเฟรชหน้าเว็บหรือรีสตาร์ตเซิร์ฟเวอร์)
     และส่งคำสั่งไปยัง ESP32 ทั้งทาง /api/ingest Piggyback (ภายใน 1-3 วินาที) และ /api/device-command
     """
@@ -270,7 +267,6 @@ async def set_device_three_fans(
 
     action = "FAN_NORMAL" if body.auto_mode else "SET_FANS"
     cmd_payload = {
-        "fan1": bool(body.fan1),
         "fan2": bool(body.fan2),
         "fan3": bool(body.fan3),
         "auto_mode": bool(body.auto_mode),
@@ -311,10 +307,8 @@ async def set_device_three_fans(
     now_iso = datetime.now(timezone.utc).isoformat()
     prev_active_low = _box_fan_states.get(box_id, {}).get("active_low", True)
     _box_fan_states[box_id] = {
-        "fan1": bool(body.fan1),
         "fan2": bool(body.fan2),
         "fan3": bool(body.fan3),
-        "fan1_pin": 25,
         "fan2_pin": 26,
         "fan3_pin": 4,
         "auto_mode": bool(body.auto_mode),
@@ -355,7 +349,7 @@ async def trigger_device_fan_boost(
     current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
 ):
     """
-    Queue a fan boost (or normal return) for the sensor box's own 3 small fans.
+    Queue a fan boost (or normal return) for the sensor box's own 2 small fans.
     This does NOT control the factory spray-booth fan; the system only alerts about it.
     ESP32 polls /api/device-command and executes GPIO relay actuation.
     """

@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 os.environ["ENVIRONMENT"] = "development"
 
 import db
+from core.state import _box_fan_states, clean_fan_state
+from routers.ingest import IngestPayload
 from main import app, _in_memory_alerts, _SYSTEM_CONFIG_STATE
 from tests.asgi_client import ASGIClient
 
@@ -139,6 +141,28 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         op_tok = await self._login("operator", "operator1234")
         self.client.set_auth_token(op_tok)
         self.assertEqual((await self.client.post("/api/devices/BOX-001/fans", json_body=payload)).status, 200)
+
+    async def test_04b_removed_chamber1_fan_is_never_commanded_on(self):
+        """The Chamber 1 fan was removed: a request from an old web page is ignored and never stored."""
+        op_tok = await self._login("operator", "operator1234")
+        self.client.set_auth_token(op_tok)
+        res = await self.client.post(
+            "/api/devices/BOX-001/fans",
+            json_body={"fan1": True, "fan2": True, "fan3": True, "preset": "STAGE4_PURGE_ALL"},
+        )
+        self.assertEqual(res.status, 200)
+        fans = res.json["fans"]
+        self.assertEqual((fans["fan2"], fans["fan3"]), (True, True))
+        self.assertNotIn("fan1", fans)
+        self.assertNotIn("fan1_pin", fans)
+        self.assertNotIn("fan1", _box_fan_states["BOX-001"])
+
+    def test_04c_old_fan1_fields_are_ignored(self):
+        """Firmware up to 1.4.2 still sends fan1, and older stored states still contain it."""
+        frame = IngestPayload(box_id="BOX-001", fan1=True, fan2=True, fan3=False)
+        self.assertFalse(hasattr(frame, "fan1"))
+        self.assertEqual((frame.fan2, frame.fan3), (True, False))
+        self.assertEqual(clean_fan_state({"fan1": True, "fan1_pin": 25, "fan2": True}), {"fan2": True})
 
     async def test_05_ota_path_traversal_rejected_400(self):
         """OTA rollback and verify-signature reject path traversal payloads with HTTP 400."""

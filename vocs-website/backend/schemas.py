@@ -17,3 +17,4 @@ class WorkOrderCreateRequest(BaseModel):
     assignee: Optional[str] = None
     due_date: Optional[str] = None
     priority: Optional[str] = None
+    status: Optional[str] = None

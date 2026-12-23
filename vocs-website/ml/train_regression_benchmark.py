@@ -63,13 +63,16 @@ ADS1115_RIN_OHMS = 6000000.0  # 6.0 MΩ @ GAIN_ONE (±4.096V)
 DEFAULT_VDD_MV = 3300.0
 R_GAS_L_ATM_MOL_K = 0.082057
 
-TARGET_NAMES = ["ALCOHOL_PPM", "THINNER_PPM", "AMMONIA_PPM", "POWDER_PM_UGM3"]
+# น้ำมันสนต่อท้ายเสมอ เพื่อให้ลำดับ output 4 ตัวแรกตรงกับโมเดลและ header ที่สร้างไว้ก่อนหน้า
+TARGET_NAMES = ["ALCOHOL_PPM", "THINNER_PPM", "AMMONIA_PPM", "POWDER_PM_UGM3", "TURPENTINE_PPM"]
 
 CHEMICAL_SPECS = {
     "ALCOHOL": {"rho_g_ml": 0.885, "purity": 0.70, "mw": 46.07, "target_idx": 0},
     "ETHANOL": {"rho_g_ml": 0.885, "purity": 0.70, "mw": 46.07, "target_idx": 0},
     "THINNER": {"rho_g_ml": 0.867, "purity": 1.00, "mw": 92.14, "target_idx": 1},
     "AMMONIA": {"rho_g_ml": 0.960, "purity": 0.10, "mw": 17.03, "target_idx": 2},
+    # ความถ่วงจำเพาะ 0.86, MW ~136 (C10H16) จาก NIOSH Pocket Guide npgd0648; purity 100% เป็นค่าสมมติ
+    "TURPENTINE": {"rho_g_ml": 0.860, "purity": 1.00, "mw": 136.0, "target_idx": 4},
 }
 
 
@@ -125,15 +128,17 @@ def compute_ideal_gas_ppm(
 # ======================================================================
 def build_multi_output_targets(df: pd.DataFrame, default_chamber_l: float = 20.0) -> np.ndarray:
     """
-    สร้างเมทริกซ์เป้าหมาย Y ขนาด (N, 4):
-    [ALCOHOL_PPM, THINNER_PPM, AMMONIA_PPM, POWDER_PM_UGM3]
+    สร้างเมทริกซ์เป้าหมาย Y ขนาด (N, 5):
+    [ALCOHOL_PPM, THINNER_PPM, AMMONIA_PPM, POWDER_PM_UGM3, TURPENTINE_PPM]
     """
-    y = np.zeros((len(df), 4), dtype=np.float64)
+    y = np.zeros((len(df), len(TARGET_NAMES)), dtype=np.float64)
 
-    # หากชุดข้อมูลมีคอลัมน์เป้าหมายแยกไว้แล้ว ใช้โดยตรง
-    if all(col.lower() in [c.lower() for c in df.columns] for col in TARGET_NAMES):
+    # หากชุดข้อมูลมีคอลัมน์เป้าหมายแยกไว้แล้ว ใช้โดยตรง (ไฟล์เก่ามี 4 คอลัมน์ ไม่มี TURPENTINE_PPM -> เป็น 0)
+    if all(col.lower() in [c.lower() for c in df.columns] for col in TARGET_NAMES[:4]):
         col_map = {c.lower(): c for c in df.columns}
         for idx, t_name in enumerate(TARGET_NAMES):
+            if t_name.lower() not in col_map:
+                continue
             y[:, idx] = pd.to_numeric(df[col_map[t_name.lower()]], errors="coerce").fillna(0.0).to_numpy()
         return np.maximum(y, 0.0)
 
@@ -147,6 +152,7 @@ def build_multi_output_targets(df: pd.DataFrame, default_chamber_l: float = 20.0
                 y[pos, 1] = float(tc.get("THINNER", tc.get("THINNER_PPM", 0.0)) or 0.0)
                 y[pos, 2] = float(tc.get("AMMONIA", tc.get("AMMONIA_PPM", 0.0)) or 0.0)
                 y[pos, 3] = float(tc.get("POWDER_PM", tc.get("POWDER_PM_UGM3", 0.0)) or 0.0)
+                y[pos, 4] = float(tc.get("TURPENTINE", tc.get("TURPENTINE_PPM", 0.0)) or 0.0)
                 continue
             except Exception:
                 pass
