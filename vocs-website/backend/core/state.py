@@ -292,6 +292,8 @@ _dashboard_cache = {}
 
 # เก็บเวลาล่าสุดที่ยิง alert แต่ละประเภทเพื่อทำ Cooldown
 _last_alert_time: dict = {}
+# (box_id, field, เงื่อนไข) -> (เวลาเริ่มเข้าเงื่อนไข, เวลาเฟรมล่าสุด) สำหรับ duration ของ alert
+_alert_condition_since: dict = {}
 _alcohol_confirmations: dict = defaultdict(int)
 
 

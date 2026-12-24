@@ -11,9 +11,9 @@ from fastapi.responses import JSONResponse
 from model_loader import predict
 from pydantic import BaseModel
 from typing import Optional
-from core.config import ENVIRONMENT, THRESHOLDS
+from core.config import DEVICE_OFFLINE_THRESHOLD_SEC, ENVIRONMENT, THRESHOLDS
 from core.security import RATE_LIMIT_RPS, _check_rate_limit, _verify_device_auth
-from core.state import _alcohol_confirmations, _box_experiment_extras, _box_fan_states, _dashboard_cache, _last_alert_time, is_experiment_alert_muted
+from core.state import _alcohol_confirmations, _alert_condition_since, _box_experiment_extras, _box_fan_states, _dashboard_cache, _last_alert_time, is_experiment_alert_muted
 from services.ota_store import OTA_BIN_PATH, _load_ota_meta
 
 router = APIRouter()
@@ -73,6 +73,33 @@ def _mq3_quality(payload: IngestPayload) -> tuple[bool, str]:
         return False, "MQ-3 ยังไม่ผ่านเวลา preheat 48 ชั่วโมงตาม datasheet"
     return True, "ok"
 
+OPEN_ALERT_STATUSES = "('Active', 'Acknowledged', 'In progress')"
+
+
+def _held_for(key: tuple, condition: bool, duration: float, now: float) -> bool:
+    """True เมื่อเงื่อนไขเป็นจริงต่อเนื่องครบ duration วินาที
+
+    เฟรมที่ไม่เข้าเงื่อนไข หรือช่วงที่ข้อมูลขาดหาย จะเริ่มนับใหม่
+    """
+    if not condition:
+        _alert_condition_since.pop(key, None)
+        return False
+    started, last_seen = _alert_condition_since.get(key, (now, now))
+    if now - last_seen > DEVICE_OFFLINE_THRESHOLD_SEC:
+        started = now
+    _alert_condition_since[key] = (started, now)
+    return now - started >= duration
+
+
+def _threshold_message(field: str, level: str, is_inverse: bool, val, limit) -> str:
+    """ช่องที่แรงดันลดเมื่อก๊าซเพิ่ม (CO, NH3) ต้องบอกว่าค่าต่ำกว่าเกณฑ์"""
+    if is_inverse:
+        text = "ต่ำกว่าเกณฑ์วิกฤต" if level == "Critical" else "ต่ำกว่าเกณฑ์เตือน"
+    else:
+        text = "สูงเกินวิกฤต" if level == "Critical" else "สูงเกินปกติ"
+    return f"{field.upper()} {text}: {val} (เกณฑ์ {limit})"
+
+
 async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_result: dict):
     """สร้าง Alert อัตโนมัติ พร้อมระบบป้องกันการเด้งรัว (Deduplication + Escalation + Hysteresis Auto-Resolve)"""
     now = time.monotonic()
@@ -103,31 +130,43 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
             recovery_limit = (limits["warn"] - 5.0) if field == "pm25" else (limits["warn"] * 0.9)
             is_recovered = val < recovery_limit
 
-        if is_crit or is_warn:
-            # เช็คว่ามี Active Alert ของเรื่องนี้อยู่แล้วหรือไม่
-            active_alert = await pool.fetchrow(
-                "SELECT id, level FROM alerts WHERE box_id = $1 AND status = 'Active' AND message LIKE $2 ORDER BY id DESC LIMIT 1",
+        # ใช้ duration กับ alert บนเว็บเท่านั้น ระบบพัดลม L1 บนบอร์ดตัดสินใจเองและไม่รอส่วนนี้
+        duration = float(limits.get("duration") or 0)
+        crit_held = _held_for((box_id, field, "crit"), is_crit, duration, now)
+        warn_held = _held_for((box_id, field, "warn"), is_crit or is_warn, duration, now)
+        recovered_held = _held_for((box_id, field, "ok"), is_recovered, duration, now)
+
+        if warn_held:
+            # รวมรายการที่รับทราบแล้ว เพื่อไม่ให้สร้างแถวใหม่ซ้ำขณะที่ค่ายังไม่กลับเป็นปกติ
+            open_alert = await pool.fetchrow(
+                f"SELECT id, level, status FROM alerts WHERE box_id = $1 AND status IN {OPEN_ALERT_STATUSES} "
+                "AND message LIKE $2 ORDER BY (level = 'Critical') DESC, id DESC LIMIT 1",
                 box_id, field_prefix
             )
 
-            level = "Critical" if is_crit else "Warning"
-            status_text = "สูงเกินวิกฤต" if level == "Critical" else "สูงเกินปกติ"
-            limit_val = limits["critical"] if level == "Critical" else limits["warn"]
-            msg = f"{field.upper()} {status_text}: {val} (เกณฑ์ {limit_val})"
+            level = "Critical" if crit_held else "Warning"
+            msg = _threshold_message(
+                field, level, is_inverse, val, limits["critical"] if crit_held else limits["warn"]
+            )
 
-            if active_alert:
-                # ถ้าระดับรุนแรงขึ้นจาก Warning เป็น Critical ให้อัปเกรด Alert เดิม ไม่สร้างแถวใหม่ซ้ำซ้อน
-                if active_alert.get("level") == "Warning" and level == "Critical":
+            is_escalation = False
+            if open_alert:
+                is_escalation = open_alert.get("level") == "Warning" and level == "Critical"
+                if not is_escalation:
+                    # ถ้าระดับเดิมหรือต่ำกว่า ไม่ต้องสร้างใหม่
+                    continue
+                if open_alert.get("status") == "Active":
+                    # ยังไม่มีใครรับทราบ: อัปเกรดแถวเดิม
                     await pool.execute(
                         "UPDATE alerts SET level = $1, message = $2 WHERE id = $3",
-                        level, msg, active_alert["id"]
+                        level, msg, open_alert["id"]
                     )
                     _last_alert_time[key] = now
-                # ถ้าระดับเดิมหรือต่ำกว่า ไม่ต้องสร้างใหม่
-                continue
+                    continue
+                # รับทราบแค่ระดับเตือน: ระดับวิกฤตต้องแจ้งเป็นรายการใหม่
 
-            # เช็ค Cooldown ป้องกันยิงถี่เกินไป (อย่างน้อย 60 วินาที)
-            if now - _last_alert_time.get(key, 0) < 60:
+            # เช็ค Cooldown ป้องกันยิงถี่เกินไป (อย่างน้อย 60 วินาที) ยกเว้นความรุนแรงเพิ่มขึ้น
+            if not is_escalation and key in _last_alert_time and now - _last_alert_time[key] < 60:
                 continue
 
             sla_interval = "5 minutes" if level in ("Critical", "High") else "10 minutes"
@@ -140,17 +179,18 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
             )
             _last_alert_time[key] = now
 
-        elif is_recovered:
-            # เมื่อค่ากลับมาเป็นปกติจริงๆ (ต่ำกว่า recovery deadband) ให้ Auto-resolve alert เดิมที่เป็น Active ทันที
+        elif recovered_held:
+            # ค่ากลับเป็นปกติต่อเนื่องครบ duration: ปิดทุกรายการที่ยังเปิดอยู่ รวมที่รับทราบแล้ว
             await pool.execute(
-                "UPDATE alerts SET status = 'Resolved', resolved_at = NOW(), resolved_by = 'Auto-Recovery Engine' WHERE box_id = $1 AND status = 'Active' AND message LIKE $2",
+                "UPDATE alerts SET status = 'Resolved', resolved_at = NOW(), resolved_by = 'Auto-Recovery Engine' "
+                f"WHERE box_id = $1 AND status IN {OPEN_ALERT_STATUSES} AND message LIKE $2",
                 box_id, field_prefix
             )
 
     # 2) AI-based alert — เมื่อตรวจพบสารอันตราย
     ai_key = (box_id, "AI")
     active_ai = await pool.fetchrow(
-        "SELECT id FROM alerts WHERE box_id = $1 AND status = 'Active' AND message LIKE 'AI%' ORDER BY id DESC LIMIT 1",
+        f"SELECT id FROM alerts WHERE box_id = $1 AND status IN {OPEN_ALERT_STATUSES} AND message LIKE 'AI%' ORDER BY id DESC LIMIT 1",
         box_id
     )
 

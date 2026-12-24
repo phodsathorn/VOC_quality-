@@ -219,6 +219,61 @@ class FanControlBody(BaseModel):
     active_low: Optional[bool] = None
 
 
+async def _supersede_open_fan_commands(box_id: str, pool) -> None:
+    """ยกเลิกคำสั่งพัดลมเก่าที่ค้างในคิว เพื่อไม่ให้คำสั่งเก่าเขียนทับคำสั่งล่าสุดบนบอร์ด"""
+    if pool:
+        await pool.execute(
+            "UPDATE device_commands SET status='SUPERSEDED', completed_at=NOW() WHERE box_id=$1 AND action IN ('SET_FANS','FAN_NORMAL','FAN_BOOST') AND status IN ('PENDING','DELIVERED')",
+            box_id,
+        )
+        return
+    for old_cmd in _in_memory_device_commands:
+        if (
+            old_cmd["box_id"] == box_id
+            and old_cmd["action"] in ("SET_FANS", "FAN_NORMAL", "FAN_BOOST")
+            and old_cmd["status"] in ("PENDING", "DELIVERED")
+        ):
+            old_cmd["status"] = "SUPERSEDED"
+
+
+async def _store_requested_fan_state(
+    box_id: str, pool, *, fan2: bool, fan3: bool, auto_mode: bool, preset: str,
+    active_low: Optional[bool], command_id: Optional[int],
+) -> dict:
+    """บันทึกสถานะพัดลมที่สั่งล่าสุด และตั้ง apply_pending ให้ส่งไปกับคำตอบ /api/ingest ถัดไป
+
+    auto_mode คือโหมดที่ "สั่งล่าสุด" ไม่ใช่ค่าที่บอร์ดรายงาน (เฟิร์มแวร์ไม่ได้ส่งโหมดกลับมา)
+    """
+    prev_active_low = _box_fan_states.get(box_id, {}).get("active_low", True)
+    state = {
+        "fan2": fan2,
+        "fan3": fan3,
+        "fan2_pin": 26,
+        "fan3_pin": 4,
+        "auto_mode": auto_mode,
+        "preset": preset,
+        "active_low": bool(active_low) if active_low is not None else bool(prev_active_low),
+        "apply_pending": True,
+        "command_id": command_id,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _box_fan_states[box_id] = state
+    if pool:
+        try:
+            await pool.execute(
+                """
+                INSERT INTO maintenance_state (key, state, updated_at)
+                VALUES ($1, $2::jsonb, NOW())
+                ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
+                """,
+                f"fans:{box_id}", json.dumps(state),
+            )
+        except Exception as e:
+            print(f"[Fan State Persist Notice] {e}")
+    _dashboard_cache.clear()
+    return state
+
+
 @router.get("/api/devices/{box_id}/fans")
 async def get_device_fans(box_id: str):
     """ดึงสถานะช่องพัดลม (GPIO 26 เป่าออก, GPIO 4 ดูดเข้า) สำหรับมอนิเตอร์บนหน้าเว็บ"""
@@ -279,11 +334,7 @@ async def set_device_fans(
     cmd_id = None
     if pool:
         try:
-            # ยกเลิกคำสั่งพัดลมเก่าที่ค้างอยู่ในคิว เพื่อให้บอร์ด ESP32 ได้รับคำสั่งพัดลมล่าสุดทันทีโดยไม่โดนคำสั่งเก่าเขียนทับ
-            await pool.execute(
-                "UPDATE device_commands SET status='SUPERSEDED', completed_at=NOW() WHERE box_id=$1 AND action IN ('SET_FANS','FAN_NORMAL','FAN_BOOST') AND status IN ('PENDING','DELIVERED')",
-                box_id,
-            )
+            await _supersede_open_fan_commands(box_id, pool)
             row = await pool.fetchrow(
                 "INSERT INTO device_commands (box_id, action, payload) VALUES ($1, $2, $3::jsonb) RETURNING id",
                 box_id, action, json.dumps(cmd_payload),
@@ -292,9 +343,7 @@ async def set_device_fans(
         except Exception as e:
             print(f"[Fan Control DB Queue Notice] {e}")
     if cmd_id is None:
-        for old_cmd in _in_memory_device_commands:
-            if old_cmd["box_id"] == box_id and old_cmd["action"] in ("SET_FANS", "FAN_NORMAL", "FAN_BOOST"):
-                old_cmd["status"] = "SUPERSEDED"
+        await _supersede_open_fan_commands(box_id, None)
         cmd_id = len(_in_memory_device_commands) + 1
         _in_memory_device_commands.append({
             "id": cmd_id,
@@ -304,40 +353,16 @@ async def set_device_fans(
             "status": "PENDING",
         })
 
-    now_iso = datetime.now(timezone.utc).isoformat()
-    prev_active_low = _box_fan_states.get(box_id, {}).get("active_low", True)
-    _box_fan_states[box_id] = {
-        "fan2": bool(body.fan2),
-        "fan3": bool(body.fan3),
-        "fan2_pin": 26,
-        "fan3_pin": 4,
-        "auto_mode": bool(body.auto_mode),
-        "preset": body.preset or "CUSTOM",
-        "active_low": bool(body.active_low) if body.active_low is not None else bool(prev_active_low),
-        "apply_pending": True,
-        "command_id": cmd_id,
-        "updated_at": now_iso,
-    }
-    if pool:
-        try:
-            await pool.execute(
-                """
-                INSERT INTO maintenance_state (key, state, updated_at)
-                VALUES ($1, $2::jsonb, NOW())
-                ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
-                """,
-                f"fans:{box_id}", json.dumps(_box_fan_states[box_id]),
-            )
-        except Exception as e:
-            print(f"[Fan State Persist Notice] {e}")
-
-    _dashboard_cache.clear()
+    state = await _store_requested_fan_state(
+        box_id, pool, fan2=bool(body.fan2), fan3=bool(body.fan3), auto_mode=bool(body.auto_mode),
+        preset=body.preset or "CUSTOM", active_low=body.active_low, command_id=cmd_id,
+    )
 
     return {
         "status": "queued",
         "box_id": box_id,
         "command_id": cmd_id,
-        "fans": _box_fan_states[box_id],
+        "fans": state,
     }
 
 
@@ -364,6 +389,9 @@ async def trigger_device_fan_boost(
 
     pool = await get_pool()
     cmd_id = None
+    if action == "FAN_NORMAL":
+        # คำสั่งเปิด/ปิดหรือ Boost ที่ยังค้างต้องไม่ถูกส่งหลังรีเซ็ตกลับโหมดอัตโนมัติ
+        await _supersede_open_fan_commands(box_id, pool)
     if pool:
         row = await pool.fetchrow(
             "INSERT INTO device_commands (box_id, action, payload) VALUES ($1, $2, $3::jsonb) RETURNING id",
@@ -379,6 +407,13 @@ async def trigger_device_fan_boost(
             "payload": payload,
             "status": "PENDING",
         })
+
+    if action == "FAN_NORMAL":
+        # ถ้าไม่บันทึก หน้าเว็บจะค้างที่คำสั่ง manual เดิม ทั้งที่สั่งกลับโหมดอัตโนมัติแล้ว
+        await _store_requested_fan_state(
+            box_id, pool, fan2=False, fan3=False, auto_mode=True,
+            preset="AUTO", active_low=None, command_id=cmd_id,
+        )
 
     await record_audit_event(
         action=f"DEVICE_{action}_QUEUED",

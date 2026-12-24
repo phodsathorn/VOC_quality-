@@ -36,6 +36,13 @@ export function formatAlertCondition(incident, { nowMs, isThai }) {
         .replace('สูงเกินปกติ:', 'Elevated:')
         .replace('(เกณฑ์', '(Threshold')
         .replace(/\)$/, unitSuffix);
+    } else if (text.includes('ต่ำกว่าเกณฑ์')) {
+      // CO and NH3: the voltage falls as gas rises
+      text = text
+        .replace('ต่ำกว่าเกณฑ์วิกฤต:', 'Below critical limit:')
+        .replace('ต่ำกว่าเกณฑ์เตือน:', 'Below warning limit:')
+        .replace('(เกณฑ์', '(Threshold')
+        .replace(/\)$/, unitSuffix);
     } else if (text.includes('AI ตรวจพบ')) {
       text = text.replace('AI ตรวจพบ', 'AI detected');
     }
