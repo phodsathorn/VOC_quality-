@@ -1,6 +1,7 @@
 import React from 'react';
 import { Radio, X } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { formatDataTime } from '../../utils/dataTime';
 
 export default function SensorBoxTelemetryDrawer({
   isOpen,
@@ -50,9 +51,9 @@ export default function SensorBoxTelemetryDrawer({
             <span className="text-[11px] uppercase tracking-wider text-[#505f76] font-semibold">
               {isThai ? 'ค่าตรวจวัดหัววัดเรียลไทม์' : 'Real-time probe readings'}
             </span>
-            <div className="flex items-center gap-1.5 text-[11px] text-[#00AA55] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-[#00CC66] animate-pulse" />
-              {isThai ? 'ทุกระบบทำงานปกติ' : 'All systems nominal'}
+            <div className={`flex items-center gap-1.5 text-[11px] font-semibold ${isOnline ? 'text-[#00AA55]' : 'text-amber-700'}`}>
+              <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-[#00CC66] animate-pulse' : 'bg-amber-500'}`} />
+              {isOnline ? (isThai ? 'กำลังรับข้อมูล' : 'Receiving data') : (isThai ? 'ค่าล่าสุดก่อนออฟไลน์' : 'Last values before offline')}
             </div>
           </div>
 
@@ -76,7 +77,7 @@ export default function SensorBoxTelemetryDrawer({
                     <td className="py-3 px-4 text-right font-bold text-[#131b2e]">{p.val}</td>
                     <td className="py-3 px-4 text-right text-[#505f76] text-xs">{p.thresh}</td>
                     <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#00CC66]/10 text-[#009944]">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${isOnline ? 'bg-[#00CC66]/10 text-[#009944]' : 'bg-amber-50 text-amber-800'}`}>
                         {p.status}
                       </span>
                     </td>
@@ -99,7 +100,7 @@ export default function SensorBoxTelemetryDrawer({
             </div>
             <p className="text-[11px] text-[#505f76] mt-2">
               {lastUpdated
-                ? `${isThai ? 'ซิงโครไนซ์ล่าสุด' : 'Last synced'}: ${new Date(lastUpdated).toLocaleTimeString()}`
+                ? `${isThai ? 'ข้อมูลล่าสุดจากกล่อง' : 'Last data from box'}: ${formatDataTime(lastUpdated, isThai)}`
                 : (isThai ? 'ไม่มีข้อมูลเวลาซิงค์' : 'Not synced yet')}
             </p>
           </div>

@@ -12,7 +12,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
           {t('responseSlaTitle', 'Response Service Level Agreement (SLA)')}
         </h3>
         <p className="text-[13px] text-[#505f76] mt-1">
-          {t('responseSlaDesc', 'Specify response SLA target times before alarms escalate via LINE OA / Email to supervisory staff.')}
+          {t('responseSlaDesc', 'Set how long an alert may stay unacknowledged before the system sends a repeat alert through LINE OA.')}
         </p>
       </div>
 
@@ -46,7 +46,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
             </span>
           </div>
           <p className="text-[12px] text-[#505f76]">
-            {t('warningEscalateNote', `If unresolved after ${sla.warningMinutes} minutes, warnings dispatch LINE OA / Email escalation reminders.`)}
+            {t('warningEscalateNote').replace('{minutes}', sla.warningMinutes)}
           </p>
         </div>
 
@@ -60,7 +60,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
                 {t('criticalSlaTarget', 'Critical SLA Target')}
               </h4>
               <span className="text-[12px] text-[#505f76]">
-                {t('criticalSlaDesc', 'Hard limit for evacuation, supervisor call & fan boost')}
+                {t('criticalSlaDesc', 'Mandatory physical triage target')}
               </span>
             </div>
           </div>
@@ -79,7 +79,7 @@ export default function SlaTab({ sla, setSla, setHasChanges }) {
             </span>
           </div>
           <p className="text-[12px] text-[#505f76]">
-            {t('criticalEscalateNote', `If unacknowledged after ${sla.criticalMinutes} minutes, LINE OA / Email escalation alerts are dispatched to supervisors.`)}
+            {t('criticalEscalateNote').replace('{minutes}', sla.criticalMinutes)}
           </p>
         </div>
       </div>

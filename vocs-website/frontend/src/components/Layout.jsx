@@ -21,7 +21,7 @@ export default function Layout({ children }) {
   const location = useLocation();
   const { user, logout } = useAuth();
   const { lang } = useLanguage();
-  const { liveData, alerts, isDeviceOnline, loading: liveLoading, lastUpdated } = useLive();
+  const { liveData, alerts, isDeviceOnline, loading: liveLoading } = useLive();
   const isAlertMuted = Boolean(liveData?.experiment_alert_mute?.muted);
   // A data-collection session left open past the mute limit: alerts are live again, but warn.
   const staleSessionMin = liveData?.experiment_alert_mute?.stale_session
@@ -195,7 +195,7 @@ export default function Layout({ children }) {
           isAlertMuted={isAlertMuted}
           staleSessionMin={staleSessionMin}
           activeAlertsCount={unreadAlertsCount}
-          lastUpdated={lastUpdated}
+          lastDataAt={liveData?.recorded_at}
         />
 
         {/* Floating Toast Notification */}

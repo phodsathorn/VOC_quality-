@@ -7,6 +7,7 @@ export default function TelemetryCard({
   handleExportCsv,
   handleFlag,
   handleRelabel,
+  hasBaseline,
   isSampling,
   lang,
   pastSessions,
@@ -79,7 +80,7 @@ export default function TelemetryCard({
             <div className="relative w-full h-[260px] my-2 flex items-center">
               {(() => {
                 const allVals = transientHistory.length >= 2
-                  ? transientHistory.flatMap((pt) => [pt.mq3, pt.mq2, pt.mq135, pt.mq8, pt.mics_co, pt.no2])
+                  ? transientHistory.flatMap((pt) => [pt.mq3, pt.mq2, pt.mq135, pt.mq8, pt.mics_co, pt.no2]).filter((v) => v != null)
                   : [0.8, 2.4];
                 const minR = Math.min(0.8, ...allVals);
                 const maxR = Math.max(2.4, ...allVals);
@@ -89,7 +90,9 @@ export default function TelemetryCard({
                 const toY = (val) => 210 - ((val - minR) / span) * 180;
                 const buildLivePath = (key) =>
                   transientHistory
-                    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(idx).toFixed(1)} ${toY(pt[key]).toFixed(1)}`)
+                    .map((pt, idx) => ({ x: toX(idx), v: pt[key] }))
+                    .filter((p) => p.v != null)
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${toY(p.v).toFixed(1)}`)
                     .join(' ');
                 const lastIdx = transientHistory.length - 1;
                 return (
@@ -127,7 +130,9 @@ export default function TelemetryCard({
                 {/* Live Rs/R0 Curves from LiveContext transientHistory */}
                 {transientHistory.length < 2 ? (
                   <text fill="#64748B" fontFamily="Inter" fontSize="12" textAnchor="middle" x="377" y="120">
-                    {lang === 'TH' ? 'กำลังรอข้อมูลสัญญาณสดจากเซ็นเซอร์...' : 'Waiting for live sensor transient samples...'}
+                    {!hasBaseline
+                      ? (lang === 'TH' ? 'ยังไม่มีค่า R0 กด Capture R0 ในอากาศสะอาดก่อน' : 'No R0 yet. Capture R0 in clean air first')
+                      : (lang === 'TH' ? 'กำลังรอข้อมูลสัญญาณสดจากเซ็นเซอร์...' : 'Waiting for live sensor transient samples...')}
                   </text>
                 ) : (
                   <>
@@ -138,7 +143,9 @@ export default function TelemetryCard({
                     <path d={buildLivePath('mics_co')} fill="none" stroke="#8B5CF6" strokeLinecap="round" strokeWidth="2" />
                     <path d={buildLivePath('no2')} fill="none" stroke="#BA1A1A" strokeLinecap="round" strokeWidth="2" />
                     <line stroke="#2563EB" strokeDasharray="2 2" strokeWidth="1.5" x1={toX(lastIdx)} x2={toX(lastIdx)} y1="20" y2="210" />
-                    <circle cx={toX(lastIdx)} cy={toY(transientHistory[lastIdx].mq3)} fill="#2563EB" r="4.5" stroke="#FFFFFF" strokeWidth="2" />
+                    {transientHistory[lastIdx].mq3 != null && (
+                      <circle cx={toX(lastIdx)} cy={toY(transientHistory[lastIdx].mq3)} fill="#2563EB" r="4.5" stroke="#FFFFFF" strokeWidth="2" />
+                    )}
                   </>
                 )}
               </svg>

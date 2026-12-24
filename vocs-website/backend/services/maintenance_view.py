@@ -155,8 +155,7 @@ def compute_fiberglass_filter_health(
     age_days: Optional[int] = None
     if replaced_dt is not None:
         age_days = max(0, (ref_today - replaced_dt).days)
-    elif isinstance(filter_state.get("age"), (int, float)):
-        age_days = max(0, int(filter_state["age"]))
+    # No fallback to filter_state["age"]: without replacedDate it is only the migration 003 sample value.
 
     if age_days is None and dp_pa is None:
         return {
@@ -282,21 +281,19 @@ def _calculate_maintenance_view(
         if rt_h is None and sid == "mics":
             rt_h = rt_map.get("mics6814") or rt_map.get("mics_co")
 
-        age_days: Optional[float] = (
-            round(rt_h / 24.0, 1)
-            if rt_h is not None
-            else (st.get("age") if isinstance(st.get("age"), (int, float)) else None)
-        )
-        drift = st.get("drift") if isinstance(st.get("drift"), (int, float)) else None
-        noise = st.get("noise") if isinstance(st.get("noise"), (int, float)) else None
+        # Stored "age" is only ever the migration 003 sample value; real age comes from runtime hours.
+        age_days: Optional[float] = round(rt_h / 24.0, 1) if rt_h is not None else None
 
+        # A real calibration always writes lastCalDate. Without it, drift/noise/lastCalDaysAgo are
+        # the migration 003 sample values, so report the sensor as not calibrated.
         last_cal_dt = _parse_iso_date(st.get("lastCalDate"))
+        last_cal_days: Optional[int] = None
+        drift = None
+        noise = None
         if last_cal_dt is not None:
-            last_cal_days: Optional[int] = max(0, (ref_today - last_cal_dt).days)
-        elif isinstance(st.get("lastCalDaysAgo"), (int, float)):
-            last_cal_days = max(0, int(st["lastCalDaysAgo"]))
-        else:
-            last_cal_days = None
+            last_cal_days = max(0, (ref_today - last_cal_dt).days)
+            drift = st.get("drift") if isinstance(st.get("drift"), (int, float)) else None
+            noise = st.get("noise") if isinstance(st.get("noise"), (int, float)) else None
 
         if age_days is not None or drift is not None or last_cal_days is not None:
             age_factor = max(0.0, 1.0 - ((age_days or 0.0) / meta["lifespan"]))

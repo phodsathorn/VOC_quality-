@@ -92,9 +92,12 @@ export default function SensorsTab({
                     <td className="py-4 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
+                        disabled={!s.calibrated}
                         onClick={() => handleDownloadCertificate(s)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#004ac6] text-xs font-medium transition-colors cursor-pointer"
-                        title="Download calibration certificate"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#004ac6] text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        title={s.calibrated
+                          ? (isThai ? 'ดาวน์โหลดใบรับรองการสอบเทียบ' : 'Download calibration certificate')
+                          : (isThai ? 'ยังไม่มีบันทึกการสอบเทียบ' : 'No calibration recorded')}
                       >
                         <FileText size={14} />
                         <span>Cert</span>

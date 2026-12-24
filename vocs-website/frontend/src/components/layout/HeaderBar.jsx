@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { Menu, Activity, Bell, BellOff } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import { formatDataTime } from '../../utils/dataTime';
 
 export default function HeaderBar({
   setMobileMenuOpen,
@@ -10,23 +11,14 @@ export default function HeaderBar({
   isAlertMuted = false,
   staleSessionMin = null,
   activeAlertsCount,
+  lastDataAt = null,
 }) {
   const { t, isThai, lang, setLang } = useLanguage();
   const { user } = useAuth();
   const canViewAlerts = (user?.role || 'operator') !== 'viewer';
 
-  const [clockText, setClockText] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-  );
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setClockText(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-      );
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  // Time of the newest sensor frame, not of the page poll, so it stops when the box stops.
+  const dataTime = formatDataTime(lastDataAt, isThai);
 
   return (
     <header className="sticky top-0 z-10 h-16 bg-white/90 backdrop-blur-md border-b border-[#e2e8f0] px-3 sm:px-4 md:px-8 flex items-center justify-between shadow-xs gap-2">
@@ -93,8 +85,8 @@ export default function HeaderBar({
 
       {/* Right: Updated time + Language toggle + Notifications Bell */}
       <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
-        <span className="hidden md:inline-block text-[12px] font-medium text-[#505f76] select-none tabular-nums">
-          {t('updated', 'Updated')} {clockText}
+        <span className={`hidden md:inline-block text-[12px] font-medium select-none tabular-nums ${isDeviceOnline ? 'text-[#505f76]' : 'text-amber-700'}`}>
+          {isThai ? 'ข้อมูลล่าสุด' : 'Last data'} {dataTime ?? '—'}
         </span>
 
         {/* TH/EN toggle */}

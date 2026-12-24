@@ -11,6 +11,7 @@ import { buildDosePayload, DEFAULT_CHAMBER_L, initialChamberL } from '../utils/e
 import ExperimentPaperTables from './ExperimentPaperTables';
 import ModelTrainingCard from '../components/ModelTrainingCard';
 import { adcToVout, voutToResistance } from './data-collection/resistance';
+import { baselineFromLive, buildMqRows, EMPTY_BASELINE, knownChannels } from './data-collection/baseline';
 import useFanControl from './data-collection/useFanControl';
 import useTrainingSessions from './data-collection/useTrainingSessions';
 import useAutoTestProtocol from './data-collection/useAutoTestProtocol';
@@ -102,22 +103,7 @@ export default function DataCollection() {
       const saved = localStorage.getItem('voc_lab_r0_baseline');
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
-    return {
-      mq3: 380,
-      mq135: 420,
-      mq2: 350,
-      mq8: 310,
-      mics_co: 1120,
-      no2: 185,
-      nh3: 980,
-      tvoc: 18,
-      eco2: 412,
-      pm25: 8,
-      pm10: 11,
-      temp: 25.0,
-      rh: 55.0,
-      capturedAt: null,
-    };
+    return EMPTY_BASELINE;
   });
 
   const [peakData, setPeakData] = useState(() => {
@@ -237,51 +223,46 @@ export default function DataCollection() {
       return next;
     });
 
+    // Rs/R0 needs a captured R0 and a current reading; otherwise the chart stays empty.
+    if (!baselineData.capturedAt || !d.is_online || d.is_stale) return;
     const calcRatio = (val, base) => {
-      if (val == null || !base || base <= 0) return 1.0;
+      if (val == null || !(base > 0)) return null;
       const rNow = voutToResistance(adcToVout(val));
       const rBase = voutToResistance(adcToVout(base));
-      return rBase > 0 && rNow > 0 ? Number((rNow / rBase).toFixed(3)) : 1.0;
+      return rBase > 0 && rNow > 0 ? Number((rNow / rBase).toFixed(3)) : null;
     };
     setTransientHistory((prev) => [
       ...prev.slice(-59),
       {
-        mq3: calcRatio(sen.mq3, baselineData.mq3 || 380),
-        mq2: calcRatio(sen.mq2, baselineData.mq2 || 380),
-        mq135: calcRatio(sen.mq135, baselineData.mq135 || 380),
-        mq8: calcRatio(sen.mq8, baselineData.mq8 || 380),
+        mq3: calcRatio(sen.mq3, baselineData.mq3),
+        mq2: calcRatio(sen.mq2, baselineData.mq2),
+        mq135: calcRatio(sen.mq135, baselineData.mq135),
+        mq8: calcRatio(sen.mq8, baselineData.mq8),
         mics_co: sen.mics_co != null && baselineData.mics_co > 0
           ? Number((sen.mics_co / baselineData.mics_co).toFixed(3))
-          : 1.0,
+          : null,
         no2: sen.no2 != null && baselineData.no2 > 0
           ? Number((sen.no2 / baselineData.no2).toFixed(3))
-          : 1.0,
+          : null,
       },
     ]);
   }, [liveTelemetry, baselineData, setFans, lastManualFanChangeRef]);
 
   // ─── Capture Clean Air Baseline (R0) for Table 1 ───
   function handleCaptureBaseline() {
-    const env = liveTelemetry?.environment || {};
-    const sen = liveTelemetry?.sensors || {};
-    const newBase = {
-      mq3: sen.mq3 ?? baselineData.mq3 ?? 380,
-      mq135: sen.mq135 ?? baselineData.mq135 ?? 420,
-      mq2: sen.mq2 ?? baselineData.mq2 ?? 350,
-      mq8: sen.mq8 ?? baselineData.mq8 ?? 310,
-      mics_co: sen.mics_co ?? baselineData.mics_co ?? 1120,
-      no2: sen.no2 ?? baselineData.no2 ?? 185,
-      nh3: sen.nh3 ?? baselineData.nh3 ?? 980,
-      tvoc: env.tvoc != null ? env.tvoc : 18,
-      eco2: env.eco2 != null ? env.eco2 : 412,
-      pm25: env.pm25 != null ? env.pm25 : 8,
-      pm10: env.pm10 != null ? env.pm10 : 11,
-      temp: env.temp != null ? env.temp : 25.0,
-      rh: env.rh != null ? env.rh : 55.0,
-      capturedAt: new Date().toLocaleTimeString(),
-    };
+    // Read the ref: Auto-Test calls this minutes after it started, when its closure is out of date.
+    const newBase = baselineFromLive(liveTelemetryRef.current);
+    if (!newBase) {
+      showToast(
+        isThai
+          ? 'บันทึก R0 ไม่ได้: กล่องออฟไลน์หรือยังไม่มีค่าจากเซนเซอร์'
+          : 'Cannot capture R0: the box is offline or sends no sensor reading',
+        true
+      );
+      return null;
+    }
     setBaselineData(newBase);
-    saveBaseline(newBase);
+    saveBaseline(knownChannels(newBase));
     try {
       localStorage.setItem('voc_lab_r0_baseline', JSON.stringify(newBase));
     } catch { /* ignore */ }
@@ -291,8 +272,8 @@ export default function DataCollection() {
 
   // ─── Reset Peak & Start t0 Timer for Table 2 ───
   function handleResetPeaks() {
-    const env = liveTelemetry?.environment || {};
-    const sen = liveTelemetry?.sensors || {};
+    const env = liveTelemetryRef.current?.environment || {};
+    const sen = liveTelemetryRef.current?.sensors || {};
     setPeakData({
       mq3: sen.mq3 || 0,
       mq135: sen.mq135 || 0,
@@ -377,52 +358,16 @@ export default function DataCollection() {
 
   const liveEnv = liveTelemetry?.environment || {};
   const liveSen = liveTelemetry?.sensors || {};
-  const isBoxOnline = liveTelemetry?.is_online ?? false;
-  const curTemp = liveEnv.temp != null ? liveEnv.temp.toFixed(1) : '25.0';
-  const curRh = liveEnv.rh != null ? liveEnv.rh.toFixed(0) : '55';
-  const curPm25 = liveEnv.pm25 != null && liveEnv.pm25 >= 0 ? Math.round(liveEnv.pm25) : 0;
-  const curPm10 = liveEnv.pm10 != null && liveEnv.pm10 >= 0 ? Math.round(liveEnv.pm10) : Math.round(curPm25 * 1.25);
-  const curTvoc = liveEnv.tvoc != null ? Math.round(liveEnv.tvoc) : 0;
-  const curEco2 = liveEnv.eco2 != null ? Math.round(liveEnv.eco2) : 400;
+  const isBoxOnline = Boolean(liveTelemetry?.is_online && !liveTelemetry?.is_stale);
+  const curTemp = liveEnv.temp != null ? liveEnv.temp.toFixed(1) : '—';
+  const curRh = liveEnv.rh != null ? liveEnv.rh.toFixed(0) : '—';
+  const curPm25 = liveEnv.pm25 != null && liveEnv.pm25 >= 0 ? Math.round(liveEnv.pm25) : null;
+  const curPm10 = liveEnv.pm10 != null && liveEnv.pm10 >= 0 ? Math.round(liveEnv.pm10) : null;
+  const curTvoc = liveEnv.tvoc != null ? Math.round(liveEnv.tvoc) : null;
+  const curEco2 = liveEnv.eco2 != null ? Math.round(liveEnv.eco2) : null;
 
   // คำนวณค่าความต้านทานสดสำหรับเซนเซอร์ MQ ทั้ง 4 ตัวตามสูตรในใบงาน
-  const mqRows = [
-    { key: 'mq3', name: '1. MQ-3 (Alcohol)', cleanRatio: 60.0 },
-    { key: 'mq135', name: '2. MQ-135 (NH₃/VOC)', cleanRatio: 3.6 },
-    { key: 'mq2', name: '3. MQ-2 (Combustibles)', cleanRatio: 9.83 },
-    { key: 'mq8', name: '4. MQ-8 (Hydrogen)', cleanRatio: 70.0 },
-  ].map((m) => {
-    const rawAdc = liveSen[m.key] != null ? liveSen[m.key] : baselineData[m.key];
-    const baseAdc = baselineData[m.key] || 380;
-    const peakAdc = Math.max(peakData[m.key] || 0, rawAdc || 0);
-    const vout = adcToVout(rawAdc);
-    const voutBase = adcToVout(baseAdc);
-    const voutPeak = adcToVout(peakAdc);
-    const rClean = voutToResistance(voutBase, m.key);
-    const r0 = rClean > 0 ? Math.round(rClean / m.cleanRatio) : 0;
-    const rsNow = voutToResistance(vout, m.key);
-    const rsPeak = voutToResistance(voutPeak, m.key);
-    const rsOverRclean = rClean > 0 && rsPeak > 0 ? (rsPeak / rClean).toFixed(2) : '1.00';
-    const rsOverR0 = r0 > 0 && rsPeak > 0 ? (rsPeak / r0).toFixed(2) : m.cleanRatio.toFixed(1);
-    const driftPct = baseAdc > 0 ? Math.abs(((rawAdc - baseAdc) / baseAdc) * 100) : 0;
-    const gatePassed = driftPct <= 5.0;
-    return {
-      ...m,
-      rawAdc,
-      baseAdc,
-      peakAdc,
-      vout: vout.toFixed(2),
-      voutBase: voutBase.toFixed(2),
-      rClean,
-      r0,
-      rsNow,
-      rsPeak,
-      rsOverRclean,
-      rsOverR0,
-      driftPct: driftPct.toFixed(1),
-      gatePassed,
-    };
-  });
+  const mqRows = buildMqRows({ sensors: liveSen, baseline: baselineData, peaks: peakData, isOnline: isBoxOnline });
 
   return (
     <div className="flex flex-col w-full gap-6 max-w-7xl mx-auto">
@@ -442,8 +387,8 @@ export default function DataCollection() {
           <span className={`w-2 h-2 rounded-full ${isBoxOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
           <span className="text-[11px] text-[#505f76] font-medium tracking-wider">
             {isThai
-              ? `อุณหภูมิกล่อง ${curTemp}°C · ความชื้น ${curRh}% · PM2.5 ${curPm25} / PM10 ${curPm10} µg/m³`
-              : `Chamber Temp ${curTemp}°C · RH ${curRh}% · PM2.5 ${curPm25} / PM10 ${curPm10} µg/m³`}
+              ? `อุณหภูมิกล่อง ${curTemp}°C · ความชื้น ${curRh}% · PM2.5 ${curPm25 ?? '—'} / PM10 ${curPm10 ?? '—'} µg/m³${isBoxOnline ? '' : ' (ค่าล่าสุดก่อนออฟไลน์)'}`
+              : `Chamber Temp ${curTemp}°C · RH ${curRh}% · PM2.5 ${curPm25 ?? '—'} / PM10 ${curPm10 ?? '—'} µg/m³${isBoxOnline ? '' : ' (last values before offline)'}`}
           </span>
         </div>
       </div>
@@ -510,6 +455,7 @@ export default function DataCollection() {
           handleExportCsv={handleExportCsv}
           handleFlag={handleFlag}
           handleRelabel={handleRelabel}
+          hasBaseline={Boolean(baselineData.capturedAt)}
           isSampling={isSampling}
           lang={lang}
           pastSessions={pastSessions}
@@ -562,6 +508,7 @@ export default function DataCollection() {
           curTvoc={curTvoc}
           handleCaptureBaseline={handleCaptureBaseline}
           handleResetPeaks={handleResetPeaks}
+          isOnline={isBoxOnline}
           isThai={isThai}
           liveSen={liveSen}
           mqRows={mqRows}

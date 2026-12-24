@@ -142,6 +142,9 @@ export default function Dashboard() {
 
   const isOnline = isDeviceOnline;
   const isStale = data?.is_stale ?? !isOnline;
+  // Old values stay visible, but must not be shown with a current status.
+  const notLive = !isOnline || isStale;
+  const staleLabel = isThai ? 'ข้อมูลค้าง' : 'Stale';
   const dataAgeSec = data?.data_age_seconds;
 
   const fansState = data?.fans || data?.fan || { fan2: false, fan3: false };
@@ -707,6 +710,7 @@ export default function Dashboard() {
             </div>
             <span className="text-[11px] text-[#505f76]">
               {isThai ? 'แหล่งข้อมูล: CCS811 (TVOC)' : 'Source: CCS811 (TVOC)'}
+              {notLive && <span className="text-amber-700 font-semibold"> · {staleLabel}</span>}
             </span>
           </div>
 
@@ -736,7 +740,9 @@ export default function Dashboard() {
               </span>
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  activeFanCount > 0
+                  notLive
+                    ? 'bg-slate-400'
+                    : activeFanCount > 0
                     ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]'
                     : 'bg-rose-500'
                 }`}
@@ -752,10 +758,12 @@ export default function Dashboard() {
           {/* Center Metric */}
           <div className="flex items-baseline gap-2.5">
             <span className="text-[44px] 2xl:text-[52px] font-bold text-[#131b2e] leading-none tracking-tight">
-              {activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
+              {notLive ? '—' : activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
             </span>
             <span className="text-[15px] font-semibold text-[#505f76]">
-              ({activeFanCount}/{INSTALLED_FAN_COUNT} {isThai ? 'ตัว' : 'active'})
+              {notLive
+                ? (isThai ? 'ไม่ทราบสถานะ' : 'Status unknown')
+                : `(${activeFanCount}/${INSTALLED_FAN_COUNT} ${isThai ? 'ตัว' : 'active'})`}
             </span>
           </div>
 
@@ -771,14 +779,14 @@ export default function Dashboard() {
                 shortLabel: isThai ? 'ระบายออก' : 'Exhaust',
                 subLabel: isThai ? 'เป่าทิ้ง' : 'Vent out',
                 techLabel: 'IN2 · GPIO 26',
-                active: fansState.fan2,
+                active: !notLive && fansState.fan2,
               },
               {
                 key: 'fan3',
                 shortLabel: isThai ? 'ดูดเข้า' : 'Intake',
                 subLabel: isThai ? 'จากห้องวางสาร' : 'From Chamber 1',
                 techLabel: 'IN3 · GPIO 4',
-                active: fansState.fan3,
+                active: !notLive && fansState.fan3,
               },
             ].map((f) => (
               <button
@@ -819,8 +827,8 @@ export default function Dashboard() {
                 {isThai ? 'ก๊าซคาร์บอนไดออกไซด์ (eCO₂)' : 'eCO₂ (Estimated)'}
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-semibold text-[#505f76] bg-[#eaedff]">
-                <span className={`w-1.5 h-1.5 shrink-0 rounded-full ${!hasEco2 ? 'bg-slate-400' : eco2AboveTarget ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                {!hasEco2 ? (isThai ? 'ไม่มีข้อมูล' : 'No reading') : eco2AboveTarget ? (isThai ? 'เกินเกณฑ์' : 'Above target') : (isThai ? 'ปกติ' : 'Nominal')}
+                <span className={`w-1.5 h-1.5 shrink-0 rounded-full ${!hasEco2 ? 'bg-slate-400' : notLive ? 'bg-amber-500' : eco2AboveTarget ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                {!hasEco2 ? (isThai ? 'ไม่มีข้อมูล' : 'No reading') : notLive ? staleLabel : eco2AboveTarget ? (isThai ? 'เกินเกณฑ์' : 'Above target') : (isThai ? 'ปกติ' : 'Nominal')}
               </span>
             </div>
             <span className="text-[11px] text-[#505f76]">
@@ -838,7 +846,7 @@ export default function Dashboard() {
 
           {/* Bottom Descriptor */}
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#00CC66]" />
+            <span className={`w-2 h-2 rounded-full ${notLive || !hasEco2 ? 'bg-slate-400' : 'bg-[#00CC66]'}`} />
             <span className="text-[14px] text-[#505f76]">
               {isThai ? `เกณฑ์เป้าหมายต่ำกว่า ${eco2Limits.warn.toLocaleString()} ppm` : `Target below ${eco2Limits.warn.toLocaleString()} ppm`}
             </span>
@@ -974,12 +982,14 @@ export default function Dashboard() {
                 {isThai ? 'สารที่จำแนกได้ (ML Classifier)' : 'DETECTED SUBSTANCE'}
               </span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-semibold text-[#004ac6] bg-[#004ac6]/10">
-                {solventMatch != null
+                {notLive && solventMatch != null
+                  ? (isThai ? `ผลก่อนออฟไลน์ ${solventMatch}%` : `Before offline: ${solventMatch}%`)
+                  : solventMatch != null
                   ? (isThai ? `ความตรงกัน ${solventMatch}%` : `${solventMatch}% match`)
                   : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
               </span>
             </div>
-            <div className="text-[34px] md:text-[40px] font-semibold text-[#131b2e] leading-tight tracking-tight">
+            <div className={`text-[34px] md:text-[40px] font-semibold leading-tight tracking-tight ${notLive ? 'text-[#94a3b8]' : 'text-[#131b2e]'}`}>
               {!detectedLabel
                 ? '—'
                 : isThai

@@ -58,4 +58,69 @@ describe('page render', () => {
   it('the telemetry card on Data Collection shows its live status', async () => {
     assert.match(await render('DataCollection'), /animate-ping|bg-emerald-500/);
   });
+
+  const liveFrame = {
+    is_online: true, is_stale: false, recorded_at: '2026-12-24T08:06:51Z',
+    environment: { temp: 27.4, rh: 61, tvoc: 74, eco2: 612, pm25: 9 },
+    sensors: { mq3: 376 }, fans: { fan2: true, fan3: false },
+    ai_detection: { prediction: 'AMBIENT', confidence: 65.33 },
+  };
+  async function renderWithLive(path, isDeviceOnline, props = {}) {
+    const { AuthProvider } = await load('/src/context/AuthContext.jsx');
+    const { LanguageProvider } = await load('/src/context/LanguageContext.jsx');
+    const { SettingsProvider } = await load('/src/context/SettingsContext.jsx');
+    const { default: LiveContext } = await load('/src/context/LiveContext.jsx');
+    const { default: Comp } = await load(path);
+    const value = {
+      liveData: { ...liveFrame, is_online: isDeviceOnline, is_stale: !isDeviceOnline },
+      alerts: [], devices: [], maintenance: null, isDeviceOnline, loading: false, error: null,
+      lastUpdated: new Date(), refreshLive: async () => null,
+    };
+    const inner = h(LiveContext.Provider, { value }, h(Comp, props));
+    const html = renderToString(h(MemoryRouter, null,
+      [AuthProvider, LanguageProvider, SettingsProvider].reduceRight((child, P) => h(P, null, child), inner)));
+    return html.replaceAll('<!-- -->', '');
+  }
+
+  it('Dashboard gives no current status for old values while the box is offline', async () => {
+    const on = await renderWithLive('/src/pages/Dashboard.jsx', true);
+    assert.match(on, />(Nominal|ปกติ)</);
+    assert.match(on, /\(1\/2 (active|ตัว)\)/);
+    const off = await renderWithLive('/src/pages/Dashboard.jsx', false);
+    assert.doesNotMatch(off, />(Nominal|ปกติ)</);
+    assert.doesNotMatch(off, /\(1\/2 (active|ตัว)\)/);
+    assert.match(off, /Status unknown|ไม่ทราบสถานะ/);
+    assert.match(off, /Before offline: 65%|ผลก่อนออฟไลน์ 65%/);
+  });
+
+  it('Airflow does not call old values live while the box is offline', async () => {
+    assert.match(await renderWithLive('/src/pages/AirflowDiagram.jsx', true), />(Live|ข้อมูลจริง)</);
+    const off = await renderWithLive('/src/pages/AirflowDiagram.jsx', false);
+    assert.doesNotMatch(off, />(Live|ข้อมูลจริง)</);
+    assert.match(off, />(Stale|ข้อมูลค้าง)</);
+  });
+
+  it('Emissions shows no percentage without a stack measurement', async () => {
+    const html = await render('EmissionsReport');
+    assert.doesNotMatch(html, /100(<!-- -->)?%</);
+    assert.match(html, /No stack measurement|ยังไม่มีผลตรวจวัดปล่อง/);
+  });
+
+  it('the sensor datasheet renders without R0 and shows no gate result', async () => {
+    const { buildMqRows, EMPTY_BASELINE } = await load('/src/pages/data-collection/baseline.js');
+    const { default: Accordion } = await load('/src/pages/data-collection/SensorDatasheetAccordion.jsx');
+    const sensors = { mq3: 376, mq135: 540, mq2: 385, mq8: 540 };
+    const draw = (baseline, isOnline) => renderToString(h(Accordion, {
+      baselineData: baseline, mqRows: buildMqRows({ sensors, baseline, peaks: {}, isOnline }), isOnline, isThai: false,
+      liveSen: sensors, peakData: { tvoc: 0, eco2: 0, pm25: 0, pm10: 0 }, curTemp: '—', curRh: '—',
+      curTvoc: null, curEco2: null, curPm25: null, curPm10: null, showSensorDatasheet: true, t: (k, f) => f ?? k,
+    }));
+    const empty = draw(EMPTY_BASELINE, true);
+    assert.doesNotMatch(empty, /PASS|Gate &lt; \d+ OK|Page 12/);
+    assert.match(empty, /No R0 yet/);
+    const captured = { ...EMPTY_BASELINE, ...sensors, capturedAt: '10:00' };
+    assert.match(draw(captured, true), /PASS \(±0\.0%\)/);
+    assert.match(draw(captured, true), /Page 12/);
+    assert.doesNotMatch(draw(captured, false), /PASS/);
+  });
 });

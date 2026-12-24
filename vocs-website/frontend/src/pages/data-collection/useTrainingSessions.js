@@ -160,6 +160,13 @@ export default function useTrainingSessions(ctx) {
 
   async function handleDelete(id) {
     const target = pastSessions.find((s) => s.id === id);
+    const name = [id, lang === 'TH' ? target?.compoundTh : target?.compound].filter(Boolean).join(' · ');
+    const confirmed = window.confirm(
+      lang === 'TH'
+        ? `ลบรอบเก็บข้อมูล ${name} ถาวรหรือไม่?\nกู้คืนไม่ได้ และค่าที่วัดไว้จะไม่ผูกกับรอบนี้อีก`
+        : `Permanently delete session ${name}?\nThis cannot be undone, and its readings will no longer be linked to a session.`
+    );
+    if (!confirmed) return;
     try {
       if (target?.dbId) {
         await apiClient.delete(`/api/training/sessions/${target.dbId}`);

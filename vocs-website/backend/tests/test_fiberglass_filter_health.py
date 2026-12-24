@@ -131,6 +131,22 @@ class TestFiberglassFilterHealth(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(dp_steps[0]["status"], "UNAVAILABLE")
             self.assertNotIn("22 Pa", dp_steps[0]["detail"])
 
+    async def test_05b_migration_sample_values_are_not_reported_as_records(self):
+        """Migration 003 seeds ages/drift without any date; the live DB still holds them."""
+        sensors = {**_MAINTENANCE_STATE["sensors"], "mq135": {"age": 320, "drift": 0.28, "noise": 0.16, "lastCalDaysAgo": 110}}
+        with patch.object(db, "_pool", None), patch.dict(
+            _MAINTENANCE_STATE, {"sensors": sensors, "filter": {"age": 95, "replacedDate": None}}
+        ):
+            st = await self.client.get("/api/maintenance/status")
+        self.assertEqual(st.status, 200)
+        mq135 = next(s for s in st.json["sensors"] if s["id"] == "mq135")
+        self.assertFalse(mq135["calibrated"])
+        for field in ("age", "drift", "noise", "lastCalDaysAgo", "nextCalDays"):
+            self.assertIsNone(mq135[field], field)
+        self.assertFalse(mq135["calOverdue"])
+        self.assertIsNone(st.json["filter"]["hi"])
+        self.assertEqual(st.json["filter"]["status"], "UNCONFIGURED")
+
     async def test_06_sensor_real_defaults_calibration_persistence_and_work_order_lifecycle(self):
         with patch.object(db, "_pool", None):
             # Reset mq135 to fresh default (no fake 320d / 28% drift)

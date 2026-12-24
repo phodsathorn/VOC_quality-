@@ -188,6 +188,13 @@ export default function useAutoTestProtocol(ctx) {
       handleResetPeaks();
       if (!(await waitStage(stages[0]))) return;
       const preRunBaseline = handleCaptureBaseline();
+      if (!preRunBaseline) {
+        throw new Error(
+          lang === 'TH'
+            ? 'หยุดการทดสอบ: บันทึก R0 ไม่ได้ เพราะกล่องออฟไลน์หรือไม่มีค่าจากเซนเซอร์'
+            : 'Test stopped: R0 could not be captured because the box is offline or sends no reading'
+        );
+      }
 
       // Stage 2: Exposure (Chamber 2 Intake Fan ON) + Start DB Recording Session
       await handleSetFans(false, true, 'STAGE2_EXPOSURE_PUSH_PULL');

@@ -24,6 +24,8 @@ export default function AirflowDiagram() {
   const sensors = liveData?.sensors || {};
   const fansState = liveData?.fans || liveData?.fan || { fan2: false, fan3: false };
   const activeFanCount = countActiveFans(fansState);
+  const fanCountText = isDeviceOnline ? `${activeFanCount}/${INSTALLED_FAN_COUNT}` : `—/${INSTALLED_FAN_COUNT}`;
+  const staleLabel = isThai ? 'ข้อมูลค้าง' : 'Stale';
 
   const bedTemp = env.temp != null ? Number(env.temp).toFixed(1) : null;
   const filterData = maintenance?.filter?.fiberglass ?? maintenance?.filter ?? null;
@@ -81,7 +83,7 @@ export default function AirflowDiagram() {
       id: 'exhaust',
       name: isThai ? 'ช่องระบายอากาศย่อย' : 'Exhaust',
       role: isThai ? 'พัดลมกล่องตรวจวัด' : 'Sensor-box fans',
-      value: `${activeFanCount}/${INSTALLED_FAN_COUNT} ${isThai ? 'เปิด' : 'ON'}`,
+      value: isDeviceOnline ? `${fanCountText} ${isThai ? 'เปิด' : 'ON'}` : '—',
       metric: isThai ? 'สถานะพัดลม' : 'Fan Channels',
       bgIcon: 'bg-[#e2e7ff] text-[#131b2e]',
     },
@@ -216,8 +218,8 @@ export default function AirflowDiagram() {
                 <Wind size={16} className="text-[#004ac6]" />
                 <span>
                   {isThai
-                    ? `พัดลมกล่องตรวจวัด ${activeFanCount}/${INSTALLED_FAN_COUNT} ตัว`
-                    : `Sensor-box fans ${activeFanCount}/${INSTALLED_FAN_COUNT}`}
+                    ? `พัดลมกล่องตรวจวัด ${fanCountText} ตัว`
+                    : `Sensor-box fans ${fanCountText}`}
                 </span>
               </div>
             </div>
@@ -254,10 +256,10 @@ export default function AirflowDiagram() {
                   </div>
                   <div className="mt-4 flex flex-col items-center">
                     <span className="text-[28px] font-bold text-[#131b2e] leading-tight">
-                      {activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
+                      {!isDeviceOnline ? '—' : activeFanCount > 0 ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
                     </span>
                     <span className="text-[13px] text-[#434655]">
-                      {isThai ? `พัดลมกล่องตรวจวัด ${activeFanCount}/${INSTALLED_FAN_COUNT}` : `Sensor-box fans ${activeFanCount}/${INSTALLED_FAN_COUNT}`}
+                      {isThai ? `พัดลมกล่องตรวจวัด ${fanCountText}` : `Sensor-box fans ${fanCountText}`}
                     </span>
                   </div>
                 </div>
@@ -346,7 +348,7 @@ export default function AirflowDiagram() {
               <div className="hidden lg:block absolute top-[94px] left-0 w-full px-12 z-0 pointer-events-none">
                 <svg className="w-full h-8 overflow-visible" fill="none" preserveAspectRatio="none" viewBox="0 0 1000 32">
                   <line stroke="#dae2fd" strokeLinecap="round" strokeWidth="2" x1="120" x2="880" y1="16" y2="16" />
-                  <line className="airflow-pulse" stroke="#2563eb" strokeDasharray="14 18" strokeLinecap="round" strokeWidth="3" x1="120" x2="880" y1="16" y2="16" />
+                  <line className={isDeviceOnline ? 'airflow-pulse' : undefined} stroke="#2563eb" strokeDasharray="14 18" strokeLinecap="round" strokeWidth="3" x1="120" x2="880" y1="16" y2="16" />
                   <circle cx="375" cy="16" fill="#2563eb" r="4" />
                   <polygon fill="#2563eb" points="383,16 377,13 377,19" />
                   <circle cx="625" cy="16" fill="#2563eb" r="4" />
@@ -378,7 +380,7 @@ export default function AirflowDiagram() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {bedTemp != null ? (isThai ? 'ข้อมูลจริง' : 'Live') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
+                  {bedTemp != null && !isDeviceOnline ? staleLabel : bedTemp != null ? (isThai ? 'ข้อมูลจริง' : 'Live') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
@@ -467,7 +469,7 @@ export default function AirflowDiagram() {
                 </span>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-semibold">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6] animate-pulse" />
-                  {isThai ? `พัดลม: ${activeFanCount}/${INSTALLED_FAN_COUNT} เปิด` : `Fans: ${activeFanCount}/${INSTALLED_FAN_COUNT} ON`}
+                  {isThai ? `พัดลม: ${fanCountText} เปิด` : `Fans: ${fanCountText} ON`}
                 </div>
               </div>
               <div className="flex items-center gap-1 text-[#434655] text-[12px] font-semibold">
@@ -516,7 +518,7 @@ export default function AirflowDiagram() {
               <div className="hidden lg:block absolute top-[94px] left-0 w-full px-12 z-0 pointer-events-none">
                 <svg className="w-full h-8 overflow-visible" fill="none" preserveAspectRatio="none" viewBox="0 0 1000 32">
                   <line stroke="#dae2fd" strokeLinecap="round" strokeWidth="2" x1="100" x2="900" y1="16" y2="16" />
-                  <line className="airflow-pulse" stroke="#2563eb" strokeDasharray="14 18" strokeLinecap="round" strokeWidth="3" x1="100" x2="900" y1="16" y2="16" />
+                  <line className={isDeviceOnline ? 'airflow-pulse' : undefined} stroke="#2563eb" strokeDasharray="14 18" strokeLinecap="round" strokeWidth="3" x1="100" x2="900" y1="16" y2="16" />
                   <circle cx="290" cy="16" fill="#2563eb" r="4" />
                   <polygon fill="#2563eb" points="298,16 292,13 292,19" />
                   <circle cx="490" cy="16" fill="#2563eb" r="4" />
@@ -550,7 +552,7 @@ export default function AirflowDiagram() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {bedTemp != null ? (isThai ? 'ปกติ' : 'Optimal') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
+                  {bedTemp != null && !isDeviceOnline ? staleLabel : bedTemp != null ? (isThai ? 'ปกติ' : 'Optimal') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
@@ -585,7 +587,7 @@ export default function AirflowDiagram() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eaedff] text-[12px] font-semibold text-[#004ac6]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#004ac6]" />
-                  {env.rh != null ? (isThai ? 'ปกติ' : 'Normal') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
+                  {env.rh != null && !isDeviceOnline ? staleLabel : env.rh != null ? (isThai ? 'ปกติ' : 'Normal') : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
                 </span>
               </div>
               <div className="my-2">
@@ -629,8 +631,8 @@ export default function AirflowDiagram() {
       <SensorBoxTelemetryDrawer
         isOpen={isSensorBoxTelemetryOpen}
         onClose={() => setIsSensorBoxTelemetryOpen(false)}
-        probeRows={probeRows}
-        lastUpdated={lastUpdated}
+        probeRows={isDeviceOnline ? probeRows : probeRows.map((p) => (p.val === '—' ? p : { ...p, status: staleLabel }))}
+        lastUpdated={liveData?.recorded_at}
         isOnline={isDeviceOnline}
       />
 

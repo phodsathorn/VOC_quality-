@@ -372,6 +372,7 @@ export default function Maintenance() {
                   last: new Date().toISOString().slice(0, 10),
                   next: 'in 90 days',
                   status: 'Calibrated',
+                  calibrated: true,
                   isDueSoon: false,
                   drift: '0.0%',
                   technician: currentTechnician,

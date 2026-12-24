@@ -569,12 +569,12 @@ export default function ExperimentPaperTables({
     lines.push('"=== ตารางที่ 1: บันทึกค่าอากาศสะอาดพื้นฐาน (R0 Baseline in Clean Air) ==="');
     lines.push('"เซ็นเซอร์","แรงดัน Vout (V)","ค่าดิจิทัล Raw ADC","ความต้านทาน R_clean (Ω)","Clean Ratio (Datasheet)","ค่าอ้างอิง R0 (Ω)","สถานะสัญญาณ"');
     mqRows.forEach((m) => {
-      lines.push(`"${m.name}","${m.voutBase}","${m.baseAdc}","${m.rClean}","${m.cleanRatio}","${m.r0}","นิ่ง (Stable)"`);
+      lines.push(`"${m.name}","${fmtVal(m.voutBase)}","${fmtVal(m.baseAdc)}","${fmtVal(m.rClean)}","${m.cleanRatio}","${fmtVal(m.r0)}","${m.r0 != null ? 'บันทึกแล้ว (Recorded)' : 'รอข้อมูล'}"`);
     });
-    lines.push(`"5. CCS811 (I2C)","-","-","-","Digital I2C","TVOC=${fmtVal(baselineData?.tvoc)} ppb, eCO2=${fmtVal(baselineData?.eco2)} ppm","${baselineData?.tvoc != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
-    lines.push(`"6. MiCS-6814 (ADS1115)","${fmtVal(baselineData?.nh3, ' mV')}","-","-","V/V0 Ratio","V0(NH3)=${fmtVal(baselineData?.nh3)}, V0(CO)=${fmtVal(baselineData?.mics_co)}, V0(NO2)=${fmtVal(baselineData?.no2)} mV","${baselineData?.nh3 != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
-    lines.push(`"7. PMS5003 (Laser)","-","-","-","Laser Particle","PM2.5=${fmtVal(baselineData?.pm25)} µg/m³, PM10=${fmtVal(baselineData?.pm10)} µg/m³","${baselineData?.pm25 != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
-    lines.push(`"8. DHT22 (Temp/RH)","-","-","-","Temp / Humidity","${fmtVal(baselineData?.temp)} °C / ${fmtVal(baselineData?.rh)} %RH","${baselineData?.temp != null ? 'นิ่ง (Stable)' : 'รอข้อมูล'}"`);
+    lines.push(`"5. CCS811 (I2C)","-","-","-","Digital I2C","TVOC=${fmtVal(baselineData?.tvoc)} ppb, eCO2=${fmtVal(baselineData?.eco2)} ppm","${baselineData?.tvoc != null ? 'บันทึกแล้ว (Recorded)' : 'รอข้อมูล'}"`);
+    lines.push(`"6. MiCS-6814 (ADS1115)","${fmtVal(baselineData?.nh3, ' mV')}","-","-","V/V0 Ratio","V0(NH3)=${fmtVal(baselineData?.nh3)}, V0(CO)=${fmtVal(baselineData?.mics_co)}, V0(NO2)=${fmtVal(baselineData?.no2)} mV","${baselineData?.nh3 != null ? 'บันทึกแล้ว (Recorded)' : 'รอข้อมูล'}"`);
+    lines.push(`"7. PMS5003 (Laser)","-","-","-","Laser Particle","PM2.5=${fmtVal(baselineData?.pm25)} µg/m³, PM10=${fmtVal(baselineData?.pm10)} µg/m³","${baselineData?.pm25 != null ? 'บันทึกแล้ว (Recorded)' : 'รอข้อมูล'}"`);
+    lines.push(`"8. DHT22 (Temp/RH)","-","-","-","Temp / Humidity","${fmtVal(baselineData?.temp)} °C / ${fmtVal(baselineData?.rh)} %RH","${baselineData?.temp != null ? 'บันทึกแล้ว (Recorded)' : 'รอข้อมูล'}"`);
     lines.push('');
 
     lines.push('"=== ตารางที่ 2: บันทึกผลการตอบสนองต่อสารเดี่ยว 4 ชนิด (ครบทั้ง 8 เซ็นเซอร์) ==="');
@@ -759,14 +759,14 @@ export default function ExperimentPaperTables({
               {mqRows.map((m) => (
                 <tr key={m.key} className="hover:bg-[#f8f9ff]">
                   <td className="py-3 px-4 font-sans font-semibold text-[#004ac6]">{m.name}</td>
-                  <td className="py-3 px-3">{m.voutBase} V</td>
-                  <td className="py-3 px-3 font-bold">{m.baseAdc}</td>
-                  <td className="py-3 px-3">{m.rClean.toLocaleString()} Ω</td>
+                  <td className="py-3 px-3">{fmtVal(m.voutBase, ' V')}</td>
+                  <td className="py-3 px-3 font-bold">{fmtVal(m.baseAdc)}</td>
+                  <td className="py-3 px-3">{fmtVal(m.rClean?.toLocaleString(), ' Ω')}</td>
                   <td className="py-3 px-3 text-[#505f76]">{m.cleanRatio} ({isThai ? 'ค่าคงที่มาตรฐาน' : 'Datasheet'})</td>
-                  <td className="py-3 px-3 font-bold text-[#004ac6]">{m.r0.toLocaleString()} Ω</td>
+                  <td className="py-3 px-3 font-bold text-[#004ac6]">{fmtVal(m.r0?.toLocaleString(), ' Ω')}</td>
                   <td className="py-3 px-4 text-center font-sans">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                      {isThai ? '[✓] นิ่ง' : '[✓] Stable'}
+                    <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${m.r0 != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                      {m.r0 != null ? (isThai ? '[✓] บันทึกแล้ว' : '[✓] Recorded') : (isThai ? 'รอข้อมูล' : 'Pending')}
                     </span>
                   </td>
                 </tr>
@@ -780,7 +780,7 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3 font-bold">TVOC: {fmtVal(baselineData?.tvoc)} ppb | eCO2: {fmtVal(baselineData?.eco2)} ppm</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.tvoc != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                    {baselineData?.tvoc != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
+                    {baselineData?.tvoc != null ? (isThai ? '[✓] บันทึกแล้ว' : '[✓] Recorded') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
@@ -793,7 +793,7 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3 font-bold">V0(NH3)={fmtVal(baselineData?.nh3)}, V0(CO)={fmtVal(baselineData?.mics_co)}, V0(NO2)={fmtVal(baselineData?.no2)} mV</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.nh3 != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                    {baselineData?.nh3 != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
+                    {baselineData?.nh3 != null ? (isThai ? '[✓] บันทึกแล้ว' : '[✓] Recorded') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
@@ -806,7 +806,7 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3 font-bold">PM2.5: {fmtVal(baselineData?.pm25)} µg/m³ | PM10: {fmtVal(baselineData?.pm10)} µg/m³</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.pm25 != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                    {baselineData?.pm25 != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
+                    {baselineData?.pm25 != null ? (isThai ? '[✓] บันทึกแล้ว' : '[✓] Recorded') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>
@@ -819,7 +819,7 @@ export default function ExperimentPaperTables({
                 <td className="py-3 px-3 font-bold">{fmtVal(baselineData?.temp)} °C / {fmtVal(baselineData?.rh)} %RH</td>
                 <td className="py-3 px-4 text-center font-sans">
                   <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${baselineData?.temp != null ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                    {baselineData?.temp != null ? (isThai ? '[✓] นิ่ง' : '[✓] Stable') : (isThai ? 'รอข้อมูล' : 'Pending')}
+                    {baselineData?.temp != null ? (isThai ? '[✓] บันทึกแล้ว' : '[✓] Recorded') : (isThai ? 'รอข้อมูล' : 'Pending')}
                   </span>
                 </td>
               </tr>

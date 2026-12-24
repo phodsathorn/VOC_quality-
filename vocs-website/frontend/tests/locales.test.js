@@ -68,4 +68,17 @@ describe('Locales Parity Unit Tests', () => {
       assert.notEqual(val, null, `EN value at ${key} is null`);
     }
   });
+
+  it('safety and SLA texts do not promise controls the system does not have', () => {
+    for (const [lang, dict] of [['TH', th], ['EN', en]]) {
+      const texts = getLeafKeys(dict).map((k) => k.split('.').reduce((o, p) => o?.[p], dict)).filter((v) => typeof v === 'string');
+      const bad = texts.filter((v) => /350 ppm|100% stack|filtration override|interlocks activate|ระบบกรองอากาศสำรองโดยอัตโนมัติ|โหมดระบาย 100%/i.test(v));
+      assert.deepEqual(bad, [], lang);
+      const all = getLeafKeys(dict);
+      for (const name of ['warningEscalateNote', 'criticalEscalateNote']) {
+        const key = all.find((k) => k.endsWith(name));
+        assert.ok(key.split('.').reduce((o, p) => o[p], dict).includes('{minutes}'), `${lang} ${name}`);
+      }
+    }
+  });
 });

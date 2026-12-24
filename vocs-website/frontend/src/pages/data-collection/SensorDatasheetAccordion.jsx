@@ -2,6 +2,11 @@ import { Activity, ChevronDown, ChevronUp, Crosshair, RotateCcw } from 'lucide-r
 import { MQ_BOARD_RL_OHMS, MQ_EFFECTIVE_RL_OHMS, micsMvToRs, micsMvToRsR0 } from '../../utils/ppmConverter';
 import { adcToVout } from './resistance';
 
+const show = (v, unit = '') => (v != null ? `${typeof v === 'number' ? v.toLocaleString() : v}${unit}` : '—');
+const PENDING = 'bg-slate-100 text-slate-600 border-slate-200';
+const PASS = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+const WAIT = 'bg-amber-50 text-amber-800 border-amber-200';
+
 // Extracted from pages/DataCollection.jsx (2026-12-20); markup unchanged, state stays in the page.
 export default function SensorDatasheetAccordion({
   baselineData,
@@ -13,6 +18,7 @@ export default function SensorDatasheetAccordion({
   curTvoc,
   handleCaptureBaseline,
   handleResetPeaks,
+  isOnline,
   isThai,
   liveSen,
   mqRows,
@@ -21,6 +27,11 @@ export default function SensorDatasheetAccordion({
   showSensorDatasheet,
   t,
 }) {
+  const hasR0 = Boolean(baselineData.capturedAt);
+  const noLive = isOnline ? (isThai ? 'ไม่มีข้อมูล' : 'No data') : (isThai ? 'ข้อมูลค้าง' : 'Stale');
+  const tvocGate = isOnline && curTvoc != null ? curTvoc < 50 : null;
+  const pmGate = isOnline && curPm25 != null ? curPm25 < 15 : null;
+  const gateClass = (g) => (g == null ? PENDING : g ? PASS : WAIT);
   return (
     <div className="bg-white rounded-3xl shadow-xs border border-[#eaedff] overflow-hidden">
       <div className="px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#f8f9ff] transition-colors">
@@ -95,6 +106,14 @@ export default function SensorDatasheetAccordion({
             </div>
           </div>
     
+          {!hasR0 && (
+            <p className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px]">
+              {isThai
+                ? 'ยังไม่มีค่า R0 จึงยังไม่คำนวณ R_clean, R0, Rs/R0 และเกต ±5% ให้กดบันทึก R0 ในอากาศสะอาดหลังอุ่นเครื่องจนค่านิ่ง'
+                : 'No R0 yet, so R_clean, R0, Rs/R0 and the ±5% gate are not calculated. Capture R0 in clean air once the warmed-up readings are steady.'}
+            </p>
+          )}
+
           {/* Table 1 & 2 Combined Live Readout for 4 MQ Sensors */}
           <div className="overflow-x-auto rounded-2xl border border-[#eaedff]">
             <table className="w-full text-left text-[12px] border-collapse">
@@ -116,23 +135,23 @@ export default function SensorDatasheetAccordion({
                 {mqRows.map((row) => (
                   <tr key={row.key} className="hover:bg-[#f8f9ff]">
                     <td className="py-3 px-3.5 font-sans font-semibold text-[#004ac6]">{row.name}</td>
-                    <td className="py-3 px-3 font-bold">{row.rawAdc}</td>
-                    <td className="py-3 px-3">{row.vout} V</td>
-                    <td className="py-3 px-3">{row.rClean.toLocaleString()} Ω</td>
+                    <td className="py-3 px-3 font-bold">{show(row.rawAdc)}</td>
+                    <td className="py-3 px-3">{show(row.vout, ' V')}</td>
+                    <td className="py-3 px-3">{show(row.rClean, ' Ω')}</td>
                     <td className="py-3 px-3 text-[#505f76]">{row.cleanRatio}</td>
-                    <td className="py-3 px-3 font-semibold">{row.r0.toLocaleString()} Ω</td>
-                    <td className="py-3 px-3 font-bold text-[#ba1a1a]">{row.peakAdc}</td>
-                    <td className="py-3 px-3 font-bold text-[#004ac6]">{row.rsOverRclean}</td>
-                    <td className="py-3 px-3">{row.rsOverR0}</td>
+                    <td className="py-3 px-3 font-semibold">{show(row.r0, ' Ω')}</td>
+                    <td className="py-3 px-3 font-bold text-[#ba1a1a]">{show(row.peakAdc)}</td>
+                    <td className="py-3 px-3 font-bold text-[#004ac6]">{show(row.rsOverRclean)}</td>
+                    <td className="py-3 px-3">{show(row.rsOverR0)}</td>
                     <td className="py-3 px-3.5 text-center font-sans">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                          row.gatePassed
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                          gateClass(row.gatePassed)
                         }`}
                       >
-                        {row.gatePassed
+                        {row.gatePassed == null
+                          ? (hasR0 ? noLive : (isThai ? 'ยังไม่มี R0' : 'No R0'))
+                          : row.gatePassed
                           ? (isThai ? `ผ่าน (±${row.driftPct}%)` : `PASS (±${row.driftPct}%)`)
                           : (isThai ? `รอระบาย (±${row.driftPct}%)` : `PURGE (±${row.driftPct}%)`)}
                       </span>
@@ -153,9 +172,9 @@ export default function SensorDatasheetAccordion({
               </div>
               <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
                 {[
-                  { label: 'NH₃', key: 'nh3', val: liveSen.nh3 ?? baselineData.nh3, v0: baselineData.nh3 },
-                  { label: 'CO', key: 'mics_co', val: liveSen.mics_co ?? baselineData.mics_co, v0: baselineData.mics_co },
-                  { label: 'NO₂', key: 'no2', val: liveSen.no2 ?? baselineData.no2, v0: baselineData.no2 },
+                  { label: 'NH₃', key: 'nh3', val: liveSen.nh3 ?? null, v0: baselineData.nh3 },
+                  { label: 'CO', key: 'mics_co', val: liveSen.mics_co ?? null, v0: baselineData.mics_co },
+                  { label: 'NO₂', key: 'no2', val: liveSen.no2 ?? null, v0: baselineData.no2 },
                 ].map((ch) => {
                   const vdd = liveSen.mics_vdd || 3300;
                   const rsKohm = micsMvToRs(ch.val, ch.key, { vddMv: vdd });
@@ -164,9 +183,9 @@ export default function SensorDatasheetAccordion({
                     <div key={ch.key} className="flex justify-between gap-2">
                       <span>{ch.label}:</span>
                       <span>
-                        <b>{ch.val} mV</b>
+                        <b>{show(ch.val, ' mV')}</b>
                         {rsKohm ? ` (${(rsKohm / 1000).toFixed(1)}kΩ` : ''}
-                        {ratio ? `, Rs/R0=${ratio.toFixed(2)})` : rsKohm ? ')' : ` (V0:${ch.v0})`}
+                        {ratio ? `, Rs/R0=${ratio.toFixed(2)})` : rsKohm ? ')' : ''}
                       </span>
                     </div>
                   );
@@ -180,23 +199,23 @@ export default function SensorDatasheetAccordion({
                 <span className="text-[12px] font-bold text-[#004ac6]">6. CCS811 (Digital I2C)</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    curTvoc < 50 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+                    gateClass(tvocGate)
                   }`}
                 >
-                  {curTvoc < 50 ? (isThai ? 'เกต < 50 ผ่าน' : 'Gate < 50 OK') : (isThai ? 'เกิน 50 ppb' : '> 50 ppb')}
+                  {tvocGate == null ? noLive : tvocGate ? (isThai ? 'เกต < 50 ผ่าน' : 'Gate < 50 OK') : (isThai ? 'เกิน 50 ppb' : '> 50 ppb')}
                 </span>
               </div>
               <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
                 <div className="flex justify-between">
                   <span>TVOC:</span>
                   <span>
-                    <b>{curTvoc} ppb</b> (Peak: {Math.max(peakData.tvoc, curTvoc)})
+                    <b>{show(curTvoc)} ppb</b> (Peak: {Math.max(peakData.tvoc, curTvoc)})
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>eCO₂:</span>
                   <span>
-                    <b>{curEco2} ppm</b> (Peak: {Math.max(peakData.eco2, curEco2)})
+                    <b>{show(curEco2)} ppm</b> (Peak: {Math.max(peakData.eco2, curEco2)})
                   </span>
                 </div>
               </div>
@@ -208,23 +227,23 @@ export default function SensorDatasheetAccordion({
                 <span className="text-[12px] font-bold text-[#004ac6]">7. PMS5003 (Laser Dust)</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    curPm25 < 15 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+                    gateClass(pmGate)
                   }`}
                 >
-                  {curPm25 < 15 ? (isThai ? 'เกต < 15 ผ่าน' : 'Gate < 15 OK') : (isThai ? 'ฝุ่นยังค้าง' : '> 15 µg/m³')}
+                  {pmGate == null ? noLive : pmGate ? (isThai ? 'เกต < 15 ผ่าน' : 'Gate < 15 OK') : (isThai ? 'ฝุ่นยังค้าง' : '> 15 µg/m³')}
                 </span>
               </div>
               <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
                 <div className="flex justify-between">
                   <span>PM2.5:</span>
                   <span>
-                    <b>{curPm25} µg/m³</b> (Peak: {Math.max(peakData.pm25, curPm25)})
+                    <b>{show(curPm25)} µg/m³</b> (Peak: {Math.max(peakData.pm25, curPm25)})
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>PM10:</span>
                   <span>
-                    <b>{curPm10} µg/m³</b> (Peak: {Math.max(peakData.pm10, curPm10)})
+                    <b>{show(curPm10)} µg/m³</b> (Peak: {Math.max(peakData.pm10, curPm10)})
                   </span>
                 </div>
               </div>
@@ -234,8 +253,8 @@ export default function SensorDatasheetAccordion({
             <div className="p-4 rounded-2xl bg-[#f8f9ff] border border-[#eaedff] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-bold text-[#004ac6]">8. DHT22 (Temp / RH)</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {isThai ? 'นิ่ง' : 'Stable'}
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${isOnline && curTemp !== '—' ? PASS : PENDING}`}>
+                  {isOnline && curTemp !== '—' ? (isThai ? 'มีข้อมูล' : 'Live') : noLive}
                 </span>
               </div>
               <div className="text-[12px] font-mono space-y-1 text-[#131b2e]">
@@ -251,7 +270,8 @@ export default function SensorDatasheetAccordion({
             </div>
           </div>
     
-          {/* Page 12 Calculation Helper Box */}
+          {/* Page 12 Calculation Helper Box (needs R0 and a peak reading for both channels) */}
+          {mqRows[0].rsOverR0 != null && mqRows[1].rsOverR0 != null && (
           <div className="p-4 rounded-2xl bg-[#f2f3ff]/70 border border-[#eaedff] grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
             <div className="space-y-1">
               <span className="font-semibold text-[#004ac6] block">
@@ -286,6 +306,7 @@ export default function SensorDatasheetAccordion({
               </p>
             </div>
           </div>
+          )}
         </div>
       )}
     </div>
