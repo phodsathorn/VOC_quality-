@@ -3,6 +3,7 @@
 Moved verbatim from main.py (2026-12-20 refactor); behaviour unchanged.
 """
 import json
+import math
 import time
 from datetime import datetime, timezone
 from db import get_pool
@@ -22,36 +23,53 @@ from services.system_config import _sync_system_config_from_db
 
 router = APIRouter()
 
+# Thai PCD bands for PM2.5 (24 h average): (ug/m3 low, high, AQI low, high).
+# Source: https://www.thaipbs.or.th/news/content/329386
+# frontend/src/utils/aqiHelper.js must give the same values; both sides are tested against
+# tests/fixtures/pm25_aqi_cases.json.
+_PM25_AQI_BANDS = (
+    (0.0, 15.0, 0, 25),
+    (15.1, 25.0, 26, 50),
+    (25.1, 37.5, 51, 100),
+    (37.6, 75.0, 101, 200),
+)
+# PCD publishes no upper bound above 75 ug/m3 (only "201 and up"). Our own choice, not a PCD
+# rule: continue with the slope of the 101-200 band and stop at 300.
+_AQI_CAP = 300
+_AQI_LEVELS = (
+    (25, {"level": 1, "category": "Very good", "label": "Very good", "label_th": "ดีมาก", "color": "#00C0FF"}),
+    (50, {"level": 2, "category": "Good", "label": "Good", "label_th": "ดี", "color": "#00CC66"}),
+    (100, {"level": 3, "category": "Moderate", "label": "Moderate", "label_th": "ปานกลาง", "color": "#FFD100"}),
+    (200, {"level": 4, "category": "Starts to affect health", "label": "Starts to affect health",
+           "label_th": "เริ่มมีผลกระทบต่อสุขภาพ", "color": "#FF7E00"}),
+    (math.inf, {"level": 5, "category": "Affects health", "label": "Affects health",
+                "label_th": "มีผลกระทบต่อสุขภาพ", "color": "#FF0000"}),
+)
+
+
 def _compute_pm25_aqi(pm25: Optional[float]) -> Optional[dict]:
-    """Compute US/Factory PM2.5 AQI value and category metadata."""
-    if pm25 is None:
+    """Thai PCD AQI from PM2.5. None for a missing, invalid or negative value.
+
+    Callers pass the latest reading, not a 24 h average, so the result is only an estimate.
+    """
+    if pm25 is None or isinstance(pm25, bool):
         return None
-    p = max(0.0, float(pm25))
-    if p <= 0:
-        val = 0
-    elif p <= 15:
-        val = round((p / 15.0) * 50)
-    elif p <= 35:
-        val = round(50 + ((p - 15.0) / 20.0) * 50)
-    elif p <= 75:
-        val = round(100 + ((p - 35.0) / 40.0) * 50)
-    elif p <= 150:
-        val = round(150 + ((p - 75.0) / 75.0) * 50)
+    try:
+        raw = float(pm25)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(raw) or raw < 0:
+        return None
+    # Bands are given to one decimal (15.0 / 15.1), so round first; half up, as in the frontend.
+    c = math.floor(raw * 10 + 0.5) / 10
+    for c_low, c_high, i_low, i_high in _PM25_AQI_BANDS:
+        if c <= c_high:
+            val = math.floor(((i_high - i_low) * (c - c_low)) / (c_high - c_low) + i_low + 0.5)
+            break
     else:
-        val = min(300, round(200 + ((p - 150.0) / 100.0) * 100))
-
-    if val <= 50:
-        cat = {"level": 1, "category": "Good", "label": "Good", "label_th": "ดีมาก", "color": "#10B981"}
-    elif val <= 100:
-        cat = {"level": 2, "category": "Moderate", "label": "Moderate", "label_th": "ปานกลาง", "color": "#F59E0B"}
-    elif val <= 150:
-        cat = {"level": 3, "category": "Sensitive Alert", "label": "Sensitive Alert", "label_th": "เริ่มมีผลกระทบ", "color": "#F97316"}
-    elif val <= 200:
-        cat = {"level": 4, "category": "Unhealthy", "label": "Unhealthy", "label_th": "มีผลกระทบต่อสุขภาพ", "color": "#EF4444"}
-    else:
-        cat = {"level": 5, "category": "Hazardous", "label": "Hazardous", "label_th": "อันตรายวิกฤต", "color": "#8B5CF6"}
-
-    return {"value": val, **cat}
+        val = min(_AQI_CAP, math.floor((99 * (c - 75.1)) / (75.0 - 37.6) + 201 + 0.5))
+    cat = next(level for upper, level in _AQI_LEVELS if val <= upper)
+    return {"value": val, "is_estimate": True, **cat}
 
 
 def _compute_radar_points(reading_row) -> list:

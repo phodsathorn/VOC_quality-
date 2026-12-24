@@ -1,67 +1,38 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  calculatePm25Aqi,
-  getAqiCategory,
-  AQI_LEVELS,
-} from '../src/utils/aqiHelper.js';
+import { readFileSync } from 'node:fs';
+import { AQI_LEVELS, aqiScalePercent, calculatePm25Aqi, getAqiCategory } from '../src/utils/aqiHelper.js';
 
-describe('AQI Helper Unit Tests', () => {
-  describe('AQI_LEVELS specification', () => {
-    it('defines 5 standard industrial air quality tiers', () => {
-      assert.equal(AQI_LEVELS.length, 5);
-      assert.deepEqual(
-        AQI_LEVELS.map((l) => l.labelEn),
-        ['Good', 'Moderate', 'Sensitive Alert', 'Unhealthy', 'Hazardous']
-      );
-    });
+// The backend test reads the same file, so both sides must give the same values.
+const cases = JSON.parse(readFileSync(new URL('../../backend/tests/fixtures/pm25_aqi_cases.json', import.meta.url)));
 
-    it('has valid hex color codes for each tier', () => {
-      for (const level of AQI_LEVELS) {
-        assert.match(level.color, /^#[0-9A-Fa-f]{6}$/);
-        assert.ok(level.labelTh, 'Thai label defined');
-        assert.ok(level.descriptionTh, 'Thai description defined');
+describe('Thai PCD AQI', () => {
+  it('matches the shared cases, including the band edges', () => {
+    for (const [pm25, aqi] of cases) assert.equal(calculatePm25Aqi(pm25), aqi, `PM2.5 ${pm25}`);
+    assert.equal(calculatePm25Aqi(undefined), null);
+    assert.equal(calculatePm25Aqi(NaN), null);
+  });
+
+  it('puts each AQI value in the Thai level', () => {
+    for (const [aqi, level] of [[0, 1], [25, 1], [26, 2], [50, 2], [51, 3], [100, 3], [101, 4], [200, 4], [201, 5], [500, 5]]) {
+      assert.equal(getAqiCategory(aqi).level, level, `AQI ${aqi}`);
+    }
+    assert.equal(getAqiCategory(null), null);
+  });
+
+  it('has Thai and English texts that order no equipment the system lacks', () => {
+    assert.equal(AQI_LEVELS.length, 5);
+    for (const l of AQI_LEVELS) {
+      const texts = [l.labelTh, l.labelEn, l.description, l.descriptionTh, l.sensitive, l.sensitiveTh, l.mask, l.maskTh];
+      for (const t of texts) {
+        assert.ok(t);
+        assert.doesNotMatch(t, /scrubber|exhaust|cut-off|evacuate|พัดลม|บำบัด|ฉุกเฉิน/i);
       }
-    });
+    }
   });
 
-  describe('calculatePm25Aqi', () => {
-    it('handles zero or negative inputs cleanly', () => {
-      assert.equal(calculatePm25Aqi(0), 0);
-      assert.equal(calculatePm25Aqi(-10), 0);
-      assert.equal(calculatePm25Aqi(null), 0);
-    });
-
-    it('correctly maps PM2.5 breakpoints to AQI ranges', () => {
-      // 0–15 ug/m3 -> 0–50 AQI
-      assert.equal(calculatePm25Aqi(15), 50);
-
-      // 15–35 ug/m3 -> 50–100 AQI
-      assert.equal(calculatePm25Aqi(35), 100);
-
-      // 35–75 ug/m3 -> 100–150 AQI
-      assert.equal(calculatePm25Aqi(75), 150);
-
-      // 75–150 ug/m3 -> 150–200 AQI
-      assert.equal(calculatePm25Aqi(150), 200);
-
-      // >150 ug/m3 capped at 300 AQI
-      assert.equal(calculatePm25Aqi(250), 300);
-    });
-  });
-
-  describe('getAqiCategory', () => {
-    it('correctly classifies AQI values into the appropriate tier', () => {
-      assert.equal(getAqiCategory(25).labelEn, 'Good');
-      assert.equal(getAqiCategory(50).labelEn, 'Good');
-      assert.equal(getAqiCategory(51).labelEn, 'Moderate');
-      assert.equal(getAqiCategory(100).labelEn, 'Moderate');
-      assert.equal(getAqiCategory(101).labelEn, 'Sensitive Alert');
-      assert.equal(getAqiCategory(150).labelEn, 'Sensitive Alert');
-      assert.equal(getAqiCategory(151).labelEn, 'Unhealthy');
-      assert.equal(getAqiCategory(200).labelEn, 'Unhealthy');
-      assert.equal(getAqiCategory(201).labelEn, 'Hazardous');
-      assert.equal(getAqiCategory(500).labelEn, 'Hazardous');
-    });
+  it('places the marker on five equal segments', () => {
+    assert.deepEqual([0, 25, 50, 100, 200, 300].map(aqiScalePercent), [0, 20, 40, 60, 80, 100]);
+    assert.equal(aqiScalePercent(null), null);
   });
 });

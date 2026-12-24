@@ -1,12 +1,11 @@
 import { useLanguage } from '../../context/LanguageContext';
 import { getAqiCategory } from '../../utils/aqiHelper';
 
-/**
- * Operational Air Quality Status Badge (OSHA / ISO 16000)
- */
+/** Badge with the Thai AQI level name. Draws nothing when there is no AQI value. */
 export default function AqiBadge({ aqi, showRange = false, style = {} }) {
   const { isThai } = useLanguage();
   const category = getAqiCategory(aqi);
+  if (!category) return null;
 
   return (
     <span

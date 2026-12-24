@@ -44,7 +44,7 @@ export default function TelemetryDrawer({
                   {t('liveTelemetryTitle')}
                 </h2>
                 <span className="text-[11px] text-[#505f76]">
-                  {isThai ? 'กล่องรวมสัญญาณ BOX-001 (ห้องพ่นสีที่ 1) · 12 แชนแนลตรวจวัด' : 'Sensor Enclosure BOX-001 (Booth 1) · 12 Channels'}
+                  {isThai ? 'กล่องรวมสัญญาณ BOX-001 · 12 แชนแนลตรวจวัด' : 'Sensor Enclosure BOX-001 · 12 Channels'}
                 </span>
               </div>
             </div>

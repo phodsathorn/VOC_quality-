@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import DashboardSkeleton from '../components/DashboardSkeleton';
-import { calculatePm25Aqi, getAqiCategory } from '../components/ui';
+import { AQI_LEVELS, aqiScalePercent, calculatePm25Aqi, getAqiCategory } from '../components/ui';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useLive } from '../context/LiveContext';
@@ -188,10 +188,8 @@ export default function Dashboard() {
   const backendAqi = data?.aqi;
   const currentAqi = isPm25Fault
     ? null
-    : (backendAqi?.value ?? (pm25Value != null ? calculatePm25Aqi(pm25Value) : null));
-  const aqiCategory = backendAqi
-    ? { labelEn: backendAqi.label || backendAqi.category, labelTh: backendAqi.label_th || backendAqi.label }
-    : (currentAqi != null ? getAqiCategory(currentAqi) : null);
+    : (backendAqi?.value ?? calculatePm25Aqi(pm25Value));
+  const aqiCategory = getAqiCategory(currentAqi);
 
   const tvocValue = reading.tvoc != null ? Math.round(reading.tvoc) : null;
 
@@ -242,8 +240,7 @@ export default function Dashboard() {
     }));
   }, [data]);
 
-  // Pip position for the Air Quality slider (0 to 100+ scale)
-  const aqiPipPercent = currentAqi != null ? Math.min(100, Math.max(0, (currentAqi / 100) * 100)) : 0;
+  const aqiPipPercent = aqiScalePercent(currentAqi);
 
   const getLimit = useCallback(
     (key, fallbackWarn, fallbackCrit) => {
@@ -427,7 +424,7 @@ export default function Dashboard() {
       makeProbe({
         id: 'DHT22 (Temp)',
         name: 'Capacitive / RTD',
-        target: isThai ? 'อุณหภูมิห้องพ่นสี' : 'Chamber Temperature',
+        target: isThai ? 'อุณหภูมิในห้องเซนเซอร์' : 'Sensor Chamber Temperature',
         raw: reading.temp,
         unit: '°C',
         decimals: 1,
@@ -635,18 +632,23 @@ export default function Dashboard() {
                     ? 'bg-amber-100 text-amber-800'
                     : 'text-[#131b2e] bg-[#eaedff]'
               }`}>
-                <span className={`w-2 h-2 rounded-full ${isPm25Fault ? 'bg-rose-600' : (!isOnline || isStale) ? 'bg-amber-500' : 'bg-[#00CC66]'}`} />
+                <span
+                  className={`w-2 h-2 rounded-full ${isPm25Fault ? 'bg-rose-600' : (!isOnline || isStale) ? 'bg-amber-500' : 'bg-slate-400'}`}
+                  style={!isPm25Fault && isOnline && !isStale && aqiCategory ? { backgroundColor: aqiCategory.color } : undefined}
+                />
                 {isPm25Fault
                   ? (isThai ? 'เซนเซอร์มีปัญหา' : 'Sensor Fault')
                   : (!isOnline || isStale)
                     ? (isThai ? 'ข้อมูลค้าง' : 'Stale')
                     : currentAqi != null
-                      ? (isThai ? (aqiCategory?.labelTh || 'ดีมาก') : (aqiCategory?.labelEn || 'Good'))
+                      ? (isThai ? aqiCategory?.labelTh : aqiCategory?.labelEn)
                       : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
               </span>
             </div>
             <span className="text-[11px] text-[#505f76]">
-              {isThai ? 'แหล่งข้อมูล: PMS5003 (PM2.5)' : 'Source: PMS5003 (PM2.5)'}
+              {isThai
+                ? 'AQI ไทย (โดยประมาณ) จากค่า PM2.5 ล่าสุด ไม่ใช่ค่าเฉลี่ย 24 ชม.'
+                : 'Thai AQI (estimate) from the latest PM2.5 reading, not a 24 h average'}
             </span>
           </div>
 
@@ -657,36 +659,42 @@ export default function Dashboard() {
             </span>
           </div>
 
-          {/* Bottom Continuous 3-color Spectrum Bar */}
+          {/* Thai AQI scale: five equal segments */}
           <div className="flex flex-col gap-1.5">
             <div className="relative w-full h-1.5 rounded-full bg-[#eaedff] overflow-visible">
-              <div className="absolute inset-0 rounded-full bg-gradient-to-r from-[#00CC66] via-[#F59E0B] to-[#ba1a1a] opacity-80" />
-              {/* Dynamic Pip positioned according to AQI */}
-              <div
-                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 bg-white rounded-full shadow-md flex items-center justify-center"
-                style={{ left: `${aqiPipPercent}%` }}
-              >
-                <div className="w-1.5 h-1.5 rounded-full bg-[#131b2e]" />
+              <div className="absolute inset-0 rounded-full overflow-hidden flex">
+                {AQI_LEVELS.map((l) => (
+                  <div key={l.level} className="h-full flex-1" style={{ backgroundColor: l.color }} />
+                ))}
               </div>
+              {aqiPipPercent != null && (
+                <div
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 bg-white rounded-full shadow-md flex items-center justify-center"
+                  style={{ left: `${aqiPipPercent}%` }}
+                >
+                  <div className="w-1.5 h-1.5 rounded-full bg-[#131b2e]" />
+                </div>
+              )}
             </div>
-            <div className="flex justify-between items-center text-[11px] text-[#505f76] font-medium tracking-wide">
-              <span>0</span>
-              <span>50</span>
-              <span>100+</span>
+            <div className="relative h-4 text-[11px] text-[#505f76] font-medium tracking-wide">
+              <span className="absolute left-0">0</span>
+              {[25, 50, 100, 200].map((edge, i) => (
+                <span key={edge} className="absolute -translate-x-1/2" style={{ left: `${(i + 1) * 20}%` }}>{edge}</span>
+              ))}
             </div>
             <div className="flex items-center justify-between text-[11px] text-[#505f76] pt-0.5">
               <span>
                 PM2.5 {isPm25Fault ? (isThai ? 'อ่านค่าผิดพลาด' : 'Read Error') : (pm25Value != null ? `${Math.round(pm25Value)} µg/m³` : '—')}
               </span>
               <span className={`inline-flex items-center gap-1 font-medium ${
-                isPm25Fault ? 'text-rose-600' : (!isOnline || isStale) ? 'text-amber-700' : 'text-[#009944]'
+                isPm25Fault ? 'text-rose-600' : (!isOnline || isStale) ? 'text-amber-700' : 'text-[#505f76]'
               }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isPm25Fault ? 'bg-rose-500' : (!isOnline || isStale) ? 'bg-amber-500' : 'bg-[#00CC66]'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${isPm25Fault ? 'bg-rose-500' : (!isOnline || isStale) ? 'bg-amber-500' : 'bg-[#004ac6]'}`} />
                 {isPm25Fault
                   ? (isThai ? 'เซนเซอร์เสีย' : 'Fault')
                   : (!isOnline || isStale)
                     ? (isThai ? 'ไม่เป็นปัจจุบัน' : 'Unverified')
-                    : (isThai ? 'ปลอดภัย' : 'Safe')}
+                    : (isThai ? 'ค่าล่าสุด' : 'Latest')}
               </span>
             </div>
           </div>

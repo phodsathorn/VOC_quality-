@@ -5,12 +5,17 @@ import { countActiveFans } from '../../utils/fanState';
 export default function FanRelayAccordion({
   fans,
   handleSetFans,
+  isFanStateKnown,
   isThai,
   isUpdatingFans,
   setShowFanControls,
   showFanControls,
   t,
 }) {
+  // Offline or stale: the last command may not be what the fans are doing now.
+  const shown = isFanStateKnown ? fans : {};
+  const unknownText = isThai ? 'ไม่ทราบสถานะ' : 'Unknown';
+
   return (
     <div className="bg-white rounded-3xl shadow-xs border border-[#eaedff] overflow-hidden">
       <button
@@ -21,7 +26,7 @@ export default function FanRelayAccordion({
       >
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-[#e2e7ff] flex items-center justify-center text-[#004ac6]">
-            <Fan size={17} className={countActiveFans(fans) > 0 ? 'animate-spin' : ''} />
+            <Fan size={17} className={countActiveFans(shown) > 0 ? 'animate-spin' : ''} />
           </div>
           <span className="text-[14px] font-semibold text-[#131b2e]">
             {t('dcAccordionFansTitle', '2-Fan Relay Controller')}
@@ -29,8 +34,8 @@ export default function FanRelayAccordion({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { label: isThai ? 'ดูดเข้าเซนเซอร์' : 'Sensor Intake', active: fans.fan3 },
-            { label: isThai ? 'ระบายออก' : 'Exhaust Out', active: fans.fan2 },
+            { label: isThai ? 'ดูดเข้าเซนเซอร์' : 'Sensor Intake', active: shown.fan3 },
+            { label: isThai ? 'ระบายออก' : 'Exhaust Out', active: shown.fan2 },
           ].map((pill) => (
             <span
               key={pill.label}
@@ -40,7 +45,7 @@ export default function FanRelayAccordion({
                   : 'bg-[#f2f3ff] text-[#505f76] border-[#eaedff]'
               }`}
             >
-              {pill.label}: {pill.active ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
+              {pill.label}: {!isFanStateKnown ? '—' : pill.active ? (isThai ? 'เปิด' : 'ON') : (isThai ? 'ปิด' : 'OFF')}
             </span>
           ))}
           {showFanControls ? (
@@ -60,7 +65,7 @@ export default function FanRelayAccordion({
               disabled={isUpdatingFans}
               onClick={() => handleSetFans(false, false, 'STAGE1_BASELINE_OFF')}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                !fans.fan2 && !fans.fan3
+                isFanStateKnown && !fans.fan2 && !fans.fan3
                   ? 'bg-[#004ac6] text-white border-[#004ac6]'
                   : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
               }`}
@@ -72,7 +77,7 @@ export default function FanRelayAccordion({
               disabled={isUpdatingFans}
               onClick={() => handleSetFans(false, true, 'STAGE2_EXPOSURE_PUSH_PULL')}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                !fans.fan2 && fans.fan3
+                isFanStateKnown && !fans.fan2 && fans.fan3
                   ? 'bg-[#004ac6] text-white border-[#004ac6]'
                   : 'bg-[#f2f3ff] text-[#131b2e] border-[#eaedff] hover:bg-[#eaedff]'
               }`}
@@ -84,7 +89,7 @@ export default function FanRelayAccordion({
               disabled={isUpdatingFans}
               onClick={() => handleSetFans(true, true, 'STAGE4_PURGE_ALL')}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
-                fans.fan2 && fans.fan3
+                isFanStateKnown && fans.fan2 && fans.fan3
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
               }`}
@@ -118,7 +123,7 @@ export default function FanRelayAccordion({
                 titleEn: 'Sensor Chamber Intake Fan (Ch.2)',
                 descTh: 'ดูดไอสารเคมีจากห้องวางสาร (Chamber 1) ผ่านท่อเชื่อมเข้ามาในห้องเซนเซอร์',
                 descEn: 'Pulls chemical vapor from Chamber 1 through the duct into Chamber 2',
-                active: fans.fan3,
+                active: shown.fan3,
               },
               {
                 key: 'fan2',
@@ -127,7 +132,7 @@ export default function FanRelayAccordion({
                 titleEn: 'Chamber 2 Exhaust / Purge Fan',
                 descTh: 'ดูดไล่ไอสารเคมีออกจากห้องเซนเซอร์ทิ้งไปภายนอก (Purge)',
                 descEn: 'Purges chemical vapor out of the sensor chamber to exhaust',
-                active: fans.fan2,
+                active: shown.fan2,
               },
             ].map((item) => (
               <div
@@ -166,7 +171,7 @@ export default function FanRelayAccordion({
                   }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${item.active ? 'bg-white animate-pulse' : 'bg-slate-400'}`} />
-                  <span>{item.active ? (isThai ? 'เปิด (ON)' : 'ON') : (isThai ? 'ปิด (OFF)' : 'OFF')}</span>
+                  <span>{!isFanStateKnown ? unknownText : item.active ? (isThai ? 'เปิด (ON)' : 'ON') : (isThai ? 'ปิด (OFF)' : 'OFF')}</span>
                 </button>
               </div>
             ))}

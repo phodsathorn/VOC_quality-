@@ -23,6 +23,18 @@ from fastapi.responses import StreamingResponse
 from experiment_excel import build_xlsx_bytes
 
 
+# PMS5003 measuring range is up to 1000 ug/m3; anything above is a sensor or UART fault.
+PM25_SENSOR_MAX = 1000.0
+
+
+def _pm25_range_note(value) -> str:
+    """Export mark for a PM2.5 value the sensor cannot really measure. The value itself is kept."""
+    try:
+        return "OUT_OF_SENSOR_RANGE" if value is not None and float(value) > PM25_SENSOR_MAX else ""
+    except (TypeError, ValueError):
+        return ""
+
+
 def _get_thresholds(thresholds_getter=None) -> dict:
     if thresholds_getter is not None:
         return thresholds_getter()
@@ -114,6 +126,7 @@ def create_exports_router(
             "target_ppm", "liquid_volume", "volume_unit", "chamber_volume_l",
             "temp", "rh", "pm25", "pm10", "tvoc", "eco2",
             "mq2", "mq3", "mq135", "mq8", "mics_co", "no2", "nh3", "mics_vdd", "session_note",
+            "pm25_range_note",
         ])
         for r in rows:
             writer.writerow([
@@ -124,6 +137,7 @@ def create_exports_router(
                 r.get("temp"), r.get("rh"), r.get("pm25"), r.get("pm10", ""), r.get("tvoc"), r.get("eco2"),
                 r.get("mq2"), r.get("mq3"), r.get("mq135"), r.get("mq8"), r.get("mics_co"), r.get("no2"), r.get("nh3"),
                 r.get("mics_vdd", ""), r.get("session_note", ""),
+                _pm25_range_note(r.get("pm25")),
             ])
 
         csv_data = output.getvalue()
@@ -191,6 +205,7 @@ def create_exports_router(
             "Recorded At", "Box ID", "Target Label", "Data Valid", "Validation Reason",
             "Calibration ID", "Firmware", "Model Ver", "Temp (°C)", "RH (%)", "PM2.5 (µg/m³)",
             "TVOC (ppb)", "eCO2 (ppm)", "MQ-2", "MQ-3", "MQ-135", "MQ-8", "MiCS-CO", "NO2", "NH3",
+            "PM2.5 Range Note",
         ]
         data_rows = [headers]
         for r in rows:
@@ -215,6 +230,7 @@ def create_exports_router(
                 float(r.get("mics_co") or 0),
                 float(r.get("no2") or 0),
                 float(r.get("nh3") or 0),
+                _pm25_range_note(r.get("pm25")),
             ])
 
         payload_bytes = build_xlsx_bytes([
@@ -261,7 +277,7 @@ def create_exports_router(
 
         table_rows_html = "".join([
             f"<tr><td>{esc(r.get('recorded_at'))}</td><td>{esc(r.get('box_id'))}</td><td><b>{esc(r.get('label'))}</b></td>"
-            f"<td>{esc(r.get('temp'))}°C</td><td>{esc(r.get('rh'))}%</td><td>{esc(r.get('pm25'))}</td><td>{esc(r.get('tvoc'))} ppb</td>"
+            f"<td>{esc(r.get('temp'))}°C</td><td>{esc(r.get('rh'))}%</td><td>{esc(r.get('pm25'))}{' (out of sensor range)' if _pm25_range_note(r.get('pm25')) else ''}</td><td>{esc(r.get('tvoc'))} ppb</td>"
             f"<td>{esc(r.get('eco2'))} ppm</td><td><span style='color: {'#16a34a' if r.get('is_valid') else '#dc2626'}'>"
             f"{'VALID' if r.get('is_valid') else 'FLAGGED'}</span></td></tr>"
             for r in rows[:100]
@@ -396,6 +412,13 @@ def create_exports_router(
         tvoc_warn = float((th.get("tvoc") or {}).get("warn", 200))
         pm25_warn = float((th.get("pm25") or {}).get("warn", 35))
         eco2_warn = float((th.get("eco2") or {}).get("warn", 1500))
+        crit_limits = {k: (th.get(k) or {}).get("critical") for k in ("tvoc", "pm25", "eco2")}
+
+        def is_critical(maxima: dict) -> bool:
+            return any(
+                limit is not None and maxima.get(k) is not None and float(maxima[k]) >= float(limit)
+                for k, limit in crit_limits.items()
+            )
 
         pool = await get_pool()
         if pool:
@@ -433,6 +456,7 @@ def create_exports_router(
                            ROUND(AVG(pm25)::numeric, 2)::float AS pm25_avg,
                            MIN(pm25)::float AS pm25_min,
                            MAX(pm25)::float AS pm25_max,
+                           MAX(pm25) FILTER (WHERE pm25 BETWEEN 0 AND {PM25_SENSOR_MAX})::float AS pm25_max_in_range,
                            ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY pm25))::numeric, 2)::float AS pm25_p95,
                            ROUND(AVG(temp)::numeric, 2)::float AS temp_avg,
                            ROUND(AVG(rh)::numeric, 2)::float AS rh_avg
@@ -452,6 +476,10 @@ def create_exports_router(
                         (d.get("tvoc_max") is not None and float(d["tvoc_max"]) >= tvoc_warn)
                         or (d.get("pm25_max") is not None and float(d["pm25_max"]) >= pm25_warn)
                         or (d.get("eco2_max") is not None and float(d["eco2_max"]) >= eco2_warn)
+                    )
+                    # An impossible PM2.5 value is a sensor fault, so it never makes the row Critical.
+                    d["is_critical"] = is_critical(
+                        {"tvoc": d.get("tvoc_max"), "pm25": d.get("pm25_max_in_range"), "eco2": d.get("eco2_max")}
                     )
                     items.append(d)
                 return items
@@ -482,6 +510,7 @@ def create_exports_router(
                 "temp_avg": 31.5,
                 "rh_avg": 66.8,
                 "is_warning": bool(tvoc_max >= tvoc_warn or pm25_avg >= pm25_warn or eco2_avg >= eco2_warn),
+                "is_critical": is_critical({"tvoc": tvoc_max, "pm25": pm25_avg, "eco2": eco2_avg}),
             })
         return mock_trends
 

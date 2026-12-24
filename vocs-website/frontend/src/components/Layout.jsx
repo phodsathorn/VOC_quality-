@@ -12,6 +12,7 @@ import {
   isSoundEnabled, triggerAlertSound
 } from '../utils/soundAlert';
 import { formatOfflineAlertMessage } from '../utils/offlineAlertFormat';
+import { loadSeenAlertIds, takeNewAlert } from '../utils/seenAlerts';
 
 import SidebarNav from './layout/SidebarNav';
 import HeaderBar from './layout/HeaderBar';
@@ -34,8 +35,7 @@ export default function Layout({ children }) {
   const [toastAlert, setToastAlert] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const seenAlertIds = useRef(new Set());
-  const isFirstRun = useRef(true);
+  const seenAlertIds = useRef(null);
   const locationPathRef = useRef(location.pathname);
 
   // Close mobile drawer when route changes & mark alerts as read when visiting /alerts
@@ -98,21 +98,11 @@ export default function Layout({ children }) {
       setCriticalBannerAlert(null);
     }
 
-    if (isFirstRun.current) {
-      alerts.forEach((a) => seenAlertIds.current.add(a.id));
-      isFirstRun.current = false;
-    } else {
-      const newActiveAlerts = activeList.filter((a) => !seenAlertIds.current.has(a.id));
-      if (newActiveAlerts.length > 0) {
-        const highestAlert =
-          newActiveAlerts.find((a) => a.level === 'Critical') ||
-          newActiveAlerts.find((a) => a.level === 'High') ||
-          newActiveAlerts[0];
-
-        triggerAlertSound(highestAlert.level);
-        setToastAlert(highestAlert);
-        newActiveAlerts.forEach((a) => seenAlertIds.current.add(a.id));
-      }
+    if (!seenAlertIds.current) seenAlertIds.current = loadSeenAlertIds(sessionStorage);
+    const newAlert = takeNewAlert(activeList, seenAlertIds.current, sessionStorage);
+    if (newAlert) {
+      triggerAlertSound(newAlert.level);
+      setToastAlert(newAlert);
     }
   }, [alerts, liveLoading]);
 
@@ -198,10 +188,10 @@ export default function Layout({ children }) {
           lastDataAt={liveData?.recorded_at}
         />
 
-        {/* Floating Toast Notification */}
+        {/* Alert pop-up: bottom corner, so it never covers the header; above the pages' own bottom-6 toasts */}
         {toastAlert && (
           <div
-            className="fixed top-20 left-3 right-3 sm:left-auto sm:right-6 z-50 sm:max-w-md sm:w-full bg-white rounded-2xl border-2 shadow-2xl p-3.5 sm:p-4 flex items-start gap-3 animate-slideInRight"
+            className="fixed bottom-24 left-3 right-3 sm:left-auto sm:right-6 z-50 sm:max-w-md sm:w-full bg-white rounded-2xl border-2 shadow-2xl p-3.5 sm:p-4 flex items-start gap-3 animate-slideInRight"
             style={{
               borderColor:
                 toastAlert.level === 'Critical'

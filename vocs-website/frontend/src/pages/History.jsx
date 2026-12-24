@@ -7,6 +7,27 @@ import { API } from '../config';
 import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
+import { PM25_SENSOR_MAX, bucketMs, buildTrendPath, toTrendPoint } from '../utils/historyTrend';
+
+const LEVEL_STYLES = {
+  Critical: { levelTh: 'วิกฤต', levelColor: 'bg-rose-50 text-rose-800 border border-rose-200/80', dot: 'bg-rose-600' },
+  Warning: { levelTh: 'เฝ้าระวัง', levelColor: 'bg-amber-50 text-amber-800 border border-amber-200/80', dot: 'bg-amber-500' },
+  Normal: { levelTh: 'ปกติ', levelColor: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80', dot: 'bg-emerald-500' },
+};
+
+/** PM2.5 cell; a value the sensor cannot measure is kept but marked. */
+function Pm25Cell({ row, isThai }) {
+  return (
+    <td className="py-3.5 px-4 tabular-nums text-[#505f76]">
+      {row.pm25}
+      {row.pm25OutOfRange && (
+        <span className="block text-[11px] font-semibold text-amber-800">
+          {isThai ? `เกินช่วงวัดของเซนเซอร์ (${PM25_SENSOR_MAX})` : `Out of sensor range (${PM25_SENSOR_MAX})`}
+        </span>
+      )}
+    </td>
+  );
+}
 
 export default function History() {
   const { isThai } = useLanguage();
@@ -105,36 +126,20 @@ export default function History() {
   }, [activeRange, intervalOption, customFrom, customTo]);
 
   const dataPoints = useMemo(() => {
+    const fmt = (v, unit, digits = 1) => (v === null ? '—' : `${v.toFixed(digits)} ${unit}`);
     return trendRows.map((r) => {
-      const tvocAvg = Number(r.tvoc_avg ?? 0);
-      const tvocMin = Number(r.tvoc_min ?? tvocAvg);
-      const tvocMax = Number(r.tvoc_max ?? tvocAvg);
-      const pm25Val = Number(r.pm25_max ?? r.pm25_avg ?? 0);
-      const eco2Val = Number(r.eco2_avg ?? 0);
-      const isWarning = Boolean(r.is_warning);
-      const rawP95 = r.p95 ?? r.tvoc_p95;
-      const samples = Number(r.sample_count ?? 0);
+      const p = toTrendPoint(r);
       return {
-        timestamp: r.timestamp || '—',
-        tvocAvg,
-        tvocMin,
-        tvocMax,
-        pm25Val,
-        eco2Val,
-        min: `${tvocMin.toFixed(1)} ppb`,
-        max: `${tvocMax.toFixed(1)} ppb`,
-        avg: `${tvocAvg.toFixed(1)} ppb`,
-        pm25: `${pm25Val.toFixed(1)} µg/m³`,
-        eco2: `${Math.round(eco2Val)} ppm`,
-        level: isWarning ? 'Warning' : 'Normal',
-        levelTh: isWarning ? 'เฝ้าระวัง' : 'ปกติ',
-        levelColor: isWarning
-          ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
-          : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-        dot: isWarning ? 'bg-amber-500' : 'bg-emerald-500',
-        p95: rawP95 != null ? `${Number(rawP95).toFixed(1)} ppb` : '—',
-        samples: samples.toLocaleString(),
-        isWarning,
+        ...p,
+        ...LEVEL_STYLES[p.level],
+        min: fmt(p.tvocMin, 'ppb'),
+        max: fmt(p.tvocMax, 'ppb'),
+        avg: fmt(p.tvocAvg, 'ppb'),
+        pm25: fmt(p.pm25Raw, 'µg/m³'),
+        eco2: fmt(p.eco2Val, 'ppm', 0),
+        p95: fmt(p.p95, 'ppb'),
+        samples: p.samples.toLocaleString(),
+        isWarning: p.level !== 'Normal',
       };
     });
   }, [trendRows]);
@@ -228,35 +233,32 @@ export default function History() {
 
     const allVals = [];
     dataPoints.forEach((d) => {
-      if (selectedMetrics.tvoc) allVals.push(d.tvocAvg);
-      if (selectedMetrics.pm25) allVals.push(d.pm25Val);
-      if (selectedMetrics.eco2) allVals.push(d.eco2Val);
+      if (selectedMetrics.tvoc && d.tvocAvg !== null) allVals.push(d.tvocAvg);
+      if (selectedMetrics.pm25 && d.pm25Chart !== null) allVals.push(d.pm25Chart);
+      if (selectedMetrics.eco2 && d.eco2Val !== null) allVals.push(d.eco2Val);
     });
-    const maxVal = Math.max(120, ...(allVals.length ? allVals : [120])) * 1.1;
+    const maxVal = Math.max(120, ...allVals) * 1.1;
 
-    const getX = (idx) => {
-      if (dataPoints.length === 1) return xStart + width / 2;
-      return xStart + (idx / (dataPoints.length - 1)) * width;
-    };
+    // Time scale, so an offline period takes up its real width.
+    const times = dataPoints.map((d) => d.timeMs).filter((t) => t !== null);
+    const tMin = Math.min(...times);
+    const tMax = Math.max(...times);
+    const timeToX = (t) => (tMax > tMin ? xStart + ((t - tMin) / (tMax - tMin)) * width : xStart + width / 2);
+    const getX = (d) => timeToX(d.timeMs ?? tMin);
     const getY = (val) => yBottom - (Math.max(0, val) / maxVal) * height;
 
-    const buildPath = (getter) =>
-      dataPoints
-        .map((d, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx).toFixed(1)} ${getY(getter(d)).toFixed(1)}`)
-        .join(' ');
+    const tvocPath = selectedMetrics.tvoc ? buildTrendPath(dataPoints, (d) => d.tvocAvg, getX, getY) : '';
+    const pm25Path = selectedMetrics.pm25 ? buildTrendPath(dataPoints, (d) => d.pm25Chart, getX, getY) : '';
+    const eco2Path = selectedMetrics.eco2 ? buildTrendPath(dataPoints, (d) => d.eco2Val, getX, getY) : '';
 
-    const tvocPath = selectedMetrics.tvoc ? buildPath((d) => d.tvocAvg) : '';
-    const pm25Path = selectedMetrics.pm25 ? buildPath((d) => d.pm25Val) : '';
-    const eco2Path = selectedMetrics.eco2 ? buildPath((d) => d.eco2Val) : '';
-
-    // Select up to 6 x-axis labels
-    const labelCount = Math.min(6, dataPoints.length);
+    // Up to 6 x-axis labels at whole buckets, evenly spread over the time shown
+    const bucket = bucketMs(dataPoints[0].timestamp);
+    const steps = tMax > tMin ? Math.min(5, Math.round((tMax - tMin) / bucket)) : 0;
     const xLabels = [];
-    for (let i = 0; i < labelCount; i++) {
-      const idx = labelCount === 1 ? 0 : Math.round((i * (dataPoints.length - 1)) / (labelCount - 1));
-      const rawTs = dataPoints[idx].timestamp;
-      const shortTs = rawTs.length > 10 ? rawTs.slice(5) : rawTs;
-      xLabels.push({ x: getX(idx), text: shortTs });
+    for (let i = 0; i <= steps && times.length > 0; i++) {
+      const t = tMin + Math.round((steps ? ((tMax - tMin) * i) / steps : 0) / bucket) * bucket;
+      const iso = new Date(t).toISOString();
+      xLabels.push({ x: timeToX(t), text: bucket < 86400000 ? `${iso.slice(5, 10)} ${iso.slice(11, 16)}` : iso.slice(5, 10) });
     }
 
     const thresholdY = getY(tvocWarnThreshold);
@@ -611,13 +613,13 @@ export default function History() {
                 />
               )}
 
-              {dataPoints.length <= 35 && selectedMetrics.tvoc && dataPoints.map((d, idx) => (
+              {dataPoints.length <= 35 && selectedMetrics.tvoc && dataPoints.filter((d) => d.tvocAvg !== null).map((d, idx) => (
                 <circle
                   key={`t-${idx}`}
-                  cx={chartData.getX(idx)}
+                  cx={chartData.getX(d)}
                   cy={chartData.getY(d.tvocAvg)}
                   r="3.5"
-                  fill="white"
+                  fill={d.level === 'Critical' ? '#ba1a1a' : 'white'}
                   stroke={d.isWarning ? '#ba1a1a' : '#004ac6'}
                   strokeWidth="2"
                 />
@@ -703,9 +705,7 @@ export default function History() {
                         {row.avg}
                       </td>
                     )}
-                    {selectedMetrics.pm25 && (
-                      <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.pm25}</td>
-                    )}
+                    {selectedMetrics.pm25 && <Pm25Cell row={row} isThai={isThai} />}
                     {selectedMetrics.eco2 && (
                       <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.eco2}</td>
                     )}
@@ -745,7 +745,7 @@ export default function History() {
                     <td className={`py-3.5 px-4 tabular-nums ${row.isWarning ? 'font-bold text-[#ba1a1a]' : 'font-semibold'}`}>
                       {row.avg}
                     </td>
-                    <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.pm25}</td>
+                    <Pm25Cell row={row} isThai={isThai} />
                     <td className="py-3.5 px-4 tabular-nums text-[#505f76]">{row.eco2}</td>
                     <td className="py-3.5 px-4">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold ${row.levelColor}`}>

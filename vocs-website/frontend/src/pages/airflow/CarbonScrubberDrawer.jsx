@@ -21,11 +21,11 @@ export default function CarbonScrubberDrawer({
   const sourceLabel = (() => {
     switch (filterData?.data_source) {
       case 'REAL_DP_PM_AND_CALENDAR':
-        return isThai ? 'คำนวณจาก ΔP + ฝุ่นสะสม PMS5003 + วันเปลี่ยนจริง' : 'Derived from ΔP + PMS5003 PM load + replacement date';
+        return isThai ? 'ประมาณจาก ΔP + ฝุ่นในกล่อง (PMS5003) + วันเปลี่ยน' : 'Estimated from ΔP + PM in the box (PMS5003) + replacement date';
       case 'REAL_DP_AND_CALENDAR':
         return isThai ? 'คำนวณจาก ΔP + วันเปลี่ยนจริง' : 'Derived from ΔP + replacement date';
       case 'REAL_PM_AND_CALENDAR':
-        return isThai ? 'ประมาณการจากฝุ่นสะสม PMS5003 + วันเปลี่ยนจริง' : 'Estimated from PMS5003 PM load + replacement date';
+        return isThai ? 'ประมาณจากฝุ่นในกล่อง (PMS5003) + วันเปลี่ยน' : 'Estimated from PM in the box (PMS5003) + replacement date';
       case 'CALENDAR_ONLY':
         return isThai ? 'ประมาณการตามรอบปฏิทิน (รอข้อมูล PMS5003)' : 'Calendar estimate (awaiting PMS5003 readings)';
       default:
@@ -54,7 +54,7 @@ export default function CarbonScrubberDrawer({
               </h2>
               <span className="text-[12px] text-[#434655] mt-1 flex items-center gap-1.5 font-medium">
                 <span className="w-2 h-2 rounded-full bg-[#004ac6] inline-block" />
-                {isThai ? 'แผงกรองฝุ่นละอองสี • ห้องพ่นสี 01' : 'Overspray Particulate Filter • Booth 01'}
+                {isThai ? 'แผงกรองของตู้พ่นสี • กล่องไม่ได้วัดโดยตรง' : 'Spray booth filter • Not measured by the box'}
               </span>
             </div>
           </div>
@@ -91,10 +91,10 @@ export default function CarbonScrubberDrawer({
             </span>
           </div>
 
-          {/* Card 2: Post-filter PM2.5 loading proxy from PMS5003 */}
+          {/* Card 2: PM2.5 inside the sensor box, used as a loading proxy */}
           <div className="flex flex-col p-6 rounded-2xl bg-[#f2f3ff]/60 hover:bg-[#f2f3ff] transition-colors border border-[#eaedff]">
             <span className="text-[12px] font-semibold text-[#434655] tracking-wider mb-1">
-              {isThai ? 'ฝุ่น PM2.5 เฉลี่ยหลังแผงกรอง (PMS5003)' : 'Post-Filter Avg PM2.5 (PMS5003)'}
+              {isThai ? 'ฝุ่น PM2.5 เฉลี่ยในกล่องเซนเซอร์ (PMS5003)' : 'Average PM2.5 in the sensor box (PMS5003)'}
             </span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-[48px] font-bold text-[#131b2e] tracking-tight leading-none tabular-nums">
@@ -114,8 +114,8 @@ export default function CarbonScrubberDrawer({
             {breakthrough && (
               <span className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
                 {isThai
-                  ? `⚠️ PM2.5 เฉลี่ย 24 ชม. (${pmStats?.recent_24h_pm25} µg/m³) สูงต่อเนื่อง — ควรตรวจการรั่ว/ทะลุ`
-                  : `⚠️ 24h avg PM2.5 (${pmStats?.recent_24h_pm25} µg/m³) elevated — inspect for breakthrough`}
+                  ? `⚠️ PM2.5 เฉลี่ย 24 ชม. (${pmStats?.recent_24h_pm25} µg/m³) ในกล่องสูงต่อเนื่อง ควรตรวจแผงกรองด้วยตา`
+                  : `⚠️ 24h avg PM2.5 (${pmStats?.recent_24h_pm25} µg/m³) in the box stays high. Inspect the filter by eye.`}
               </span>
             )}
           </div>

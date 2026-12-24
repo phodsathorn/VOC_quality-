@@ -16,24 +16,32 @@ export default function Guide() {
     setTimeout(() => setToastMsg(null), 2500);
   }
 
+  // Same field names as sendData() in hardware/firmware/voc_esp32/voc_esp32.ino (example values)
   const jsonPayload = `{
   "box_id": "BOX-001",
   "hw_rev": "PROTO",
-  "firmware": "1.4.0",
+  "firmware_ver": "1.4.3",
+  "seq_no": 128,
+  "device_uptime_sec": 3600,
+  "wifi_rssi": -58,
+  "free_heap_kb": 180,
   "temp": 28.5,
   "rh": 55.2,
   "pm25": 12.0,
   "pm10": 16.0,
   "tvoc": 64.0,
   "eco2": 450.0,
+  "fan2": false,
+  "fan3": true,
   "mq2": 410,
   "mq3": 385,
-  "mq8": 340,
   "mq135": 420,
+  "mq8": 340,
   "mics_co": 2980.0,
   "no2": 892.0,
   "nh3": 2740.0,
-  "mics_vdd": 3298.0
+  "mics_vdd": 3298.0,
+  "session_id": null
 }`;
 
   function handleCopyPayload() {
@@ -46,15 +54,15 @@ export default function Guide() {
   const handleDownloadManual = () => {
     const manualContent =
       'VOC / E-Nose Telemetry System - Technical User Guide & SOP Manual\n' +
-      'Hardware: BOX-001 (ESP32-WROOM-32U, PROTO) · Firmware v1.4.0\n' +
-      'Transport: HTTPS POST /api/ingest (TLS Root CA Verified)\n\n' +
+      'Hardware: BOX-001 (ESP32-WROOM-32U, PROTO)\n' +
+      'Transport: HTTPS POST /api/ingest every 3 s (TLS Root CA Verified)\n\n' +
       '1. HARDWARE PIN MAPPING (ESP32-WROOM-32U)\n' +
       '=========================================\n' +
       '- MQ-2 (Combustibles/Smoke): Analog ADC (10k/15k divider) -> GPIO 33\n' +
       '- MQ-3 (Alcohol/Solvent): Analog ADC (10k/15k divider) -> GPIO 36 (VP)\n' +
       '- MQ-8 (Hydrogen H2): Analog ADC (10k/15k divider) -> GPIO 34\n' +
       '- MQ-135 (NH3/Benzene/Smoke): Analog ADC (10k/15k divider) -> GPIO 39 (VN)\n' +
-      '- CCS811 (TVOC/eCO2): I2C1 -> GPIO 21 (SDA) / GPIO 22 (SCL) (0x5A)\n' +
+      '- CCS811 (TVOC/eCO2): I2C1 -> GPIO 21 (SDA) / GPIO 22 (SCL) (0x5A or 0x5B)\n' +
       '- MiCS-6814 via ADS1115 (CO/NO2/NH3 + A3 VDD): I2C2 -> GPIO 32 (SDA) / GPIO 13 (SCL) (0x48)\n' +
       '- PMS5003 (PM2.5/PM10): UART2 -> GPIO 16 (RX) / GPIO 17 (TX), SET=GPIO 23\n' +
       '- DHT22 (Temp/RH): Digital -> GPIO 27\n' +
@@ -111,7 +119,7 @@ export default function Guide() {
       dotColor: 'bg-[#004ac6]',
       interface: 'I2C Bus 1',
       pin: 'GPIO 21 (SDA) / 22 (SCL)',
-      addr: '0x5A',
+      addr: '0x5A / 0x5B',
       isBadge: true,
     },
     {
@@ -125,7 +133,7 @@ export default function Guide() {
     },
     {
       sensor: 'PMS5003',
-      sub: isThai ? 'ฝุ่นละออง PM2.5 / PM10 (หลังแผงกรองใยแก้ว)' : 'PM2.5 / PM10 Laser Particle',
+      sub: isThai ? 'ฝุ่นละออง PM2.5 / PM10 ในห้องเซนเซอร์' : 'PM2.5 / PM10 in the sensor chamber',
       dotColor: 'bg-[#0284c7]',
       interface: 'UART2',
       pin: 'GPIO 16 (RX) / 17 (TX) · SET 23',
@@ -340,88 +348,42 @@ export default function Guide() {
 
               {/* Technical SVG Enclosure Graphic matching Stitch */}
               <div className="mt-5 p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff] relative">
-                <svg className="w-full h-auto text-[#131b2e]" fill="none" viewBox="0 0 460 330" xmlns="http://www.w3.org/2000/svg">
-                  {/* DIN Rail mount */}
-                  <rect fill="#e2e7ff" height="40" opacity="0.6" rx="4" stroke="#c3c6d7" strokeDasharray="4 4" strokeWidth="1.5" width="420" x="20" y="145" />
-                  <text fill="#737686" fontFamily="Inter" fontSize="10" letterSpacing="1" x="28" y="170">DIN RAIL MOUNT (35mm TS-35)</text>
+                <svg
+                  className="w-full h-auto"
+                  fill="none"
+                  viewBox="0 0 460 250"
+                  xmlns="http://www.w3.org/2000/svg"
+                  role="img"
+                  aria-label={isThai ? 'ห้องวางสาร ท่อใส ห้องเซนเซอร์ และพัดลม 2 ตัว' : 'Substance chamber, clear duct, sensor chamber and two fans'}
+                  fontFamily="Inter"
+                  textAnchor="middle"
+                >
+                  <rect x="8" y="60" width="104" height="120" rx="10" fill="#ffffff" stroke="#737686" strokeWidth="1.5" />
+                  <text x="60" y="84" fontSize="12" fontWeight="600" fill="#131b2e">Chamber 1</text>
+                  <text x="60" y="100" fontSize="11" fill="#505f76">{isThai ? 'วางสาร' : 'Substance'}</text>
+                  <text x="60" y="152" fontSize="10" fill="#505f76">{isThai ? 'ไม่มีเซนเซอร์' : 'No sensors'}</text>
 
-                  {/* Outer Enclosure Housing */}
-                  <rect fill="#ffffff" height="270" rx="20" stroke="#c3c6d7" strokeWidth="2" width="320" x="70" y="30" />
-                  <rect fill="#faf8ff" height="254" rx="14" stroke="#e2e7ff" strokeWidth="1.5" width="304" x="78" y="38" />
+                  <rect x="112" y="108" width="60" height="24" fill="#eaf4ff" stroke="#004ac6" strokeWidth="1.2" />
+                  <text x="142" y="98" fontSize="11" fill="#004ac6">{isThai ? 'ท่อใส' : 'Clear duct'}</text>
+                  <path d="M 122 120 L 160 120 M 154 115 L 160 120 L 154 125" stroke="#004ac6" strokeWidth="1.8" strokeLinecap="round" />
 
-                  {/* Intake Snorkel Tube (Left) */}
-                  <path d="M 40 100 L 78 100 L 78 125 L 40 125 Z" fill="#eaedff" stroke="#004ac6" strokeWidth="1.5" />
-                  <path d="M 35 96 L 40 100 L 40 125 L 35 129 Z" fill="#dae2fd" stroke="#004ac6" strokeWidth="1.5" />
-                  <path d="M 15 112 L 32 112" stroke="#004ac6" strokeLinecap="round" strokeWidth="2" />
-                  <path d="M 27 107 L 33 112 L 27 117" fill="none" stroke="#004ac6" strokeLinecap="round" strokeWidth="2" />
-
-                  {/* Sensor Chamber */}
-                  <rect fill="#ffffff" height="110" rx="10" stroke="#737686" strokeWidth="1.5" width="130" x="95" y="65" />
-                  <text fill="#434655" fontFamily="Inter" fontSize="10" fontWeight="600" x="105" y="83">
-                    {isThai ? 'ห้องตรวจวัดเซนเซอร์' : 'SENSOR CHAMBER'}
+                  <rect x="172" y="30" width="210" height="180" rx="10" fill="#ffffff" stroke="#737686" strokeWidth="1.5" />
+                  <text x="277" y="50" fontSize="12" fontWeight="600" fill="#131b2e">
+                    {isThai ? 'Chamber 2 ห้องเซนเซอร์' : 'Chamber 2, sensors'}
                   </text>
+                  <circle cx="190" cy="120" r="13" fill="#dbe1ff" stroke="#004ac6" strokeWidth="1.5" />
+                  <text x="212" y="152" fontSize="10" fill="#004ac6">{isThai ? 'ดูดเข้า GPIO 4' : 'Intake GPIO 4'}</text>
+                  <rect x="222" y="66" width="110" height="26" rx="6" fill="#eaedff" />
+                  <text x="277" y="83" fontSize="10" fill="#131b2e">MQ · MiCS · CCS811</text>
+                  <rect x="222" y="98" width="110" height="26" rx="6" fill="#eaedff" />
+                  <text x="277" y="115" fontSize="10" fill="#131b2e">PMS5003 · DHT22</text>
+                  <rect x="214" y="164" width="126" height="32" rx="6" fill="#131b2e" />
+                  <text x="277" y="184" fontSize="11" fontWeight="600" fill="#ffffff">ESP32-WROOM-32U</text>
 
-                  {/* Sensor Sockets */}
-                  <circle cx="120" cy="110" fill="#eaedff" r="14" stroke="#004ac6" strokeWidth="1.2" />
-                  <circle cx="120" cy="110" fill="#004ac6" r="6" />
-                  <circle cx="160" cy="110" fill="#eaedff" r="14" stroke="#004ac6" strokeWidth="1.2" />
-                  <circle cx="160" cy="110" fill="#004ac6" r="6" />
-                  <circle cx="200" cy="110" fill="#eaedff" r="14" stroke="#004ac6" strokeWidth="1.2" />
-                  <circle cx="200" cy="110" fill="#004ac6" r="6" />
-                  <circle cx="140" cy="148" fill="#eaedff" r="12" stroke="#505f76" strokeWidth="1.2" />
-                  <circle cx="180" cy="148" fill="#eaedff" r="12" stroke="#505f76" strokeWidth="1.2" />
-
-                  {/* Micro Purge Fan */}
-                  <rect fill="#eaedff" height="24" rx="4" stroke="#737686" strokeWidth="1.2" width="130" x="95" y="180" />
-                  <line stroke="#737686" strokeDasharray="2 3" strokeWidth="1.2" x1="105" x2="215" y1="192" y2="192" />
-                  <text fill="#434655" fontFamily="Inter" fontSize="8" x="105" y="196">
-                    {isThai ? 'พัดลมระบายตัวอย่าง (5V)' : 'SAMPLE PURGE FAN (5V)'}
-                  </text>
-
-                  {/* ESP32 Core MCU PCB */}
-                  <rect fill="#131b2e" height="150" rx="8" stroke="#004ac6" strokeWidth="1.5" width="118" x="250" y="65" />
-                  <rect fill="#283044" height="50" rx="4" stroke="#c3c6d7" strokeWidth="1" width="88" x="265" y="80" />
-                  <text fill="#eeefff" fontFamily="Inter" fontSize="11" fontWeight="700" x="274" y="108">ESP32-S3</text>
-                  <text fill="#b4c5ff" fontFamily="Inter" fontSize="8" x="274" y="122">DUAL-CORE LX7</text>
-
-                  <line stroke="#d3e4fe" strokeDasharray="3 4" strokeWidth="2.5" x1="256" x2="256" y1="75" y2="205" />
-                  <line stroke="#d3e4fe" strokeDasharray="3 4" strokeWidth="2.5" x1="362" x2="362" y1="75" y2="205" />
-
-                  {/* DC Stepdown */}
-                  <rect fill="#eaedff" height="46" rx="6" stroke="#737686" strokeWidth="1.2" width="118" x="250" y="228" />
-                  <text fill="#131b2e" fontFamily="Inter" fontSize="9" fontWeight="600" x="260" y="246">DC BUCK STEPDOWN</text>
-                  <text fill="#505f76" fontFamily="Inter" fontSize="8" x="260" y="260">IN: 12VDC • OUT: 5V / 3.3V</text>
-
-                  {/* Status RGB LED */}
-                  <circle cx="340" cy="50" fill="#00CC66" r="5" stroke="#ffffff" strokeWidth="1.5" />
-                  <circle cx="340" cy="50" fill="#00CC66" opacity="0.3" r="8" />
-
-                  {/* PG7 Cable Glands */}
-                  <rect fill="#737686" height="24" rx="2" stroke="#434655" strokeWidth="1" width="28" x="110" y="292" />
-                  <rect fill="#737686" height="24" rx="2" stroke="#434655" strokeWidth="1" width="28" x="170" y="292" />
-
-                  {/* Callouts */}
-                  <line stroke="#004ac6" strokeWidth="1" x1="58" x2="58" y1="100" y2="20" />
-                  <line stroke="#004ac6" strokeWidth="1" x1="58" x2="10" y1="20" y2="20" />
-                  <circle cx="58" cy="100" fill="#004ac6" r="2.5" />
-                  <text fill="#004ac6" fontFamily="Inter" fontSize="10" fontWeight="600" x="10" y="14">Intake Snorkel</text>
-
-                  <line stroke="#434655" strokeWidth="1" x1="160" x2="160" y1="65" y2="40" />
-                  <circle cx="160" cy="65" fill="#434655" r="2.5" />
-                  <text fill="#434655" fontFamily="Inter" fontSize="10" fontWeight="600" x="140" y="32">Sensor Chamber</text>
-
-                  <line stroke="#434655" strokeWidth="1" x1="340" x2="340" y1="42" y2="18" />
-                  <line stroke="#434655" strokeWidth="1" x1="340" x2="385" y1="18" y2="18" />
-                  <circle cx="340" cy="45" fill="#434655" r="2.5" />
-                  <text fill="#434655" fontFamily="Inter" fontSize="10" fontWeight="600" x="320" y="12">Status LED (RGB)</text>
-
-                  <line stroke="#004ac6" strokeWidth="1" x1="368" x2="410" y1="120" y2="120" />
-                  <circle cx="368" cy="120" fill="#004ac6" r="2.5" />
-                  <text fill="#004ac6" fontFamily="Inter" fontSize="10" fontWeight="600" x="415" y="124">ESP32 Core</text>
-
-                  <line stroke="#434655" strokeWidth="1" x1="184" x2="230" y1="316" y2="316" />
-                  <circle cx="184" cy="316" fill="#434655" r="2.5" />
-                  <text fill="#434655" fontFamily="Inter" fontSize="10" fontWeight="600" x="236" y="320">PG7 Cable Gland</text>
+                  <circle cx="382" cy="120" r="13" fill="#dbe1ff" stroke="#004ac6" strokeWidth="1.5" />
+                  <path d="M 400 120 L 440 120 M 433 114 L 440 120 L 433 126" stroke="#004ac6" strokeWidth="1.8" strokeLinecap="round" />
+                  <text x="422" y="98" fontSize="10" fill="#004ac6">{isThai ? 'เป่าออก' : 'Exhaust'}</text>
+                  <text x="422" y="146" fontSize="10" fill="#004ac6">GPIO 26</text>
                 </svg>
               </div>
             </div>
@@ -668,7 +630,7 @@ export default function Guide() {
         </div>
       )}
 
-      {/* ── TAB PANEL 4: API & MQTT INGESTION ── */}
+      {/* ── TAB PANEL 4: API INGESTION ── */}
       {activeTab === 'api' && (
         <div
           className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-[#eaedff]"
@@ -692,12 +654,12 @@ export default function Guide() {
             <div className="lg:col-span-5 text-[14px] text-[#505f76] space-y-4">
               <p>{t('mqttDesc')}</p>
               <div className="p-3 bg-[#f2f3ff] rounded-xl font-mono text-[12px] text-[#004ac6] border border-[#eaedff]">
-                booth1/enose/telemetry/live
+                POST /api/ingest<br />X-Device-Token: &lt;device token&gt;
               </div>
               <p className="text-[12px] leading-relaxed">
                 {isThai
-                  ? 'ข้อมูลในเพย์โหลดประกอบด้วยค่าความต่างศักย์แอนะล็อกดิบ (mV) ดัชนีสารอินทรีย์ระเหยรวม (VOC Index) และปัจจัยชดเชยตามอุณหภูมิและความชื้นสัมพัทธ์ในห้องพ่น'
-                  : 'Payloads contain raw ADC resistance readings, calculated VOC index ratings, and environmental temperature / relative humidity compensation factors.'}
+                  ? 'MQ เป็นค่า ADC ดิบ (0–4095), MiCS-6814 เป็น mV, TVOC เป็น ppb, eCO₂ เป็น ppm และ PM เป็น µg/m³ เซนเซอร์ที่อ่านไม่ได้ส่งเป็น null ค่าในตัวอย่างไม่ใช่ค่าจริง'
+                  : 'MQ channels are raw ADC counts (0–4095), MiCS-6814 is in mV, TVOC in ppb, eCO₂ in ppm and PM in µg/m³. A sensor that cannot be read is sent as null. The values shown are examples.'}
               </p>
             </div>
 

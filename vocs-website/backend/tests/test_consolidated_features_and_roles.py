@@ -74,7 +74,7 @@ class TestConsolidatedFeaturesAndRoles(unittest.IsolatedAsyncioTestCase):
                     "recorded_at": now_utc - timedelta(seconds=5),
                     "temp": 29.5,
                     "rh": 60.0,
-                    "pm25": 25.0,  # AQI -> 75 (Moderate)
+                    "pm25": 25.0,  # Thai AQI -> 50 (Good)
                     "tvoc": 180.0,  # >= 150 warn
                     "eco2": 500.0,
                     "mq2": 1000,
@@ -127,8 +127,8 @@ class TestConsolidatedFeaturesAndRoles(unittest.IsolatedAsyncioTestCase):
         data = res.json
         self.assertEqual(data["status"], "ONLINE")
         self.assertFalse(data["is_stale"])
-        self.assertEqual(data["aqi"]["value"], 75)
-        self.assertEqual(data["aqi"]["category"], "Moderate")
+        self.assertEqual(data["aqi"]["value"], 50)
+        self.assertEqual(data["aqi"]["category"], "Good")
         self.assertEqual(len(data["radar_points"]), 6)
         self.assertTrue(len(data["compound_distribution"]) >= 5)
         self.assertIn("mics", data["probe_statuses"])

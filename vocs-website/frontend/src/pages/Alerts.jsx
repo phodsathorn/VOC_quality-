@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
 import { isOfflineAlert, isOpenAlertStatus } from '../utils/offlineAlertFormat';
+import { fetchOpenAlertCount, resolveAllConfirmText } from './alerts/resolveAll';
 
 const PAGE_SIZE = 5;
 
@@ -325,6 +326,9 @@ export default function Alerts() {
 
   async function handleResolveAllActive() {
     if (!canMutate) return;
+    // Resolve-all closes every open alert, not only the ones on this page or in this filter.
+    const count = await fetchOpenAlertCount(apiClient);
+    if (!window.confirm(resolveAllConfirmText(count, isThai))) return;
     try {
       await apiClient.post('/api/alerts/resolve-all', {
         note: 'Resolved all active alerts via Web Dashboard',

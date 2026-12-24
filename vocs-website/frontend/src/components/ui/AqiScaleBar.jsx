@@ -1,10 +1,10 @@
+import { useLanguage } from '../../context/LanguageContext';
 import { AQI_LEVELS, getAqiCategory } from '../../utils/aqiHelper';
 
-/**
- * Operational VOC & Air Quality Spectrum Bar (OSHA / ISO 16000 Calibration)
- */
+/** Five-colour bar of the Thai AQI levels. */
 export default function AqiScaleBar({ currentAqi = null, showLabels = true, style = {} }) {
-  const currentCat = currentAqi !== null ? getAqiCategory(currentAqi) : null;
+  const { isThai } = useLanguage();
+  const currentCat = getAqiCategory(currentAqi);
 
   return (
     <div className="w-full flex flex-col gap-2" style={style}>
@@ -18,7 +18,7 @@ export default function AqiScaleBar({ currentAqi = null, showLabels = true, styl
                 isSelected ? 'ring-2 ring-white shadow-md' : 'opacity-85 hover:opacity-100'
               }`}
               style={{ backgroundColor: level.color }}
-              title={`${level.rangeStr}: ${level.labelEn}`}
+              title={`${level.rangeStr}: ${isThai ? level.labelTh : level.labelEn}`}
             />
           );
         })}

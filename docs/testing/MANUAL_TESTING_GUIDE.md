@@ -72,7 +72,7 @@ cd vocs-website/frontend && npm test
 ```
 **ขอบเขตที่ทดสอบ:**
 - `ppmConverter.test.js`: การแปลงสูตรก๊าซ Power Law ตาม Datasheet สำหรับเซนเซอร์ MQ-2, MQ-3, MQ-8, MQ-135 และ MiCS-6814
-- `aqiHelper.test.js`: การคำนวณดัชนี PM2.5 AQI 5 ระดับ (Good, Moderate, Sensitive, Unhealthy, Hazardous) พร้อมรหัสสีมาตรฐาน
+- `aqiHelper.test.js`: การคำนวณ AQI จาก PM2.5 ตามเกณฑ์ไทย 5 ระดับ (ดีมาก, ดี, ปานกลาง, เริ่มมีผลกระทบต่อสุขภาพ, มีผลกระทบต่อสุขภาพ)
 - `locales.test.js`: การตรวจสอบความสมบูรณ์ของพจนานุกรมแปลภาษาไทยและอังกฤษ (Parity Check 100% ไม่มีคีย์ตกหล่น)
 
 ### 3.3 การตรวจสอบ Static Analysis และ Production Build

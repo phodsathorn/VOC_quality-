@@ -23,7 +23,7 @@ import SensorDatasheetAccordion from './data-collection/SensorDatasheetAccordion
 export default function DataCollection() {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
-  const { liveData: liveTelemetry } = useLive();
+  const { liveData: liveTelemetry, isDeviceOnline } = useLive();
   const liveTelemetryRef = useRef(liveTelemetry);
   liveTelemetryRef.current = liveTelemetry;
   const isThai = lang === 'TH';
@@ -490,6 +490,7 @@ export default function DataCollection() {
         <FanRelayAccordion
           fans={fans}
           handleSetFans={handleSetFans}
+          isFanStateKnown={isDeviceOnline}
           isThai={isThai}
           isUpdatingFans={isUpdatingFans}
           setShowFanControls={setShowFanControls}
