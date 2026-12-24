@@ -7,6 +7,7 @@ import math
 import time
 from datetime import datetime, timezone
 from db import get_pool
+from core.db_errors import database_unavailable
 from fastapi import APIRouter, HTTPException
 from model_loader import is_loaded
 from typing import Optional
@@ -342,6 +343,10 @@ async def get_dashboard_latest(
             box_id,
         )
     pm25_val = float(reading_row["pm25"]) if (reading_row and reading_row.get("pm25") is not None) else None
+    # PM10 is only shown when the box measured it; it is not derived from PM2.5.
+    pm10_val = _box_experiment_extras.get(box_id, {}).get("pm10")
+    if pm10_val is None and reading_row and reading_row.get("pm10") is not None:
+        pm10_val = float(reading_row["pm10"])
 
     result = {
         "box_id": device_row["box_id"],
@@ -359,7 +364,7 @@ async def get_dashboard_latest(
             "temp": float(reading_row["temp"]) if (reading_row and reading_row.get("temp") is not None) else None,
             "rh":   float(reading_row["rh"])   if (reading_row and reading_row.get("rh") is not None) else None,
             "pm25": pm25_val,
-            "pm10": _box_experiment_extras.get(box_id, {}).get("pm10") if _box_experiment_extras.get(box_id, {}).get("pm10") is not None else (round(pm25_val * 1.25, 1) if pm25_val is not None else None),
+            "pm10": pm10_val,
             "tvoc": float(reading_row["tvoc"]) if (reading_row and reading_row.get("tvoc") is not None) else None,
             "eco2": float(reading_row["eco2"]) if (reading_row and reading_row.get("eco2") is not None) else None,
         } if reading_row else None,
@@ -428,23 +433,26 @@ async def get_dashboard_latest(
 async def get_dashboard_history(box_id: str = "BOX-001", range: str = "1h"):
     pool = await get_pool()
     if not pool:
-        return []
+        raise database_unavailable("Dashboard history")
     range_map = {"15m": ("15 minutes", 60), "1h": ("1 hour", 60), "24h": ("24 hours", 300)}
     interval, bucket_sec = range_map.get(range, ("1 hour", 60))
-    rows = await pool.fetch(
-        f"""
-        SELECT
-            to_char(to_timestamp(floor(extract(epoch FROM recorded_at) / {bucket_sec}) * {bucket_sec}) AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS time,
-            to_timestamp(floor(extract(epoch FROM recorded_at) / {bucket_sec}) * {bucket_sec}) AS recorded_at,
-            ROUND(AVG(tvoc)::numeric, 2)::float AS tvoc,
-            ROUND(AVG(pm25)::numeric, 2)::float AS pm25
-        FROM sensor_readings
-        WHERE box_id = $1 AND recorded_at >= NOW() - INTERVAL '{interval}'
-        GROUP BY 1, 2
-        ORDER BY 2 ASC
-        """,
-        box_id,
-    )
+    try:
+        rows = await pool.fetch(
+            f"""
+            SELECT
+                to_char(to_timestamp(floor(extract(epoch FROM recorded_at) / {bucket_sec}) * {bucket_sec}) AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS time,
+                to_timestamp(floor(extract(epoch FROM recorded_at) / {bucket_sec}) * {bucket_sec}) AS recorded_at,
+                ROUND(AVG(tvoc)::numeric, 2)::float AS tvoc,
+                ROUND(AVG(pm25)::numeric, 2)::float AS pm25
+            FROM sensor_readings
+            WHERE box_id = $1 AND recorded_at >= NOW() - INTERVAL '{interval}'
+            GROUP BY 1, 2
+            ORDER BY 2 ASC
+            """,
+            box_id,
+        )
+    except Exception as e:
+        raise database_unavailable("Dashboard history", e)
     return [
         {
             "time": r["time"],

@@ -8,6 +8,7 @@ import apiClient from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
 import { PM25_SENSOR_MAX, bucketMs, buildTrendPath, toTrendPoint } from '../utils/historyTrend';
+import { loadErrorText } from '../utils/loadError';
 
 const LEVEL_STYLES = {
   Critical: { levelTh: 'วิกฤต', levelColor: 'bg-rose-50 text-rose-800 border border-rose-200/80', dot: 'bg-rose-600' },
@@ -113,7 +114,7 @@ export default function History() {
         setCurrentPage(1);
       } catch (err) {
         if (!active) return;
-        setFetchError(err.message || 'Failed to load telemetry trends');
+        setFetchError({ status: err.status });
         setTrendRows([]);
       } finally {
         if (active) setLoading(false);
@@ -181,6 +182,7 @@ export default function History() {
       if (res.status === 401) {
         window.dispatchEvent(new CustomEvent('voc:auth-expired'));
       }
+      if (res.status === 503) throw new Error(loadErrorText(503, isThai));
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         const detail = Array.isArray(errData.detail)
@@ -201,7 +203,7 @@ export default function History() {
       window.URL.revokeObjectURL(url);
       showToast(
         format === 'pdf'
-          ? (isThai ? `ส่งออกรายงาน ${ext.toUpperCase()} สำเร็จ ✓` : `Exported ${ext.toUpperCase()} Compliance Report ✓`)
+          ? (isThai ? `ส่งออกรายงาน ${ext.toUpperCase()} สำเร็จ ✓` : `Exported ${ext.toUpperCase()} report ✓`)
           : (isThai ? 'ส่งออกไฟล์ CSV สำเร็จ ✓' : 'Exported CSV file ✓')
       );
     } catch (err) {
@@ -538,7 +540,7 @@ export default function History() {
         ) : fetchError ? (
           <div className="w-full h-72 flex flex-col items-center justify-center gap-2 text-rose-600 text-sm">
             <AlertCircle size={24} />
-            <span>{fetchError}</span>
+            <span>{loadErrorText(fetchError.status, isThai)}</span>
           </div>
         ) : !chartData || dataPoints.length === 0 ? (
           <div className="w-full h-72 flex flex-col items-center justify-center gap-2 text-[#505f76] bg-[#faf8ff] rounded-2xl border border-dashed border-[#c3c6d7]">
@@ -650,7 +652,7 @@ export default function History() {
                 {isFullTable ? (isThai ? 'การตรวจสอบโทรมาตรฉบับเต็ม' : 'Full Telemetry Audit') : (isThai ? 'ประวัติบันทึกข้อมูล' : 'Historical Logs')}
               </span>
               <span className="px-2 py-0.5 rounded-full bg-[#e2e7ff] text-[#004ac6] text-[11px] font-bold">
-                {dataPoints.length} {isThai ? 'รายการ' : 'records'}
+                {fetchError ? '—' : dataPoints.length} {isThai ? 'รายการ' : 'records'}
               </span>
             </div>
             <h3 className="text-lg font-bold text-[#131b2e] mt-0.5">
@@ -682,7 +684,9 @@ export default function History() {
 
         {dataPoints.length === 0 ? (
           <div className="py-10 text-center text-sm text-[#505f76]">
-            {isThai ? 'ไม่มีรายการข้อมูลในตาราง' : 'No telemetry records available.'}
+            {fetchError
+              ? loadErrorText(fetchError.status, isThai)
+              : (isThai ? 'ไม่มีรายการข้อมูลในตาราง' : 'No telemetry records available.')}
           </div>
         ) : !isFullTable ? (
           <div className="overflow-x-auto">

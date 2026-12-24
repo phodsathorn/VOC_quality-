@@ -17,6 +17,8 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from core.config import IS_PRODUCTION
+from core.db_errors import database_unavailable
 from line_adapter import reply_line_message, verify_line_signature
 
 
@@ -256,7 +258,9 @@ def create_line_router(*, get_pool, require_roles, in_memory_line_subscribers: l
                     )
                 return [dict(r) for r in rows]
             except Exception as e:
-                print(f"[LINE Subscribers Error] {e}")
+                raise database_unavailable("LINE subscribers", e)
+        if IS_PRODUCTION:
+            raise database_unavailable("LINE subscribers")
         result = in_memory_line_subscribers
         if box_id:
             result = [s for s in result if s["box_id"] == box_id]

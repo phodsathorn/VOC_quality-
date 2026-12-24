@@ -18,7 +18,7 @@ import db
 from core.state import _box_fan_states, clean_fan_state
 from routers.ingest import IngestPayload
 from main import app, _in_memory_alerts, _SYSTEM_CONFIG_STATE
-from tests.asgi_client import ASGIClient
+from tests.asgi_client import ASGIClient, add_open_alert
 
 
 def _make_mock_pool():
@@ -40,7 +40,7 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
 
     async def test_01_alert_rbac_anonymous_401_and_viewer_403(self):
         """Anonymous gets 401 and Viewer gets 403 on all alert mutation endpoints."""
-        target_id = _in_memory_alerts[0]["id"]
+        target_id = add_open_alert(_in_memory_alerts)
 
         # Anonymous
         self.client.clear_auth_token()
@@ -311,6 +311,13 @@ class TestSecurityAndRegressions(unittest.IsolatedAsyncioTestCase):
         """Export XLSX is real OOXML ZIP and PDF SHA-256 matches delivered bytes with HTML escaping."""
         eng_tok = await self._login("engineer", "engineer1234")
         self.client.set_auth_token(eng_tok)
+
+        # Exports need a readable database
+        mock_pool = _make_mock_pool()
+        mock_pool.fetch = AsyncMock(return_value=[{"recorded_at": "2026-12-24 08:00:00", "box_id": "BOX-001", "tvoc": 55}])
+        pool_patch = patch("services.export_records.get_pool", return_value=mock_pool)
+        pool_patch.start()
+        self.addCleanup(pool_patch.stop)
 
         # XLSX
         xlsx_res = await self.client.get("/api/export/xlsx")

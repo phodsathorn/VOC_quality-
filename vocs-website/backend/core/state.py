@@ -62,78 +62,8 @@ _in_memory_users = {
 }
 _in_memory_audit_events = []
 _in_memory_export_audits = []
-_in_memory_line_subscribers = [
-    {
-        "id": 1,
-        "line_user_id": "U_demo_engineer_01",
-        "box_id": "BOX-001",
-        "display_name": "Somchai (Lead Engineer)",
-        "is_active": True,
-        "created_at": "03/11/2026 10:00"
-    },
-    {
-        "id": 2,
-        "line_user_id": "U_demo_safety_officer",
-        "box_id": "BOX-001",
-        "display_name": "Wichai (Safety Officer)",
-        "is_active": True,
-        "created_at": "03/11/2026 11:30"
-    }
-]
-_in_memory_alerts = [
-    {
-        "id": 1,
-        "box_id": "BOX-001",
-        "level": "High",
-        "message": "High TVOC detected (285 ppb) — เกินเกณฑ์ควบคุมความปลอดภัย",
-        "status": "Active",
-        "sla_deadline": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
-        "remaining_sla_seconds": 300,
-        "is_sla_breached": False,
-        "escalated": False,
-        "source_screen": "Sensor Stream",
-        "acknowledged_at": None,
-        "acknowledged_by": None,
-        "acknowledged_role": None,
-        "in_progress_at": None,
-        "in_progress_by": None,
-        "resolved_at": None,
-        "resolved_by": None,
-        "resolution_note": None,
-        "evidence_url": None,
-        "verified_at": None,
-        "verified_by": None,
-        "verification_note": None,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "time": datetime.now(timezone.utc).strftime("%H:%M:%S")
-    },
-    {
-        "id": 2,
-        "box_id": "BOX-001",
-        "level": "Warning",
-        "message": "PM2.5 สูงกว่าเกณฑ์ปกติ (42.0 ug/m3)",
-        "status": "Active",
-        "sla_deadline": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
-        "remaining_sla_seconds": 600,
-        "is_sla_breached": False,
-        "escalated": False,
-        "source_screen": "Sensor Stream",
-        "acknowledged_at": None,
-        "acknowledged_by": None,
-        "acknowledged_role": None,
-        "in_progress_at": None,
-        "in_progress_by": None,
-        "resolved_at": None,
-        "resolved_by": None,
-        "resolution_note": None,
-        "evidence_url": None,
-        "verified_at": None,
-        "verified_by": None,
-        "verification_note": None,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "time": datetime.now(timezone.utc).strftime("%H:%M:%S")
-    }
-]
+_in_memory_line_subscribers = []
+_in_memory_alerts = []
 _in_memory_work_orders = []
 
 

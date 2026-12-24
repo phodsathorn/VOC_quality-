@@ -12,12 +12,13 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 os.environ["ENVIRONMENT"] = "development"
 
 from main import app, _in_memory_alerts
-from tests.asgi_client import ASGIClient
+from tests.asgi_client import ASGIClient, add_open_alert
 
 
 class TestApiIngestAndAlerts(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = ASGIClient(app)
+        add_open_alert(_in_memory_alerts)
 
     async def _get_auth_token(self, username="admin", password="admin1234"):
         res = await self.client.post("/api/auth/login", json_body={"username": username, "password": password})

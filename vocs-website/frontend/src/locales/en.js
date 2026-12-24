@@ -107,7 +107,7 @@ export default {
     calibratedBy: 'Calibrated by',
     drift: 'Drift %',
     nextDue: 'Next due',
-    certificate: 'Certificate',
+    certificate: 'Record',
     calibrated: 'Calibrated',
     dueSoon: 'Due soon',
     title: 'Title',
@@ -133,7 +133,7 @@ export default {
     photoUpload: 'Photo Upload',
     clickOrDragImage: 'Click or drag image file here',
     close: 'Close',
-    downloadPdfCert: 'Download Certificate PDF',
+    downloadPdfCert: 'Download record',
     calibrationNotesGas: 'Calibration notes / reference gas standard',
     confirmCalibDesc: 'This action establishes a zero-point baseline for this sensor. Please confirm reference gas flow is stable prior to calibration.',
     estRemainingLife: 'Estimated Remaining Life',
@@ -145,7 +145,7 @@ export default {
     filterReplacementOption: 'Filter Replacement',
     uvLampInspectionOption: 'UV Lamp Inspection',
     zeroDriftOption: 'Zero-Point Drift Check',
-    auditTrailSubtitle: 'Powder Coating Booth 1 • Sensor Audit Trail',
+    auditTrailSubtitle: 'BOX-001 • Sensor maintenance history',
 
     // Devices
     telemetryHardwareStatus: 'Telemetry hardware & connection status',
@@ -321,7 +321,7 @@ export default {
     emissionsTitle: 'Stack Emission Estimate',
     q3RollingAssessment: '· Q3 Rolling Assessment',
     yearCurrent: 'Year: 2024 (Current)',
-    exportPcdReport: 'Export PCD audit report',
+    exportPcdReport: 'Export emission estimate (CSV)',
     overviewTab: 'Overview',
     methodologyTab: 'Inputs & Methodology',
     solventsTab: 'Solvent Breakdown',
@@ -357,11 +357,11 @@ export default {
     methodologyFormula: 'Methodology Formula',
     liveAssessmentValues: 'Live Assessment Values',
     labReportTitle: 'Lab report',
-    certifiedAudits: '· Certified Laboratory Audits',
+    certifiedAudits: '· Laboratory results',
     uploadPdfBtn: 'Record lab result',
     sizeLabel: 'Size:',
     uploadedLabel: 'Uploaded',
-    verifiedStatus: 'Verified',
+    verifiedStatus: 'Recorded',
     downloadPdf: 'Download',
     viewPdf: 'View report',
 
@@ -443,8 +443,8 @@ export default {
     roleOperatorDesc: 'Line monitoring and local kiosk',
     roleSafetyOfficerName: 'Safety Officer',
     roleSafetyOfficerDesc: 'Health & safety audit trail and incident signoff',
-    roleAuditorName: 'Auditor (PCD / ISO)',
-    roleAuditorDesc: 'Read-only compliance and calibration export',
+    roleAuditorName: 'Auditor',
+    roleAuditorDesc: 'Read-only access to reports and exports',
 
     // System States
     opRefTag: 'Operational Reference',
@@ -632,7 +632,7 @@ export default {
     tolueneText: 'Toluene',
     thinnerText: 'Thinner',
     ambientText: 'Ambient',
-    iso16000RefText: 'Reference ISO-16000 • Electrostatic Array',
+    iso16000RefText: 'Gas sensor array',
     modelVerText: 'Model v1.3',
 
     // Common & Settings / Maintenance / Alerts parity keys

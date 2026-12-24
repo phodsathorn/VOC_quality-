@@ -7,6 +7,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from db import get_pool
+from core.db_errors import database_unavailable
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
@@ -550,7 +551,9 @@ async def get_calibration(
 @router.get("/api/devices")
 async def get_devices():
     pool = await get_pool()
-    if pool:
+    if not pool:
+        raise database_unavailable("Devices")
+    try:
         rows = await pool.fetch(
             """
             SELECT d.box_id AS id,
@@ -577,31 +580,9 @@ async def get_devices():
             ORDER BY d.box_id
             """
         )
-        return [dict(r) for r in rows]
-    return [
-        {
-            "id": "BOX-001",
-            "status": "ONLINE",
-            "firmware": "1.0.0",
-            "model": "v2.1",
-            "last_ota_status": "SUCCESS",
-            "last_ota_error": None,
-            "wifi_rssi": -55,
-            "free_heap_kb": 182,
-            "last_seen": "Just now",
-        },
-        {
-            "id": "BOX-002",
-            "status": "OFFLINE",
-            "firmware": "0.9.5",
-            "model": "v1.5",
-            "last_ota_status": None,
-            "last_ota_error": None,
-            "wifi_rssi": None,
-            "free_heap_kb": None,
-            "last_seen": "2 hours ago",
-        },
-    ]
+    except Exception as e:
+        raise database_unavailable("Devices", e)
+    return [dict(r) for r in rows]
 
 
 class DeviceUpdate(BaseModel):

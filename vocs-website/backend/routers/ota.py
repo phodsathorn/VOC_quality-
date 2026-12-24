@@ -16,6 +16,7 @@ import time
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
+from core.db_errors import database_unavailable
 from pydantic import BaseModel
 
 _OTA_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -490,32 +491,22 @@ def create_ota_router(
     async def get_model_metadata():
         """Model Governance & Artifact Provenance"""
         pool = await get_pool()
-        if pool:
+        if not pool:
+            raise database_unavailable("Model metadata")
+        try:
             row = await pool.fetchrow(
                 "SELECT * FROM model_governance_registry WHERE status = 'ACTIVE' ORDER BY id DESC LIMIT 1"
             )
-            if row:
-                res = dict(row)
-                if hasattr(res.get("approved_at"), "isoformat"):
-                    res["approved_at"] = res["approved_at"].isoformat()
-                res["governance_policy"] = "RESTRICTED_SIGNED_ONLY"
-                res["allow_web_raw_pickle"] = False
-                return res
-
-        return {
-            "model_ver": "v2.1",
-            "sha256_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            "algorithm": "RandomForestClassifier (Ensemble 100-trees)",
-            "dataset_version": "DATASET-2026-Q1",
-            "accuracy": 0.942,
-            "f1_score": 0.938,
-            "status": "ACTIVE",
-            "approved_by": "admin",
-            "approved_at": "2026-10-27T00:00:00Z",
-            "signature": "SIG_ECDSA_SHA256_ROOT_CERT_2026",
-            "governance_policy": "RESTRICTED_SIGNED_ONLY",
-            "allow_web_raw_pickle": False,
-        }
+        except Exception as e:
+            raise database_unavailable("Model metadata", e)
+        if not row:
+            raise HTTPException(status_code=404, detail="No active model is registered")
+        res = dict(row)
+        if hasattr(res.get("approved_at"), "isoformat"):
+            res["approved_at"] = res["approved_at"].isoformat()
+        res["governance_policy"] = "RESTRICTED_SIGNED_ONLY"
+        res["allow_web_raw_pickle"] = False
+        return res
 
     @router.post("/api/model/register-artifact")
     async def register_model_artifact(

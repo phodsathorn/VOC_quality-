@@ -2,7 +2,7 @@
 routers/alerts.py
 -----------------
 Alert Lifecycle (5-stage workflow), Manual Alerts & Kiosk PIN-verified Emergency Alarms:
-- GET /api/alerts, GET /api/alerts/summary
+- GET /api/alerts, GET /api/alerts/summary, GET /api/alerts/resolve-all/count
 - PATCH /api/alerts/{alert_id}/acknowledge
 - PATCH /api/alerts/{alert_id}/in-progress
 - PATCH /api/alerts/{alert_id}/resolve
@@ -21,6 +21,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from core.config import IS_PRODUCTION
+from core.db_errors import database_unavailable
 from line_adapter import send_escalation_alert
 
 
@@ -364,7 +366,9 @@ def create_alerts_router(
                     }
                 return items
             except Exception as e:
-                print(f"[Get Alerts Error] {e}")
+                raise database_unavailable("Alerts", e)
+        elif IS_PRODUCTION:
+            raise database_unavailable("Alerts")
 
         now_utc = datetime.now(timezone.utc)
         res = []
@@ -439,13 +443,40 @@ def create_alerts_router(
                 )
                 return {r["level"]: int(r["count"]) for r in rows}
             except Exception as e:
-                print(f"[Alerts Summary Error] {e}")
+                raise database_unavailable("Alerts summary", e)
+        elif IS_PRODUCTION:
+            raise database_unavailable("Alerts summary")
 
         res = defaultdict(int)
         for a in in_memory_alerts:
             if a.get("status") in ("Active", "Acknowledged", "In progress"):
                 res[a.get("level", "Warning")] += 1
         return dict(res)
+
+    @router.get("/api/alerts/resolve-all/count")
+    async def count_alerts_resolve_all_would_close(
+        current_user: dict = Depends(require_roles("admin", "engineer", "operator")),
+    ):
+        """How many alerts POST /api/alerts/resolve-all would close for this user (same box rule)."""
+        is_admin = current_user.get("role") == "admin"
+        assigned_boxes = list(current_user.get("assigned_boxes") or [])
+        pool = await get_pool()
+        if pool:
+            try:
+                count = await pool.fetchval(
+                    "SELECT COUNT(*) FROM alerts WHERE status IN ('Active', 'Acknowledged', 'In progress') "
+                    "AND ($1::boolean OR box_id = ANY($2::text[]))",
+                    is_admin, assigned_boxes,
+                )
+            except Exception as e:
+                raise database_unavailable("Resolve-all count", e)
+            return {"count": int(count or 0)}
+        if IS_PRODUCTION:
+            raise database_unavailable("Resolve-all count")
+        return {"count": sum(
+            1 for a in in_memory_alerts
+            if a.get("status") in _OPEN_ALERT_STATUSES and (is_admin or a.get("box_id") in assigned_boxes)
+        )}
 
     @router.patch("/api/alerts/{alert_id}/acknowledge")
     async def acknowledge_alert(

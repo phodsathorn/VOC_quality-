@@ -14,6 +14,8 @@ import {
   isOpenAlertStatus,
 } from '../utils/offlineAlertFormat';
 import { countActiveFans, INSTALLED_FAN_COUNT } from '../utils/fanState';
+import { buildDayTrend } from '../utils/historyTrend';
+import { loadErrorText } from '../utils/loadError';
 import { buildProbe } from '../utils/probeStatus';
 import { convertAllToPpm, formatPpm } from '../utils/ppmConverter';
 
@@ -33,7 +35,7 @@ export default function Dashboard() {
   const [chartMetric, setChartMetric] = useState('tvoc');
   const [fanError, setFanError] = useState(null);
   const [fanBusy, setFanBusy] = useState(false);
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState({ rows: [], loadedAt: 0, error: null });
   const [isColdStarting, setIsColdStarting] = useState(false);
   const coldStartTimerRef = useRef(null);
   const [alertNowMs, setAlertNowMs] = useState(() => Date.now());
@@ -93,11 +95,10 @@ export default function Dashboard() {
   const fetchHistory = useCallback(async () => {
     try {
       const res = await apiClient.get(`/api/dashboard/history?box_id=${boxId}&range=24h`);
-      if (Array.isArray(res)) {
-        setHistory(res);
-      }
+      setHistory({ rows: Array.isArray(res) ? res : [], loadedAt: Date.now(), error: null });
     } catch (err) {
       console.warn('Dashboard 24h history fetch issue:', err);
+      setHistory({ rows: [], loadedAt: Date.now(), error: { status: err.status } });
     }
   }, [boxId]);
 
@@ -462,85 +463,17 @@ export default function Dashboard() {
   const hasWarning = allProbes.some((p) => p.isWarning);
   const hasFault = allProbes.some((p) => p.isFault);
 
-  // Build real 24h trend chart geometry from API history
   const trendChart = useMemo(() => {
     const isPm = chartMetric === 'pm25';
-    const warnVal = isPm ? pm25Limits.warn : tvocLimits.warn;
-    const critVal = isPm ? pm25Limits.crit : tvocLimits.crit;
-    const validPoints = (Array.isArray(history) ? history : [])
-      .map((item) => {
-        const rawVal = isPm ? item?.pm25 : item?.tvoc;
-        const val = rawVal != null ? Number(rawVal) : NaN;
-        const ts = item?.recorded_at || item?.timestamp || item?.time || null;
-        return Number.isFinite(val) && val >= 0 ? { val, ts } : null;
-      })
-      .filter(Boolean);
-
-    const width = 700;
-    const height = 160;
-    const padTop = 12;
-    const padBottom = 8;
-    const usableH = height - padTop - padBottom;
-
-    if (validPoints.length === 0) {
-      return {
-        hasData: false,
-        warnVal,
-        critVal,
-        linePath: '',
-        areaPath: '',
-        lastPoint: null,
-        warnY: 76,
-        critY: 36,
-        axisLabels: [],
-      };
-    }
-
-    const maxDataVal = validPoints.reduce((mx, p) => Math.max(mx, p.val), 0);
-    const yMax = Math.max(critVal * 1.25, maxDataVal * 1.15, 10);
-    const toY = (v) => Number((padTop + usableH * (1 - Math.min(v, yMax) / yMax)).toFixed(1));
-
-    const coords =
-      validPoints.length === 1
-        ? [
-            { x: 0, y: toY(validPoints[0].val) },
-            { x: width, y: toY(validPoints[0].val) },
-          ]
-        : validPoints.map((p, i) => ({
-            x: Number(((i / (validPoints.length - 1)) * width).toFixed(1)),
-            y: toY(p.val),
-          }));
-
-    const linePath = coords
-      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x},${pt.y}`)
-      .join(' ');
-    const lastPoint = coords[coords.length - 1];
-    const areaPath = `${linePath} L ${lastPoint.x},${height} L ${coords[0].x},${height} Z`;
-
-    // Build 5 evenly spaced axis labels
-    const formatTick = (ts) => {
-      if (!ts) return '';
-      const d = new Date(ts);
-      if (isNaN(d.getTime())) return String(ts).slice(0, 5);
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    };
-    const idxs = [0, 0.25, 0.5, 0.75].map((f) =>
-      Math.min(validPoints.length - 1, Math.floor(f * (validPoints.length - 1)))
-    );
-    const axisLabels = idxs.map((i) => formatTick(validPoints[i]?.ts) || '—');
-
-    return {
-      hasData: true,
-      warnVal,
-      critVal,
-      linePath,
-      areaPath,
-      lastPoint,
-      warnY: toY(warnVal),
-      critY: toY(critVal),
-      axisLabels,
-    };
+    return buildDayTrend(history.rows, {
+      metric: chartMetric,
+      warn: isPm ? pm25Limits.warn : tvocLimits.warn,
+      crit: isPm ? pm25Limits.crit : tvocLimits.crit,
+      nowMs: history.loadedAt,
+    });
   }, [history, chartMetric, pm25Limits.warn, pm25Limits.crit, tvocLimits.warn, tvocLimits.crit]);
+  const formatTick = (ms) =>
+    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
   if (!data) {
     return <DashboardSkeleton isColdStarting={isColdStarting} onRetry={() => refreshLive()} />;
@@ -910,7 +843,7 @@ export default function Dashboard() {
 
           {/* Dynamic 24h SVG Line Chart driven by live API history */}
           <div className="w-full flex-1 flex flex-col justify-end">
-            {trendChart.hasData ? (
+            {trendChart ? (
               <>
                 <div className="relative w-full h-44 lg:h-56 2xl:h-64">
                   <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 700 160">
@@ -960,8 +893,8 @@ export default function Dashboard() {
 
                 {/* Bottom Axis Time Labels from real history timestamps */}
                 <div className="flex justify-between items-center pt-4 text-[12px] font-medium text-[#505f76] tabular-nums">
-                  {trendChart.axisLabels.map((lbl, idx) => (
-                    <span key={idx}>{lbl}</span>
+                  {trendChart.axisTimes.map((ms) => (
+                    <span key={ms}>{formatTick(ms)}</span>
                   ))}
                   <span className="text-[#004ac6] font-semibold">{isThai ? 'ตอนนี้' : 'Now'}</span>
                 </div>
@@ -969,11 +902,15 @@ export default function Dashboard() {
             ) : (
               <div className="h-44 lg:h-56 2xl:h-64 rounded-2xl bg-[#f8f9ff] border border-dashed border-[#dbe1ff] flex flex-col items-center justify-center text-center px-4">
                 <p className="text-[14px] font-medium text-[#505f76]">
-                  {isThai ? 'ยังไม่มีข้อมูลประวัติย้อนหลัง 24 ชั่วโมง' : 'No 24-hour history data available yet'}
+                  {history.error
+                    ? loadErrorText(history.error.status, isThai)
+                    : (isThai ? 'ยังไม่มีข้อมูลประวัติย้อนหลัง 24 ชั่วโมง' : 'No 24-hour history data available yet')}
                 </p>
-                <p className="text-[12px] text-[#8492a6] mt-1">
-                  {isThai ? 'กราฟจะแสดงอัตโนมัติเมื่อกล่องเซนเซอร์ส่งข้อมูลเข้ามา' : 'Trend line will populate automatically once telemetry is recorded'}
-                </p>
+                {!history.error && (
+                  <p className="text-[12px] text-[#8492a6] mt-1">
+                    {isThai ? 'กราฟจะแสดงอัตโนมัติเมื่อกล่องเซนเซอร์ส่งข้อมูลเข้ามา' : 'Trend line will populate automatically once telemetry is recorded'}
+                  </p>
+                )}
               </div>
             )}
           </div>

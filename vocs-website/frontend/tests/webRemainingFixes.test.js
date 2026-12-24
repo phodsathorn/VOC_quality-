@@ -73,12 +73,12 @@ describe('alert pop-up', () => {
 });
 
 describe('resolve all alerts', () => {
-  it('counts every open alert and names the count in both languages', async () => {
-    const client = { get: async () => ({ Critical: 2, High: 1, Warning: 9 }) };
+  it('asks the API what resolve-all would close and names the count in both languages', async () => {
+    const client = { get: async (path) => (path === '/api/alerts/resolve-all/count' ? { count: 12 } : { Warning: 99 }) };
     assert.equal(await fetchOpenAlertCount(client), 12);
     assert.equal(await fetchOpenAlertCount({ get: async () => { throw new Error('x'); } }), null);
     assert.match(resolveAllConfirmText(12, true), /12 รายการ/);
-    assert.match(resolveAllConfirmText(12, false), /12 open alerts\?/);
+    assert.match(resolveAllConfirmText(12, false), /12 open alerts for your boxes\?/);
     assert.doesNotMatch(resolveAllConfirmText(null, false), /null/);
   });
 

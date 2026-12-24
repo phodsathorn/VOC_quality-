@@ -1,7 +1,7 @@
 """
 routers/emissions.py
 --------------------
-Statutory Emissions Compliance & Stack Reporting endpoints:
+Stack emission estimate endpoints:
 - GET /api/emissions/stacks
 - GET /api/emissions/permits
 - POST /api/emissions/stack-measurement (admin/engineer)
@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+
+from core.db_errors import database_unavailable
 
 
 class StackMeasurementCreate(BaseModel):
@@ -29,7 +31,6 @@ def create_emissions_router(
     get_pool,
     require_roles,
     record_audit_event,
-    is_production: bool,
 ) -> APIRouter:
     router = APIRouter(tags=["Emissions"])
 
@@ -49,33 +50,9 @@ def create_emissions_router(
                 )
                 return [dict(r) for r in rows]
             except Exception as e:
-                print(f"[List Exhaust Stacks DB Error] {e}")
-                return []
+                raise database_unavailable("List Exhaust Stacks", e)
 
-        return [
-            {
-                "stack_id": "STACK-01",
-                "name": "Exhaust Stack 01 (Painting Booth A)",
-                "process_type": "Automotive Primer Spraying",
-                "flow_rate_m3_h": 12500.0,
-                "diameter_m": 0.85,
-                "temp_c": 38.0,
-                "is_verified_cems": True,
-                "cems_calibrated_at": "01/10/2026",
-                "active": True,
-            },
-            {
-                "stack_id": "STACK-02",
-                "name": "Exhaust Stack 02 (Drying Oven Line B)",
-                "process_type": "Thermal Cure Oven",
-                "flow_rate_m3_h": 8200.0,
-                "diameter_m": 0.65,
-                "temp_c": 85.0,
-                "is_verified_cems": False,
-                "cems_calibrated_at": None,
-                "active": True,
-            },
-        ]
+        raise database_unavailable("Exhaust stacks")
 
     @router.get("/api/emissions/permits")
     async def list_emission_permits():
@@ -90,30 +67,9 @@ def create_emissions_router(
                 )
                 return [dict(r) for r in rows]
             except Exception as e:
-                print(f"[List Emission Permits DB Error] {e}")
-                return []
+                raise database_unavailable("List Emission Permits", e)
 
-        if is_production:
-            return []
-
-        return [
-            {
-                "permit_no": "PERMIT-IEAT-2026-VOC",
-                "pollutant": "Total VOCs (as Carbon)",
-                "max_annual_kg": 5000.0,
-                "concentration_limit_mg_m3": 150.0,
-                "valid_until": "2026-12-31",
-                "authority": "Industrial Estate Authority of Thailand (IEAT)",
-            },
-            {
-                "permit_no": "PERMIT-DIW-2026-BENZENE",
-                "pollutant": "Benzene",
-                "max_annual_kg": 250.0,
-                "concentration_limit_mg_m3": 5.0,
-                "valid_until": "2026-12-31",
-                "authority": "Department of Industrial Works (DIW)",
-            },
-        ]
+        raise database_unavailable("Emission permits")
 
     @router.post("/api/emissions/stack-measurement")
     async def record_stack_measurement(
@@ -123,7 +79,9 @@ def create_emissions_router(
     ):
         """บันทึกผลการตรวจวัดปล่องระบายมลพิษจากห้องปฏิบัติการที่ได้รับการรับรอง (ISO 17025 Lab Test)"""
         pool = await get_pool()
-        new_id = 1
+        if not pool:
+            raise database_unavailable("Stack measurement")
+        new_id = None
         now_utc = datetime.now(timezone.utc)
         target_year = body.year if body.year is not None else now_utc.year
         sampled_at = now_utc if target_year == now_utc.year else datetime(target_year, 6, 15, 12, 0, tzinfo=timezone.utc)
@@ -158,7 +116,7 @@ def create_emissions_router(
             status="SUCCESS",
             ip=request.client.host if request.client else "unknown",
         )
-        return {"status": "ok", "measurement_id": new_id, "year": target_year, "message": "Certified stack measurement recorded"}
+        return {"status": "ok", "measurement_id": new_id, "year": target_year, "message": "Stack measurement recorded"}
 
     @router.get("/api/reports/yearly-emissions")
     async def get_yearly_emissions_report(
@@ -175,7 +133,9 @@ def create_emissions_router(
         permit_data = None
         measurement = None
 
-        if pool:
+        if not pool:
+            raise database_unavailable("Yearly emissions")
+        else:
             try:
                 stack_row = await pool.fetchrow("SELECT * FROM exhaust_stacks WHERE stack_id = $1", stack_id)
                 if stack_row:
@@ -198,36 +158,6 @@ def create_emissions_router(
             except Exception as e:
                 print(f"[Yearly Report Fetch Error] {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to fetch yearly emissions report: {e}")
-        else:
-            stack_data = {
-                "stack_id": stack_id or "STACK-01",
-                "name": f"Exhaust Stack ({stack_id or 'STACK-01'})",
-                "flow_rate_m3_h": 12500.0,
-                "diameter_m": 0.85,
-                "temp_c": 38.0,
-                "is_verified_cems": True,
-                "cems_calibrated_at": "01/10/2026",
-                "active": True,
-            }
-            permit_data = {
-                "permit_no": "PERMIT-IEAT-2026-VOC",
-                "pollutant": pollutant,
-                "max_annual_kg": 5000.0,
-                "concentration_limit_mg_m3": 150.0,
-                "valid_until": f"{year}-12-31",
-                "authority": "Industrial Estate Authority of Thailand (IEAT)",
-            }
-            measurement = {
-                "id": 1,
-                "stack_id": stack_id or "STACK-01",
-                "pollutant": pollutant,
-                "concentration_mg_m3": 42.50,
-                "verified_flow_m3_h": float(stack_data.get("flow_rate_m3_h", 12500.0)),
-                "operating_hours_annual": 2400.0,
-                "lab_cert_id": "LAB-ISO17025-2026-0982",
-                "is_accredited_lab": True,
-                "sampled_at": f"{year}-10-15T09:00:00+07:00",
-            }
 
         has_verified_evidence = bool(
             measurement

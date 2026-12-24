@@ -402,7 +402,7 @@ export default function Maintenance() {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Calibration Certificate - ${escapeHtml(sensorName)}</title>
+<title>Maintenance Record - ${escapeHtml(sensorName)}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #131b2e; max-width: 680px; margin: 40px auto; padding: 32px; border: 2px solid #004ac6; border-radius: 16px; }
   h1 { color: #004ac6; font-size: 22px; margin: 0 0 6px; }
@@ -410,19 +410,17 @@ export default function Maintenance() {
   table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; }
   td { padding: 10px 12px; border-bottom: 1px solid #eaedff; }
   td:first-child { font-weight: 600; color: #505f76; width: 42%; }
-  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; font-weight: 700; font-size: 12px; }
 </style>
 </head>
 <body>
-  <h1>Sensor Calibration Certificate</h1>
-  <div class="sub">VOC / E-Nose Telemetry Platform • Calibration Log</div>
+  <h1>Sensor Maintenance Record</h1>
+  <div class="sub">VOC / E-Nose Telemetry Platform • Internal record entered by the user. Not a calibration certificate from a laboratory.</div>
   <table>
     <tr><td>Sensor / Record</td><td>${escapeHtml(sensorName)}</td></tr>
-    <tr><td>Device Node</td><td>BOX-001 (Paint Spray Chamber 1)</td></tr>
+    <tr><td>Device Node</td><td>BOX-001 (two-chamber test rig)</td></tr>
     <tr><td>Reference Standard</td><td>${escapeHtml(certStandard)}</td></tr>
-    <tr><td>Calibration Technician</td><td>${escapeHtml(certTechnician)}</td></tr>
-    <tr><td>Issued Date</td><td>${escapeHtml(issuedAt)}</td></tr>
-    <tr><td>Verification Status</td><td><span class="badge">PASS / CALIBRATED</span></td></tr>
+    <tr><td>Recorded By</td><td>${escapeHtml(certTechnician)}</td></tr>
+    <tr><td>Downloaded On</td><td>${escapeHtml(issuedAt)}</td></tr>
   </table>
 </body>
 </html>`;
@@ -431,12 +429,12 @@ export default function Maintenance() {
     const link = document.createElement('a');
     link.href = url;
     const safeName = String(sensorName).replace(/[^a-zA-Z0-9_-]+/g, '_');
-    link.download = `Calibration_Certificate_${safeName}_${issuedAt}.html`;
+    link.download = `Maintenance_Record_${safeName}_${issuedAt}.html`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
-    showToast(`Downloaded Calibration Certificate for ${sensorName} ✓`);
+    showToast(`Downloaded maintenance record for ${sensorName} ✓`);
   }
 
   return (

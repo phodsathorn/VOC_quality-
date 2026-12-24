@@ -78,7 +78,7 @@ export default function HistoryDrawer({
                   className="mt-1 text-[12px] font-medium text-[#004ac6] hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
                 >
                   <Download size={14} />
-                  <span>{t('downloadPdfCert', 'Download Certificate')}</span>
+                  <span>{t('downloadPdfCert', 'Download record')}</span>
                 </button>
               </div>
             ))

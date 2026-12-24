@@ -265,7 +265,6 @@ app.include_router(
         get_pool=get_pool,
         require_roles=require_roles,
         record_audit_event=record_audit_event,
-        is_production=IS_PRODUCTION,
     )
 )
 

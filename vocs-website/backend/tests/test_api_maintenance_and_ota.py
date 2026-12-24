@@ -97,13 +97,12 @@ class TestApiMaintenanceAndOta(unittest.IsolatedAsyncioTestCase):
         self.assertIn("url", data)
 
     async def test_06_devices_fleet_endpoint(self):
-        """Test /api/devices returns device list."""
+        """/api/devices reports an unreadable database instead of listing sample boxes."""
         token = await self._get_auth_token("operator", "operator1234")
         self.client.set_auth_token(token)
 
         res = await self.client.get("/api/devices")
-        self.assertEqual(res.status, 200)
-        self.assertIsInstance(res.json, list)
+        self.assertEqual(res.status, 503)
 
 
 if __name__ == "__main__":

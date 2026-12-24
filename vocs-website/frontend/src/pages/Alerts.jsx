@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
 import { isOfflineAlert, isOpenAlertStatus } from '../utils/offlineAlertFormat';
+import { loadErrorText } from '../utils/loadError';
 import { fetchOpenAlertCount, resolveAllConfirmText } from './alerts/resolveAll';
 
 const PAGE_SIZE = 5;
@@ -74,7 +75,8 @@ export default function Alerts() {
   const [actionSelection, setActionSelection] = useState('');
   const [mitigationNote, setMitigationNote] = useState('');
   const [toastAck, setToastAck] = useState(null);
-  const [summaryCounts, setSummaryCounts] = useState({ critical: 0, warning: 0, resolved: 0 });
+  const [summaryCounts, setSummaryCounts] = useState({ critical: null, warning: null, resolved: null });
+  const [loadError, setLoadError] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -249,14 +251,16 @@ export default function Alerts() {
 
       const s = listPayload?.summary || {};
       const resolvedTotal =
-        typeof resolvedPayload?.total === 'number' ? resolvedPayload.total : 0;
+        typeof resolvedPayload?.total === 'number' ? resolvedPayload.total : null;
       setSummaryCounts({
         critical: (Number(s.Critical) || 0) + (Number(s.High) || 0),
         warning: Number(s.Warning) || 0,
         resolved: resolvedTotal,
       });
+      setLoadError(null);
     } catch (err) {
       console.warn('Alerts live fetch notice:', err);
+      setLoadError({ status: err.status });
     } finally {
       setLoading(false);
     }
@@ -355,6 +359,7 @@ export default function Alerts() {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
+  const listUnknown = Boolean(loadError) && incidents.length === 0;
   const showingFrom = totalCount === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const showingTo = Math.min(safePage * PAGE_SIZE, totalCount);
 
@@ -370,12 +375,12 @@ export default function Alerts() {
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#ffdad6] text-[#ba1a1a] text-[11px] font-semibold">
               <span className="w-1.5 h-1.5 rounded-full bg-[#ba1a1a]" />
-              {summaryCounts.critical} {isThai ? 'กำลังเกิดขึ้น' : 'Active'}
+              {summaryCounts.critical ?? '—'} {isThai ? 'กำลังเกิดขึ้น' : 'Active'}
             </span>
           </div>
           <div className="my-2">
             <span className="text-[56px] leading-[60px] font-bold text-[#131b2e] tracking-tight tabular-nums">
-              {summaryCounts.critical}
+              {summaryCounts.critical ?? '—'}
             </span>
           </div>
           <div className="flex items-center justify-between text-[#434655] text-[13px] pt-1">
@@ -400,12 +405,12 @@ export default function Alerts() {
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#ffdbcd] text-[#943700] text-[11px] font-semibold">
               <span className="w-1.5 h-1.5 rounded-full bg-[#943700]" />
-              {summaryCounts.warning} {isThai ? 'รอดำเนินการ' : 'Pending'}
+              {summaryCounts.warning ?? '—'} {isThai ? 'รอดำเนินการ' : 'Pending'}
             </span>
           </div>
           <div className="my-2">
             <span className="text-[56px] leading-[60px] font-bold text-[#131b2e] tracking-tight tabular-nums">
-              {summaryCounts.warning}
+              {summaryCounts.warning ?? '—'}
             </span>
           </div>
           <div className="flex items-center justify-between text-[#434655] text-[13px] pt-1">
@@ -435,7 +440,7 @@ export default function Alerts() {
           </div>
           <div className="my-2">
             <span className="text-[56px] leading-[60px] font-bold text-[#131b2e] tracking-tight tabular-nums">
-              {summaryCounts.resolved}
+              {summaryCounts.resolved ?? '—'}
             </span>
           </div>
           <div className="flex items-center justify-between text-[#434655] text-[13px] pt-1">
@@ -478,7 +483,7 @@ export default function Alerts() {
                 </button>
               )}
               <span className="text-[12px] font-medium text-[#434655] uppercase tracking-wider">
-                {totalCount} {isThai ? 'บันทึกเหตุการณ์' : 'Events logged'}
+                {listUnknown ? '—' : totalCount} {isThai ? 'บันทึกเหตุการณ์' : 'Events logged'}
               </span>
             </div>
           </div>
@@ -544,7 +549,9 @@ export default function Alerts() {
               </div>
             ) : incidents.length === 0 ? (
               <div className="py-12 text-center text-sm text-[#505f76] bg-[#f8f9ff] rounded-2xl border border-dashed border-[#dbe1ff]">
-                {isThai ? 'ไม่พบรายการแจ้งเตือนที่ตรงกับเงื่อนไข' : 'No alerts match the current filters'}
+                {loadError
+                  ? loadErrorText(loadError.status, isThai)
+                  : (isThai ? 'ไม่พบรายการแจ้งเตือนที่ตรงกับเงื่อนไข' : 'No alerts match the current filters')}
               </div>
             ) : (
               <table className="w-full text-left text-[14px]">
@@ -627,7 +634,7 @@ export default function Alerts() {
           {/* Table Footer with server-side pagination */}
           <div className="flex items-center justify-between pt-4 mt-3 border-t border-[#eaedff] text-xs text-[#505f76]">
             <span>
-              {isThai ? (
+              {listUnknown ? '—' : isThai ? (
                 <>แสดง <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> จาก <strong className="font-semibold text-[#131b2e]">{totalCount}</strong> รายการ</>
               ) : (
                 <>Showing <strong className="font-semibold text-[#131b2e]">{showingFrom}-{showingTo}</strong> of <strong className="font-semibold text-[#131b2e]">{totalCount}</strong> incidents</>

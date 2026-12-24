@@ -4,6 +4,7 @@ import {
   Upload, X, AlertCircle
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
+import { loadErrorText } from '../utils/loadError';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -34,6 +35,7 @@ export default function EmissionsReport() {
   const [permits, setPermits] = useState([]);
   const [yearlyReport, setYearlyReport] = useState(null);
   const [reportLoading, setReportLoading] = useState(true);
+  const [reportError, setReportError] = useState(null);
 
   function showToast(msg, isError = false) {
     setToastIsError(isError);
@@ -76,9 +78,11 @@ export default function EmissionsReport() {
         params: { year: selectedYear, stack_id: selectedStack },
       });
       setYearlyReport(data);
+      setReportError(null);
     } catch (err) {
       console.warn('Yearly emissions fetch error:', err);
       setYearlyReport(null);
+      setReportError({ status: err.status });
     } finally {
       setReportLoading(false);
     }
@@ -108,6 +112,10 @@ export default function EmissionsReport() {
   const complianceStatus = yearlyReport?.compliance_status || 'INSUFFICIENT EVIDENCE';
 
   const handleExportAudit = () => {
+    if (!yearlyReport) {
+      showToast(loadErrorText(reportError?.status, isThai), true);
+      return;
+    }
     const NO_MEASUREMENT = 'No measurement';
     const rows = [
       ['Stack VOC emission estimate - internal reference only, not a certified report'],
@@ -128,12 +136,12 @@ export default function EmissionsReport() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `PCD_Audit_Report_${selectedStack}_${selectedYear}.csv`;
+    link.download = `Stack_Emission_Estimate_${selectedStack}_${selectedYear}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
-    showToast(isThai ? 'ส่งออกรายงานตรวจสอบมลพิษ (PCD) เรียบร้อยแล้ว ✓' : 'Exported PCD audit report CSV ✓');
+    showToast(isThai ? 'ส่งออกประมาณการการปล่อย (CSV) เรียบร้อยแล้ว ✓' : 'Exported emission estimate CSV ✓');
   };
 
   const handleUploadFile = async (e) => {
@@ -324,7 +332,7 @@ export default function EmissionsReport() {
                 className="w-2 h-2 rounded-full animate-pulse"
                 style={{ backgroundColor: yearlyReport?.status_color || '#004ac6' }}
               />
-              <span>{complianceStatus}</span>
+              <span>{reportError ? '—' : complianceStatus}</span>
             </div>
           </div>
 
@@ -334,7 +342,7 @@ export default function EmissionsReport() {
                 {hasMeasurement ? `${belowLimitPct}%` : '—'}
               </span>
               <span className="text-[20px] text-[#505f76] font-normal">
-                {hasMeasurement ? t('belowLegalLimit') : (isThai ? 'ยังไม่มีผลตรวจวัดปล่องของปีนี้' : 'No stack measurement for this year')}
+                {hasMeasurement ? t('belowLegalLimit') : reportError ? loadErrorText(reportError.status, isThai) : (isThai ? 'ยังไม่มีผลตรวจวัดปล่องของปีนี้' : 'No stack measurement for this year')}
               </span>
             </div>
             {yearlyReport?.evaluation_summary && (
@@ -544,7 +552,7 @@ export default function EmissionsReport() {
                 <input
                   type="text"
                   required
-                  placeholder="LAB-ISO17025-2026-0991"
+                  placeholder="LAB-2026-0991"
                   value={uploadCertId}
                   onChange={(e) => setUploadCertId(e.target.value)}
                   className="w-full bg-[#f2f3ff] border border-[#dbe1ff] rounded-xl px-3.5 py-2 text-xs text-[#131b2e] focus:outline-none focus:ring-2 focus:ring-[#004ac6]"

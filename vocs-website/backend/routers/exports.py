@@ -1,7 +1,7 @@
 """
 routers/exports.py
 ------------------
-Cryptographic Compliance Exports (CSV/XLSX/PDF), Export Audit History,
+Sensor data exports (CSV/XLSX/print) with a SHA-256 of the file, Export History,
 Downsampled Long-term Trends & Daily Air Quality Aggregation:
 - GET /api/export/csv, /api/export/xlsx, /api/export/pdf, /api/export/history
 - GET /api/readings/trends
@@ -17,9 +17,11 @@ import secrets
 import sys
 import time
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from core.config import IS_PRODUCTION
+from core.db_errors import database_unavailable
 from experiment_excel import build_xlsx_bytes
 
 
@@ -33,6 +35,18 @@ def _pm25_range_note(value) -> str:
         return "OUT_OF_SENSOR_RANGE" if value is not None and float(value) > PM25_SENSOR_MAX else ""
     except (TypeError, ValueError):
         return ""
+
+
+# Printed in every export. The project holds no certification or accreditation, so none may be named.
+DATA_SOURCE_NOTE = (
+    "Readings recorded by the VOC E-Nose box (CCS811, PMS5003, DHT22, MQ and MiCS-6814 sensors). "
+    "Not laboratory results."
+)
+
+
+def _number_or_blank(value):
+    """A missing reading stays blank in the workbook; 0 would look like a measurement."""
+    return "" if value is None else float(value)
 
 
 def _get_thresholds(thresholds_getter=None) -> dict:
@@ -145,13 +159,13 @@ def create_exports_router(
 
         header_provenance = (
             f"# ====================================================================\n"
-            f"# VOC QUALITY SYSTEM — COMPLIANCE SENSOR EXPORT (ISO 17025 VERIFIED)\n"
+            f"# VOC QUALITY SYSTEM — SENSOR DATA EXPORT\n"
             f"# Export ID       : {export_id}\n"
             f"# Requester       : {username} (Role: {role})\n"
             f"# Generated At    : {now_iso}\n"
             f"# Records Count   : {len(rows)}"
             f"{f' (TRUNCATED at {csv_limit} rows: narrow date_from/date_to or session_id)' if truncated else ''}\n"
-            f"# Retention Policy: 5-Year Regulatory Archive Compliant\n"
+            f"# Data Source     : {DATA_SOURCE_NOTE}\n"
             f"# SHA256 Hash     : {sha256_hash}\n"
             f"# ====================================================================\n"
         )
@@ -192,13 +206,13 @@ def create_exports_router(
         role = current_user.get("role", "viewer") if current_user else "viewer"
 
         meta_rows = [
-            ["VOC Quality System Cleanroom & Emission Dataset"],
+            ["VOC E-Nose Sensor Dataset"],
             ["Field", "Value"],
             ["Export ID", export_id],
             ["Requester", f"{username} ({role})"],
             ["Exported At", now_iso],
             ["Record Count", len(rows)],
-            ["Retention Policy", "5-Year Regulatory Archive Compliant"],
+            ["Data Source", DATA_SOURCE_NOTE],
         ]
 
         headers = [
@@ -218,18 +232,18 @@ def create_exports_router(
                 str(r.get("calibration_id") or ""),
                 str(r.get("firmware_ver") or ""),
                 str(r.get("model_ver") or ""),
-                float(r.get("temp") or 0),
-                float(r.get("rh") or 0),
-                float(r.get("pm25") or 0),
-                float(r.get("tvoc") or 0),
-                float(r.get("eco2") or 0),
-                float(r.get("mq2") or 0),
-                float(r.get("mq3") or 0),
-                float(r.get("mq135") or 0),
-                float(r.get("mq8") or 0),
-                float(r.get("mics_co") or 0),
-                float(r.get("no2") or 0),
-                float(r.get("nh3") or 0),
+                _number_or_blank(r.get("temp")),
+                _number_or_blank(r.get("rh")),
+                _number_or_blank(r.get("pm25")),
+                _number_or_blank(r.get("tvoc")),
+                _number_or_blank(r.get("eco2")),
+                _number_or_blank(r.get("mq2")),
+                _number_or_blank(r.get("mq3")),
+                _number_or_blank(r.get("mq135")),
+                _number_or_blank(r.get("mq8")),
+                _number_or_blank(r.get("mics_co")),
+                _number_or_blank(r.get("no2")),
+                _number_or_blank(r.get("nh3")),
                 _pm25_range_note(r.get("pm25")),
             ])
 
@@ -263,7 +277,7 @@ def create_exports_router(
         date_to: Optional[str] = None,
         current_user: dict = Depends(require_roles("admin", "engineer", "viewer")),
     ):
-        """Export Printable Compliance Report (ISO 17025 Format) พร้อม SHA256 Signature"""
+        """Export printable sensor data report (HTML) พร้อมค่า SHA-256 ของไฟล์"""
         if box_id:
             require_box_access(current_user, box_id)
 
@@ -287,7 +301,7 @@ def create_exports_router(
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<title>VOC Quality &amp; Cleanroom Compliance Report — {esc(export_id)}</title>
+<title>VOC Sensor Data Report — {esc(export_id)}</title>
 <style>
   body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 40px; color: #1e293b; }}
   .header {{ border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-end; }}
@@ -307,12 +321,11 @@ def create_exports_router(
 <body>
 <div class="header">
   <div>
-    <h1 class="title">VOC QUALITY &amp; SENSOR COMPLIANCE REPORT</h1>
-    <div class="sub">ISO/IEC 17025 Standard Audit Certificate &amp; Traceability Evidence</div>
+    <h1 class="title">VOC SENSOR DATA REPORT</h1>
+    <div class="sub">{esc(DATA_SOURCE_NOTE)}</div>
   </div>
   <div style="text-align: right; font-size: 11px; color: #64748b;">
-    Report ID: <b>{esc(export_id)}</b><br>
-    5-Year Regulatory Archive Compliant
+    Report ID: <b>{esc(export_id)}</b>
   </div>
 </div>
 
@@ -324,8 +337,8 @@ def create_exports_router(
 </div>
 
 <div class="hash-box">
-  <b>CRYPTOGRAPHIC INTEGRITY PROVENANCE (SHA-256):</b><br>
-  <span id="hash_placeholder">Verified via HTTP Response Header X-Export-SHA256 (ISO 17025 Integrity Digest)</span>
+  <b>FILE CHECKSUM (SHA-256):</b><br>
+  <span id="hash_placeholder">Kept in the export history and in the X-Export-SHA256 response header</span>
 </div>
 
 <h3>Sensor Measurement Log (Sample View)</h3>
@@ -394,8 +407,10 @@ def create_exports_router(
                 )
                 if rows:
                     return [dict(r) for r in rows]
-            except Exception:
-                pass
+            except Exception as e:
+                raise database_unavailable("Export history", e)
+        elif IS_PRODUCTION:
+            raise database_unavailable("Export history")
 
         return in_memory_export_audits[:limit]
 
@@ -421,98 +436,76 @@ def create_exports_router(
             )
 
         pool = await get_pool()
-        if pool:
-            try:
-                where_clauses = ["box_id = $1"]
-                vals = [box_id]
-                if date_from and date_from.strip():
-                    vals.append(_parse_timestamptz(date_from, end_of_day=False))
-                    where_clauses.append(f"recorded_at >= ${len(vals)}::timestamptz")
-                if date_to and date_to.strip():
-                    vals.append(_parse_timestamptz(date_to, end_of_day=True))
-                    where_clauses.append(f"recorded_at <= ${len(vals)}::timestamptz")
+        if not pool:
+            raise database_unavailable("Trends")
+        where_clauses = ["box_id = $1"]
+        vals = [box_id]
+        try:
+            from_ts = _parse_timestamptz(date_from, end_of_day=False) if date_from and date_from.strip() else None
+            to_ts = _parse_timestamptz(date_to, end_of_day=True) if date_to and date_to.strip() else None
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid date_from or date_to")
+        if from_ts:
+            vals.append(from_ts)
+            where_clauses.append(f"recorded_at >= ${len(vals)}::timestamptz")
+        if to_ts:
+            vals.append(to_ts)
+            where_clauses.append(f"recorded_at <= ${len(vals)}::timestamptz")
 
-                where_str = " AND ".join(where_clauses)
-                vals.append(limit)
-                limit_idx = len(vals)
+        where_str = " AND ".join(where_clauses)
+        vals.append(limit)
+        limit_idx = len(vals)
 
-                if resolution == "daily":
-                    bucket_expr = "(recorded_at AT TIME ZONE 'Asia/Bangkok')::date::text"
-                else:
-                    bucket_expr = "to_char(date_trunc('hour', recorded_at AT TIME ZONE 'Asia/Bangkok'), 'YYYY-MM-DD HH24:MI')"
+        if resolution == "daily":
+            bucket_expr = "(recorded_at AT TIME ZONE 'Asia/Bangkok')::date::text"
+        else:
+            bucket_expr = "to_char(date_trunc('hour', recorded_at AT TIME ZONE 'Asia/Bangkok'), 'YYYY-MM-DD HH24:MI')"
 
-                rows = await pool.fetch(
-                    f"""
-                    SELECT {bucket_expr} AS timestamp,
-                           COUNT(*)::int AS sample_count,
-                           ROUND(AVG(tvoc)::numeric, 2)::float AS tvoc_avg,
-                           MIN(tvoc)::float AS tvoc_min,
-                           MAX(tvoc)::float AS tvoc_max,
-                           ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY tvoc))::numeric, 2)::float AS tvoc_p95,
-                           ROUND(AVG(eco2)::numeric, 2)::float AS eco2_avg,
-                           MIN(eco2)::float AS eco2_min,
-                           MAX(eco2)::float AS eco2_max,
-                           ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY eco2))::numeric, 2)::float AS eco2_p95,
-                           ROUND(AVG(pm25)::numeric, 2)::float AS pm25_avg,
-                           MIN(pm25)::float AS pm25_min,
-                           MAX(pm25)::float AS pm25_max,
-                           MAX(pm25) FILTER (WHERE pm25 BETWEEN 0 AND {PM25_SENSOR_MAX})::float AS pm25_max_in_range,
-                           ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY pm25))::numeric, 2)::float AS pm25_p95,
-                           ROUND(AVG(temp)::numeric, 2)::float AS temp_avg,
-                           ROUND(AVG(rh)::numeric, 2)::float AS rh_avg
-                    FROM sensor_readings
-                    WHERE {where_str}
-                    GROUP BY 1
-                    ORDER BY 1 DESC
-                    LIMIT ${limit_idx}
-                    """,
-                    *vals,
-                )
-                items = []
-                for r in reversed(rows):
-                    d = dict(r)
-                    d["p95"] = d.get("tvoc_p95")
-                    d["is_warning"] = bool(
-                        (d.get("tvoc_max") is not None and float(d["tvoc_max"]) >= tvoc_warn)
-                        or (d.get("pm25_max") is not None and float(d["pm25_max"]) >= pm25_warn)
-                        or (d.get("eco2_max") is not None and float(d["eco2_max"]) >= eco2_warn)
-                    )
-                    # An impossible PM2.5 value is a sensor fault, so it never makes the row Critical.
-                    d["is_critical"] = is_critical(
-                        {"tvoc": d.get("tvoc_max"), "pm25": d.get("pm25_max_in_range"), "eco2": d.get("eco2_max")}
-                    )
-                    items.append(d)
-                return items
-            except Exception as e:
-                print(f"[Trends Error] {e}")
-                return []
-
-        now = datetime.now(timezone.utc)
-        mock_trends = []
-        for i in range(24, 0, -1):
-            ts = (now - timedelta(hours=i)).strftime("%Y-%m-%d %H:00")
-            tvoc_avg = round(45 + (i % 7) * 4.5, 1)
-            tvoc_max = 78.0
-            pm25_avg = 14 + (i % 3) * 2
-            eco2_avg = 412 + (i % 5) * 8
-            mock_trends.append({
-                "timestamp": ts,
-                "sample_count": 1200,
-                "tvoc_avg": tvoc_avg,
-                "tvoc_min": 35.0,
-                "tvoc_max": tvoc_max,
-                "tvoc_p95": 74.0,
-                "p95": 74.0,
-                "eco2_avg": eco2_avg,
-                "eco2_p95": float(eco2_avg + 20),
-                "pm25_avg": pm25_avg,
-                "pm25_p95": float(pm25_avg + 4),
-                "temp_avg": 31.5,
-                "rh_avg": 66.8,
-                "is_warning": bool(tvoc_max >= tvoc_warn or pm25_avg >= pm25_warn or eco2_avg >= eco2_warn),
-                "is_critical": is_critical({"tvoc": tvoc_max, "pm25": pm25_avg, "eco2": eco2_avg}),
-            })
-        return mock_trends
+        try:
+            rows = await pool.fetch(
+                f"""
+                SELECT {bucket_expr} AS timestamp,
+                       COUNT(*)::int AS sample_count,
+                       ROUND(AVG(tvoc)::numeric, 2)::float AS tvoc_avg,
+                       MIN(tvoc)::float AS tvoc_min,
+                       MAX(tvoc)::float AS tvoc_max,
+                       ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY tvoc))::numeric, 2)::float AS tvoc_p95,
+                       ROUND(AVG(eco2)::numeric, 2)::float AS eco2_avg,
+                       MIN(eco2)::float AS eco2_min,
+                       MAX(eco2)::float AS eco2_max,
+                       ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY eco2))::numeric, 2)::float AS eco2_p95,
+                       ROUND(AVG(pm25)::numeric, 2)::float AS pm25_avg,
+                       MIN(pm25)::float AS pm25_min,
+                       MAX(pm25)::float AS pm25_max,
+                       MAX(pm25) FILTER (WHERE pm25 BETWEEN 0 AND {PM25_SENSOR_MAX})::float AS pm25_max_in_range,
+                       ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY pm25))::numeric, 2)::float AS pm25_p95,
+                       ROUND(AVG(temp)::numeric, 2)::float AS temp_avg,
+                       ROUND(AVG(rh)::numeric, 2)::float AS rh_avg
+                FROM sensor_readings
+                WHERE {where_str}
+                GROUP BY 1
+                ORDER BY 1 DESC
+                LIMIT ${limit_idx}
+                """,
+                *vals,
+            )
+        except Exception as e:
+            raise database_unavailable("Trends", e)
+        items = []
+        for r in reversed(rows):
+            d = dict(r)
+            d["p95"] = d.get("tvoc_p95")
+            d["is_warning"] = bool(
+                (d.get("tvoc_max") is not None and float(d["tvoc_max"]) >= tvoc_warn)
+                or (d.get("pm25_max") is not None and float(d["pm25_max"]) >= pm25_warn)
+                or (d.get("eco2_max") is not None and float(d["eco2_max"]) >= eco2_warn)
+            )
+            # An impossible PM2.5 value is a sensor fault, so it never makes the row Critical.
+            d["is_critical"] = is_critical(
+                {"tvoc": d.get("tvoc_max"), "pm25": d.get("pm25_max_in_range"), "eco2": d.get("eco2_max")}
+            )
+            items.append(d)
+        return items
 
     @router.get("/api/air-quality/daily")
     async def get_air_quality_daily(
@@ -532,76 +525,40 @@ def create_exports_router(
             from_date = (now_th - timedelta(days=6)).strftime("%Y-%m-%d")
 
         pool = await get_pool()
-        if pool:
-            try:
-                query = f"""
-                    SELECT
-                        (recorded_at AT TIME ZONE 'Asia/Bangkok')::date::text AS date,
-                        COUNT(*)::int AS count,
-                        ROUND(MIN({param_col})::numeric, 1) AS min,
-                        ROUND(AVG({param_col})::numeric, 1) AS mean,
-                        ROUND(MAX({param_col})::numeric, 1) AS max,
-                        ROUND(LEAST(100.0, (COUNT(*)::numeric / 2880.0) * 100.0), 1) AS coverage_pct
-                    FROM sensor_readings
-                    WHERE box_id = $1
-                      AND (recorded_at AT TIME ZONE 'Asia/Bangkok')::date >= $2::date
-                      AND (recorded_at AT TIME ZONE 'Asia/Bangkok')::date <= $3::date
-                      AND {param_col} IS NOT NULL
-                    GROUP BY (recorded_at AT TIME ZONE 'Asia/Bangkok')::date
-                    ORDER BY date ASC
-                """
-                from_dt = _parse_date(from_date, (now_th - timedelta(days=6)).date())
-                to_dt = _parse_date(to_date, now_th.date())
-                rows = await pool.fetch(query, box_id, from_dt, to_dt)
-                return [
-                    {
-                        "date": r["date"],
-                        "count": r["count"],
-                        "min": float(r["min"]) if r["min"] is not None else 0.0,
-                        "mean": float(r["mean"]) if r["mean"] is not None else 0.0,
-                        "max": float(r["max"]) if r["max"] is not None else 0.0,
-                        "coverage_pct": float(r["coverage_pct"]) if r["coverage_pct"] is not None else 100.0,
-                    }
-                    for r in rows
-                ]
-            except Exception as e:
-                print(f"[Air Quality Daily Query Error] {e}")
-                return []
-
+        if not pool:
+            raise database_unavailable("Air quality daily")
+        query = f"""
+            SELECT
+                (recorded_at AT TIME ZONE 'Asia/Bangkok')::date::text AS date,
+                COUNT(*)::int AS count,
+                ROUND(MIN({param_col})::numeric, 1) AS min,
+                ROUND(AVG({param_col})::numeric, 1) AS mean,
+                ROUND(MAX({param_col})::numeric, 1) AS max,
+                ROUND(LEAST(100.0, (COUNT(*)::numeric / 2880.0) * 100.0), 1) AS coverage_pct
+            FROM sensor_readings
+            WHERE box_id = $1
+              AND (recorded_at AT TIME ZONE 'Asia/Bangkok')::date >= $2::date
+              AND (recorded_at AT TIME ZONE 'Asia/Bangkok')::date <= $3::date
+              AND {param_col} IS NOT NULL
+            GROUP BY (recorded_at AT TIME ZONE 'Asia/Bangkok')::date
+            ORDER BY date ASC
+        """
+        from_dt = _parse_date(from_date, (now_th - timedelta(days=6)).date())
+        to_dt = _parse_date(to_date, now_th.date())
         try:
-            start_dt = datetime.strptime(from_date, "%Y-%m-%d")
-            end_dt = datetime.strptime(to_date, "%Y-%m-%d")
-        except Exception:
-            start_dt = now_th - timedelta(days=6)
-            end_dt = now_th
-
-        baselines = {
-            "pm25": (12.4, 7.5, 24.2),
-            "tvoc": (45.2, 22.0, 85.0),
-            "eco2": (412.0, 395.0, 445.0),
-            "temp": (31.2, 28.1, 33.8),
-            "rh": (66.5, 58.2, 74.0),
-        }
-        b_mean, b_min, b_max = baselines.get(param_col, (12.4, 7.5, 24.2))
-
-        fallback = []
-        curr = start_dt
-        while curr <= end_dt:
-            d_str = curr.strftime("%Y-%m-%d")
-            day_num = curr.day
-            variance = ((day_num % 5) - 2) * (b_mean * 0.04)
-            mean_val = round(b_mean + variance, 1)
-
-            fallback.append({
-                "date": d_str,
-                "count": 2880,
-                "min": round(b_min, 1),
-                "mean": mean_val,
-                "max": round(b_max + variance, 1),
-                "coverage_pct": 98.6,
-            })
-            curr += timedelta(days=1)
-
-        return fallback
+            rows = await pool.fetch(query, box_id, from_dt, to_dt)
+        except Exception as e:
+            raise database_unavailable("Air quality daily", e)
+        return [
+            {
+                "date": r["date"],
+                "count": r["count"],
+                "min": float(r["min"]) if r["min"] is not None else 0.0,
+                "mean": float(r["mean"]) if r["mean"] is not None else 0.0,
+                "max": float(r["max"]) if r["max"] is not None else 0.0,
+                "coverage_pct": float(r["coverage_pct"]) if r["coverage_pct"] is not None else 100.0,
+            }
+            for r in rows
+        ]
 
     return router

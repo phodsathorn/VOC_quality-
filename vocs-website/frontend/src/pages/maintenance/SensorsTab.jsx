@@ -32,7 +32,7 @@ export default function SensorsTab({
                 </div>
               </th>
               <th className="py-3 px-4">{t('nextDue', 'Next due')}</th>
-              <th className="py-3 px-4 text-center">{t('certificate', 'Certificate')}</th>
+              <th className="py-3 px-4 text-center">{t('certificate', 'Record')}</th>
               <th className="py-3 px-4 text-right rounded-r-2xl">{t('status', 'Status')}</th>
             </tr>
           </thead>
@@ -96,11 +96,11 @@ export default function SensorsTab({
                         onClick={() => handleDownloadCertificate(s)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] text-[#004ac6] text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         title={s.calibrated
-                          ? (isThai ? 'ดาวน์โหลดใบรับรองการสอบเทียบ' : 'Download calibration certificate')
+                          ? (isThai ? 'ดาวน์โหลดบันทึกการสอบเทียบ (ภายใน)' : 'Download calibration record (internal)')
                           : (isThai ? 'ยังไม่มีบันทึกการสอบเทียบ' : 'No calibration recorded')}
                       >
                         <FileText size={14} />
-                        <span>Cert</span>
+                        <span>{isThai ? 'บันทึก' : 'Record'}</span>
                       </button>
                     </td>
                     <td className="py-4 px-4 text-right rounded-r-2xl whitespace-nowrap" onClick={(e) => e.stopPropagation()}>

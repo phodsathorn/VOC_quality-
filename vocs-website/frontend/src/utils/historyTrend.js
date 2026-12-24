@@ -46,10 +46,10 @@ export function toTrendPoint(row) {
 }
 
 /**
- * SVG path of one metric. The line stops where a value is missing and where the time between two
- * points is clearly longer than one bucket (the box was offline). A lone point is drawn as a dot.
+ * Splits a metric into drawable pieces of [x, y]. A piece ends where a value is missing and where the
+ * time to the next point is clearly longer than one bucket (the box was offline).
  */
-export function buildTrendPath(points, getValue, getX, getY) {
+function trendSegments(points, getValue, getX, getY, bucket) {
   const segments = [];
   let current = null;
   let previous = null;
@@ -61,15 +61,63 @@ export function buildTrendPath(points, getValue, getX, getY) {
       continue;
     }
     const isGap = previous !== null && previous.timeMs !== null && p.timeMs !== null
-      && p.timeMs - previous.timeMs > 1.5 * bucketMs(p.timestamp);
+      && p.timeMs - previous.timeMs > 1.5 * (bucket ?? bucketMs(p.timestamp));
     if (!current || isGap) {
       current = [];
       segments.push(current);
     }
-    current.push(`${getX(p).toFixed(1)} ${getY(value).toFixed(1)}`);
+    current.push([getX(p).toFixed(1), getY(value).toFixed(1)]);
     previous = p;
   }
+  return segments;
+}
+
+/** A lone point is drawn as a dot. */
+function linePath(segments) {
   return segments
+    .map((s) => s.map(([x, y]) => `${x} ${y}`))
     .map((s) => (s.length === 1 ? `M ${s[0]} L ${s[0]}` : `M ${s.join(' L ')}`))
     .join(' ');
+}
+
+/** SVG path of one metric, broken at gaps. */
+export function buildTrendPath(points, getValue, getX, getY, bucket) {
+  return linePath(trendSegments(points, getValue, getX, getY, bucket));
+}
+
+// /api/dashboard/history?range=24h averages the readings over 5 minutes.
+export const DAY_BUCKET_MS = 5 * 60 * 1000;
+
+/**
+ * Dashboard 24 h chart: a time scale from the first reading to nowMs, broken where data is missing.
+ * Null when there is nothing to draw.
+ */
+export function buildDayTrend(rows, { metric, warn, crit, nowMs, width = 700, height = 160, padTop = 12, padBottom = 8 }) {
+  const points = (Array.isArray(rows) ? rows : [])
+    .map((r) => {
+      const value = numberOrNull(r?.[metric]);
+      const usable = value !== null && value >= 0 && !(metric === 'pm25' && value > PM25_SENSOR_MAX);
+      return { timeMs: Date.parse(r?.recorded_at), value: usable ? value : null };
+    })
+    .filter((p) => Number.isFinite(p.timeMs));
+  const drawn = points.filter((p) => p.value !== null);
+  if (drawn.length === 0) return null;
+
+  const start = drawn[0].timeMs;
+  const end = Math.max(nowMs, drawn[drawn.length - 1].timeMs);
+  const yMax = Math.max(crit * 1.25, ...drawn.map((p) => p.value * 1.15), 10);
+  const getX = (p) => (end > start ? ((p.timeMs - start) / (end - start)) * width : 0);
+  const getY = (v) => padTop + (height - padTop - padBottom) * (1 - Math.min(v, yMax) / yMax);
+  const segments = trendSegments(points, (p) => p.value, getX, getY, DAY_BUCKET_MS);
+  const last = drawn[drawn.length - 1];
+  return {
+    linePath: linePath(segments),
+    areaPath: segments
+      .map((s) => `M ${s[0][0]} ${height} L ${s.map((c) => c.join(' ')).join(' L ')} L ${s[s.length - 1][0]} ${height} Z`)
+      .join(' '),
+    lastPoint: { x: getX(last), y: getY(last.value) },
+    warnY: getY(warn),
+    critY: getY(crit),
+    axisTimes: [0, 0.25, 0.5, 0.75].map((f) => start + f * (end - start)),
+  };
 }

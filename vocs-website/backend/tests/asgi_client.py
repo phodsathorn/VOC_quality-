@@ -124,3 +124,14 @@ class ASGIClient:
     async def delete(self, path: str, **kwargs) -> ASGIResponse:
         return await self.request("DELETE", path, **kwargs)
 
+
+
+def add_open_alert(store: list, box_id: str = "BOX-001", level: str = "High") -> int:
+    """Put one open alert in the development in-memory list, which starts empty. Returns its id."""
+    alert_id = max((a["id"] for a in store), default=0) + 1
+    store.insert(0, {
+        "id": alert_id, "box_id": box_id, "level": level, "message": "Test alert", "status": "Active",
+        "sla_deadline": None, "is_sla_breached": False, "escalated": False, "source_screen": "Unit test",
+        "created_at": "2026-12-24T08:00:00+00:00", "time": "15:00:00",
+    })
+    return alert_id

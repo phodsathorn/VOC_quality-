@@ -13,8 +13,8 @@ import unittest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 os.environ["ENVIRONMENT"] = "development"
 
-from main import app
-from tests.asgi_client import ASGIClient
+from main import app, _in_memory_alerts
+from tests.asgi_client import ASGIClient, add_open_alert
 
 
 class TestApiIntegration(unittest.IsolatedAsyncioTestCase):
@@ -52,6 +52,7 @@ class TestApiIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertIn("BOX-001", me_res.json.get("assigned_boxes", []))
 
         # Step 3: Fetch active alerts
+        add_open_alert(_in_memory_alerts)
         alerts_res = await self.client.get("/api/alerts")
         self.assertEqual(alerts_res.status, 200)
         self.assertIsInstance(alerts_res.json, list)
