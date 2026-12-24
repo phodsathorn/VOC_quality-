@@ -10,7 +10,8 @@ from db import get_pool
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
-from core.config import THRESHOLDS, _SYSTEM_CONFIG_STATE, _mask_sensitive_config, _merge_preserving_masked_secrets, _sync_thresholds_from_config
+from core.config import IS_PRODUCTION, THRESHOLDS, _SYSTEM_CONFIG_STATE, _mask_sensitive_config, _merge_preserving_masked_secrets, _sync_thresholds_from_config
+from core.db_errors import database_unavailable
 from core.security import log_activity, require_roles
 from core.state import ExperimentAlertMuteBody, _dashboard_cache, set_experiment_alert_mute
 from services.notify import _is_email_configured, _is_resend_configured, _is_smtp_configured, _send_resend_email_sync, _send_smtp_email_sync
@@ -297,10 +298,13 @@ async def _load_persisted_experiment_state(pool) -> Optional[dict]:
     if pool:
         try:
             row = await pool.fetchrow("SELECT state FROM maintenance_state WHERE key = 'experiment_user_state'")
-            if row and row["state"]:
-                return json.loads(row["state"]) if isinstance(row["state"], str) else dict(row["state"])
-        except Exception:
-            pass
+            if not row or not row["state"]:
+                return None
+            return json.loads(row["state"]) if isinstance(row["state"], str) else dict(row["state"])
+        except Exception as e:
+            raise database_unavailable("Experiment tables", e)
+    if IS_PRODUCTION:
+        raise database_unavailable("Experiment tables")
     return _in_memory_experiment_state
 
 
@@ -328,7 +332,6 @@ async def save_persisted_experiment_state(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Experiment state payload must be a JSON object")
 
-    _in_memory_experiment_state = payload
     pool = await get_pool()
     if pool:
         try:
@@ -341,7 +344,11 @@ async def save_persisted_experiment_state(
                 json.dumps(payload),
             )
         except Exception as e:
-            print(f"[Experiment State Save Notice] {e}")
+            raise database_unavailable("Experiment tables save", e)
+    elif IS_PRODUCTION:
+        raise database_unavailable("Experiment tables save")
+    else:
+        _in_memory_experiment_state = payload
     return {"status": "saved"}
 
 

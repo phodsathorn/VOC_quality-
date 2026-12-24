@@ -1,3 +1,4 @@
+import { aiUnavailableText } from '../../utils/aiResult';
 import { BellOff, ChevronDown, Edit3, FlaskConical, Play, Sparkles, Square, Tag, Thermometer, User } from 'lucide-react';
 
 // Extracted from pages/DataCollection.jsx (2026-12-20); markup unchanged, state stays in the page.
@@ -392,7 +393,9 @@ export default function AcquisitionCard({
                   ) : null}
                   {autoTest.purgeStatus.requireAiClean && (
                     <span className={autoTest.purgeStatus.aiCleanOk ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-medium'}>
-                      AI: {autoTest.purgeStatus.aiPrediction} ({autoTest.purgeStatus.aiConfidence}%)
+                      {autoTest.purgeStatus.aiAvailable
+                        ? `AI: ${autoTest.purgeStatus.aiPrediction} (${autoTest.purgeStatus.aiConfidence}%)`
+                        : aiUnavailableText(lang === 'TH')}
                     </span>
                   )}
                 </div>

@@ -16,6 +16,7 @@ import {
 import { countActiveFans, INSTALLED_FAN_COUNT } from '../utils/fanState';
 import { buildDayTrend } from '../utils/historyTrend';
 import { loadErrorText } from '../utils/loadError';
+import { aiUnavailableText, isAiUnavailable } from '../utils/aiResult';
 import { buildProbe } from '../utils/probeStatus';
 import { convertAllToPpm, formatPpm } from '../utils/ppmConverter';
 
@@ -202,6 +203,8 @@ export default function Dashboard() {
     data?.ai_detection?.confidence != null
       ? Math.round(Number(data.ai_detection.confidence))
       : null;
+
+  const aiUnavailable = isAiUnavailable(data, !notLive);
 
   // Dynamic 6-channel sensor radar from backend radar_points (empty when offline/unavailable)
   const sensorRadarPoints = useMemo(() => {
@@ -931,6 +934,8 @@ export default function Dashboard() {
                   ? (isThai ? `ผลก่อนออฟไลน์ ${solventMatch}%` : `Before offline: ${solventMatch}%`)
                   : solventMatch != null
                   ? (isThai ? `ความตรงกัน ${solventMatch}%` : `${solventMatch}% match`)
+                  : aiUnavailable
+                  ? aiUnavailableText(isThai)
                   : (isThai ? 'ไม่มีข้อมูล' : 'No data')}
               </span>
             </div>
@@ -1037,7 +1042,9 @@ export default function Dashboard() {
               ))
             ) : (
               <div className="py-3 text-center text-[12px] text-[#505f76] bg-[#f8f9ff] rounded-xl border border-dashed border-[#dbe1ff]">
-                {isThai ? 'ยังไม่มีข้อมูลการจำแนกสาร' : 'No compound breakdown available'}
+                {aiUnavailable
+                  ? aiUnavailableText(isThai)
+                  : (isThai ? 'ยังไม่มีข้อมูลการจำแนกสาร' : 'No compound breakdown available')}
               </div>
             )}
             <div className="flex justify-between items-center text-[11px] text-[#505f76] pt-1 border-t border-[#eaedff]">
@@ -1108,6 +1115,7 @@ export default function Dashboard() {
         detectedLabel={detectedLabel}
         sensors={reading}
         isOnline={isOnline}
+        aiUnavailable={aiUnavailable}
       />
     </div>
   );

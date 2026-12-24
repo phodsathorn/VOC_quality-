@@ -111,6 +111,7 @@ export function evaluatePurgeReadiness(liveTelemetry, targetBaseline, options = 
   const aiPredRaw = String(liveTelemetry?.ai_detection?.prediction || '').trim();
   const aiConf = Number(liveTelemetry?.ai_detection?.confidence ?? 0);
   const aiIsCleanLabel = CLEAN_AI_LABELS.has(aiPredRaw.toUpperCase());
+  // No AI result is not a clean result: it never satisfies requireAiClean.
   const aiCleanOk = aiIsCleanLabel && Number.isFinite(aiConf) && aiConf >= aiMinConfidence;
 
   const physicsCleanOk = channels.length > 0 && cleanlinessPct >= targetCleanPct;
@@ -119,6 +120,7 @@ export function evaluatePurgeReadiness(liveTelemetry, targetBaseline, options = 
   return {
     cleanlinessPct,
     physicsCleanOk,
+    aiAvailable: aiPredRaw !== '',
     aiPrediction: aiPredRaw || '—',
     aiConfidence: Number.isFinite(aiConf) ? Math.round(aiConf) : 0,
     aiCleanOk,

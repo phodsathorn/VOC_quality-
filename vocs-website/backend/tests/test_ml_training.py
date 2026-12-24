@@ -296,12 +296,12 @@ class TestMLTrainingAPI(unittest.IsolatedAsyncioTestCase):
                     "mq2": 1450, "mq3": 2900, "mq135": 1150, "mq8": 820,
                     "mics_co": 1500, "no2": 410, "nh3": 1250,
                 })
-                self.assertFalse(pred_res["mock"])
+                self.assertTrue(pred_res["available"])
                 self.assertIn("prediction", pred_res)
                 self.assertGreaterEqual(pred_res["confidence"], 0.0)
 
                 partial_res = model_loader.predict({"tvoc": 250, "mq3": 1500})
-                self.assertFalse(partial_res["mock"])
+                self.assertTrue(partial_res["available"])
                 self.assertIn("prediction", partial_res)
             finally:
                 model_loader.MODEL_PATH = orig_model_path

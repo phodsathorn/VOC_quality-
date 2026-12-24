@@ -103,7 +103,7 @@ def _compute_radar_points(reading_row) -> list:
 
 def _compute_compound_distribution(reading_row, prediction_row=None) -> list:
     """Compute normalized compound contribution percentages from live sensor channels."""
-    if not reading_row:
+    if not reading_row or not prediction_row:
         return []
     weights = [
         ("Alcohol / Solvent", max(0.0, float(reading_row.get("mq3") or 0))),
@@ -114,8 +114,7 @@ def _compute_compound_distribution(reading_row, prediction_row=None) -> list:
     ]
     total = sum(v for _, v in weights)
     if total <= 0:
-        even = round(100.0 / len(weights), 1)
-        return [{"compound": name, "percentage": even, "value": 0.0} for name, _ in weights]
+        return []
     dist = []
     for name, val in weights:
         dist.append({
@@ -123,9 +122,7 @@ def _compute_compound_distribution(reading_row, prediction_row=None) -> list:
             "percentage": round((val / total) * 100.0, 1),
             "value": round(val, 2),
         })
-    if prediction_row and prediction_row.get("prediction"):
-        top_label = str(prediction_row["prediction"])
-        dist[0]["detected_label"] = top_label
+    dist[0]["detected_label"] = str(prediction_row["prediction"])
     return dist
 
 
@@ -192,7 +189,7 @@ async def get_dashboard_latest(
             "last_seen": None,
             "last_seen_age_seconds": None,
             "firmware": "Unknown",
-            "model_version": "v2.1",
+            "model_version": None,
             "ai_model_loaded": is_loaded(),
             "environment": None,
             "sensors": None,
@@ -231,9 +228,16 @@ async def get_dashboard_latest(
     reading_row = await pool.fetchrow(
         "SELECT * FROM sensor_readings WHERE box_id = $1 ORDER BY recorded_at DESC LIMIT 1", box_id
     )
+    # Only the prediction that belongs to the latest reading. The margin covers one 3 s frame, whose
+    # prediction is stored just after the reading; anything older means the AI gave no result.
     prediction_row = await pool.fetchrow(
-        "SELECT prediction, confidence FROM ai_predictions WHERE box_id = $1 ORDER BY predicted_at DESC LIMIT 1", box_id
-    )
+        """
+        SELECT prediction, confidence FROM ai_predictions
+        WHERE box_id = $1 AND predicted_at >= $2::timestamptz - INTERVAL '5 seconds'
+        ORDER BY predicted_at DESC LIMIT 1
+        """,
+        box_id, reading_row["recorded_at"],
+    ) if reading_row and reading_row.get("recorded_at") else None
 
     alerts_summary = {"Critical": 0, "High": 0, "Warning": 0, "total": 0}
     try:

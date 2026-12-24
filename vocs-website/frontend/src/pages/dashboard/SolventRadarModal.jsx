@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { X } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { aiUnavailableText } from '../../utils/aiResult';
 
 export default function SolventRadarModal({
   isOpen,
@@ -9,6 +10,7 @@ export default function SolventRadarModal({
   detectedLabel = 'UNKNOWN',
   sensors = null,
   isOnline = false,
+  aiUnavailable = false,
 }) {
   const { t, isThai } = useLanguage();
 
@@ -69,7 +71,7 @@ export default function SolventRadarModal({
               </span>
             </div>
             <h3 className="text-[32px] font-bold text-[#131b2e] leading-tight">
-              {isThai
+              {aiUnavailable ? aiUnavailableText(isThai) : isThai
                 ? (detectedLabel === 'ALCOHOL'
                     ? 'ไอแอลกอฮอล์'
                     : detectedLabel === 'THINNER'

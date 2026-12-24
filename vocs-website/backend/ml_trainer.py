@@ -61,14 +61,14 @@ SELECT
     sr.session_id,
     ts.label,
     COALESCE(ts.quality_flag, 'OK') AS quality_flag,
-    COALESCE(sr.is_valid, TRUE) AS is_valid,
+    sr.is_valid,
     sr.recorded_at,
     sr.temp, sr.rh, sr.pm25, sr.tvoc, sr.eco2,
     sr.mq2, sr.mq3, sr.mq135, sr.mq8, sr.mics_co, sr.no2, sr.nh3
 FROM sensor_readings sr
 JOIN training_sessions ts ON sr.session_id = ts.id
 WHERE COALESCE(ts.quality_flag, 'OK') = 'OK'
-  AND COALESCE(sr.is_valid, TRUE) = TRUE
+  AND sr.is_valid = TRUE  -- a blank means the reading was never checked, not that it passed
   AND sr.session_id IS NOT NULL
   AND ts.label IS NOT NULL
   AND TRIM(ts.label) <> ''
@@ -202,14 +202,14 @@ def clean_sensor_dataframe(
     if "quality_flag" not in df.columns:
         df["quality_flag"] = "OK"
     if "is_valid" not in df.columns:
-        df["is_valid"] = True
+        df["is_valid"] = None
     for col in FEATURE_COLS:
         if col not in df.columns:
             df[col] = np.nan
 
     # 1. Quality / validity / label / session_id checks
     q_ok = df["quality_flag"].fillna("OK").astype(str).str.strip().str.upper() == "OK"
-    v_ok = df["is_valid"].fillna(True).astype(bool)
+    v_ok = df["is_valid"].eq(True)
     s_ok = df["session_id"].notna()
     lbl_series = df["label"].fillna("").astype(str).str.strip()
     l_ok = lbl_series != ""

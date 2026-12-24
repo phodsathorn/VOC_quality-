@@ -5,6 +5,8 @@ import apiClient from '../services/apiClient';
 import { mqAdcToVaout, mqAdcToRs } from '../utils/ppmConverter';
 import { experimentStage } from '../utils/fanState';
 import { refreshUnusedRunDoses, RUN_DOSES } from '../utils/experimentDose';
+import { mergeFrames, mergeRuns, nextFrameId } from '../utils/experimentMerge';
+import { loadErrorText } from '../utils/loadError';
 
 function adcToVout(adc) {
   if (!adc || adc <= 0) return 0.01;
@@ -134,18 +136,16 @@ export default function ExperimentPaperTables({
     return [];
   });
 
-  // Track whether localStorage already had persisted data BEFORE mount effects run
-  const hadLocalRunsRef = useRef(
-    (() => {
-      try { return Boolean(localStorage.getItem('voc_paper_single_runs_v2')); } catch { return false; }
-    })()
-  );
-  const hadLocalFramesRef = useRef(
-    (() => {
-      try { return Boolean(localStorage.getItem('voc_paper_ml_frames_v2')); } catch { return false; }
-    })()
-  );
   const hasHydratedRef = useRef(false);
+
+  // 'loading' | 'ready' | 'error'. Nothing is sent to the server before its tables were read:
+  // a save built on tables that failed to load would replace the stored ones with blanks.
+  const [serverState, setServerState] = useState({ phase: 'loading' });
+  const serverReadyRef = useRef(false);
+  const unsentRef = useRef(false);
+  const savedBaselineRef = useRef(null);
+  const latestRef = useRef({ singleRuns, customMlFrames });
+  useEffect(() => { latestRef.current = { singleRuns, customMlFrames }; }, [singleRuns, customMlFrames]);
 
   // Sync local changes to localStorage only after initial backend hydration completes
   useEffect(() => {
@@ -166,46 +166,76 @@ export default function ExperimentPaperTables({
     try { localStorage.setItem('voc_paper_ml_frames_v2', JSON.stringify(customMlFrames)); } catch { /* ignore */ }
   }, [customMlFrames]);
 
+  async function loadFromBackend() {
+    setServerState({ phase: 'loading' });
+    try {
+      const data = await apiClient.get('/api/experiment/persisted-state');
+      const saved = data?.state || {};
+      const runs = refreshUnusedRunDoses(mergeRuns(latestRef.current.singleRuns, saved.singleRuns));
+      const frames = mergeFrames(latestRef.current.customMlFrames, saved.customMlFrames);
+      const mixes = Array.isArray(saved.mixRuns) ? saved.mixRuns : [];
+      setSingleRuns(runs);
+      setCustomMlFrames(frames);
+      setMixRuns(mixes);
+      savedBaselineRef.current = saved.baselineData ?? null;
+      serverReadyRef.current = true;
+      setServerState({ phase: 'ready' });
+      if (unsentRef.current) syncExperimentTablesToBackend(runs, frames, mixes);
+    } catch (err) {
+      setServerState({ phase: 'error', status: err?.status });
+    } finally {
+      hasHydratedRef.current = true;
+    }
+  }
+
   // Load persisted state from Backend DB on mount (before localStorage write effects fire)
   useEffect(() => {
-    let mounted = true;
-    async function loadFromBackend() {
-      try {
-        const data = await apiClient.get('/api/experiment/persisted-state');
-        if (mounted && data?.state) {
-          if (Array.isArray(data.state.singleRuns) && data.state.singleRuns.length > 0 && !hadLocalRunsRef.current) {
-            setSingleRuns(refreshUnusedRunDoses(data.state.singleRuns));
-          }
-          if (Array.isArray(data.state.mixRuns)) {
-            setMixRuns(data.state.mixRuns);
-          }
-          if (Array.isArray(data.state.customMlFrames) && !hadLocalFramesRef.current) {
-            setCustomMlFrames(data.state.customMlFrames);
-          }
-        }
-      } catch { /* ignore */ } finally {
-        if (mounted) {
-          hasHydratedRef.current = true;
-        }
-      }
-    }
     loadFromBackend();
-    return () => { mounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function syncExperimentTablesToBackend(nextRuns, nextFrames) {
+  async function syncExperimentTablesToBackend(nextRuns, nextFrames, nextMixes = mixRuns) {
+    unsentRef.current = true;
+    if (!serverReadyRef.current) return;
     try {
       await apiClient.put('/api/experiment/persisted-state', {
-        baselineData,
+        // A device without its own baseline must not blank the stored one.
+        baselineData: Object.values(baselineData || {}).some((v) => typeof v === 'number') ? baselineData : savedBaselineRef.current ?? baselineData,
         singleRuns: nextRuns,
         customMlFrames: nextFrames,
-        mixRuns,
+        mixRuns: nextMixes,
         updatedAt: new Date().toISOString(),
       });
-    } catch { /* ignore */ }
+      unsentRef.current = false;
+    } catch {
+      onToast?.(
+        isThai
+          ? 'บันทึกตารางลงเซิร์ฟเวอร์ไม่สำเร็จ ข้อมูลอยู่ในเครื่องนี้เท่านั้น'
+          : 'The tables were not saved on the server. They are kept on this device only.',
+        true
+      );
+    }
+  }
+
+  /** Success message, or a warning that only this device has the data when the server tables were not read. */
+  function reportDone(textTh, textEn) {
+    if (!onToast) return;
+    if (serverReadyRef.current) onToast(isThai ? textTh : textEn);
+    else {
+      onToast(
+        isThai
+          ? 'ใช้ได้เฉพาะข้อมูลในเครื่องนี้ เพราะยังโหลดตารางจากเซิร์ฟเวอร์ไม่ได้'
+          : 'Only the data on this device was used: the tables on the server could not be loaded.',
+        true
+      );
+    }
   }
 
   function handleResetDefaultTables() {
+    if (!serverReadyRef.current) {
+      onToast?.(loadErrorText(serverState.status, isThai), true);
+      return;
+    }
     setSingleRuns(EMPTY_SINGLE_RUNS);
     setCustomMlFrames([]);
     try {
@@ -401,9 +431,7 @@ export default function ExperimentPaperTables({
       syncExperimentTablesToBackend(next, customMlFrames);
       return next;
     });
-    if (onToast) {
-      onToast(isThai ? `บันทึกและจำค่าพีคสดลงใน ${selectedRunToRecord} (ตารางที่ 2) เรียบร้อยแล้ว ✓` : `Recorded & persisted live peaks to ${selectedRunToRecord} ✓`);
-    }
+    reportDone(`บันทึกค่าพีคสดลงใน ${selectedRunToRecord} (ตารางที่ 2) แล้ว ✓`, `Recorded live peaks to ${selectedRunToRecord} ✓`);
   }
 
   // ─── เพิ่มเฟรมข้อมูลสดเข้าตาราง ML Dataset ───
@@ -443,7 +471,7 @@ export default function ExperimentPaperTables({
     const rClean8 = baselineData?.mq8 > 0 ? adcToRs(baselineData.mq8, 'mq8') : null;
 
     const newRow = {
-      sample_id: `LIVE-${String(customMlFrames.length + 1).padStart(3, '0')}`,
+      sample_id: nextFrameId(customMlFrames),
       timestamp: new Date().toISOString(),
       run_id: selectedRunToRecord.replace(' ', ''),
       label: selectedRunToRecord === 'Run 1' ? 'POWDER_DUST' : selectedRunToRecord === 'Run 2' ? 'ALCOHOL' : selectedRunToRecord === 'Run 3' ? 'THINNER' : 'AMMONIA',
@@ -484,9 +512,7 @@ export default function ExperimentPaperTables({
       return next;
     });
     setActiveSheet('ml');
-    if (onToast) {
-      onToast(isThai ? 'เพิ่มและบันทึกเฟรมข้อมูลสดลงในชุดข้อมูลเทรน AI (ML Dataset) แล้ว ✓' : 'Added & persisted live frame to ML Dataset ✓');
-    }
+    reportDone('เพิ่มเฟรมข้อมูลสดลงในชุดข้อมูลเทรน AI (ML Dataset) แล้ว ✓', 'Added live frame to ML Dataset ✓');
   }
 
   // ─── 1. ดาวน์โหลดไฟล์ Excel (.xlsx ครบ 5 ชีต) ───
@@ -510,6 +536,10 @@ export default function ExperimentPaperTables({
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         if (onToast) onToast(isThai ? 'ดาวน์โหลดไฟล์ Excel (.xlsx ครบ 5 ชีต) สำเร็จแล้ว ✓' : 'Downloaded 5-Sheet Excel Workbook (.xlsx) ✓');
+        return;
+      }
+      if (res.status === 503) {
+        onToast?.(loadErrorText(503, isThai), true);
         return;
       }
       const errData = await res.json().catch(() => ({}));
@@ -560,7 +590,7 @@ export default function ExperimentPaperTables({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    if (onToast) onToast(isThai ? 'ส่งออกไฟล์ CSV สำหรับเทรนโมเดล AI สำเร็จแล้ว ✓' : 'Exported ML Training Dataset CSV ✓');
+    reportDone('ส่งออกไฟล์ CSV สำหรับเทรนโมเดล AI สำเร็จแล้ว ✓', 'Exported ML Training Dataset CSV ✓');
   }
 
   // ─── 3. Export CSV ตารางบันทึกผลการทดลอง (ตารางที่ 1–4.1 สำหรับใส่ Paper วิจัย) ───
@@ -620,11 +650,24 @@ export default function ExperimentPaperTables({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    if (onToast) onToast(isThai ? 'ส่งออกไฟล์ CSV ตารางบันทึกผลการทดลอง (ตารางที่ 1–4.1) สำเร็จแล้ว ✓' : 'Exported Paper Experiment Tables CSV ✓');
+    reportDone('ส่งออกไฟล์ CSV ตารางบันทึกผลการทดลอง (ตารางที่ 1–4.1) สำเร็จแล้ว ✓', 'Exported Paper Experiment Tables CSV ✓');
   }
 
   return (
     <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xs border border-[#eaedff] flex flex-col gap-5">
+      {serverState.phase === 'error' && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px]">
+          <span>
+            {loadErrorText(serverState.status, isThai)}{' '}
+            {isThai
+              ? 'ตารางด้านล่างแสดงเฉพาะข้อมูลในเครื่องนี้ และยังไม่บันทึกลงเซิร์ฟเวอร์'
+              : 'The tables below show only the data on this device, and nothing is saved on the server yet.'}
+          </span>
+          <button type="button" onClick={loadFromBackend} className="px-3 py-1.5 rounded-xl bg-white border border-rose-200 font-semibold cursor-pointer hover:bg-rose-100">
+            {isThai ? 'โหลดใหม่' : 'Retry'}
+          </button>
+        </div>
+      )}
       {/* Header & Export Actions Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#f2f3ff] pb-4">
         <div>

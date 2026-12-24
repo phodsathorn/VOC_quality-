@@ -188,6 +188,10 @@ async def _auto_alert(pool, box_id: str, reading_id: int, reading: dict, ai_resu
             )
 
     # 2) AI-based alert — เมื่อตรวจพบสารอันตราย
+    if ai_result.get("prediction") is None:
+        # No AI result: it neither raises an alert nor proves the air is clean, so an open one stays open.
+        return
+
     ai_key = (box_id, "AI")
     active_ai = await pool.fetchrow(
         f"SELECT id FROM alerts WHERE box_id = $1 AND status IN {OPEN_ALERT_STATUSES} AND message LIKE 'AI%' ORDER BY id DESC LIMIT 1",
@@ -408,7 +412,7 @@ async def ingest_reading(payload: IngestPayload, request: Request):
         payload.temp, payload.rh, payload.pm25, payload.tvoc, payload.eco2,
         payload.mq2, payload.mq3, payload.mq135, payload.mq8, payload.mics_co, payload.no2, payload.nh3,
         active_session_id,
-        is_valid, val_reason_str, payload.firmware_ver or "1.0.0", getattr(payload, "model_ver", "v2.1"),
+        is_valid, val_reason_str, payload.firmware_ver, payload.model_ver,
         payload.seq_no, payload.wifi_rssi, payload.free_heap_kb, payload.reset_reason
     )
     reading_id = row["id"]
@@ -420,15 +424,17 @@ async def ingest_reading(payload: IngestPayload, request: Request):
     ai_result["mq3_quality_ok"] = mq3_quality_ok
     ai_result["mq3_quality_reason"] = mq3_quality_reason
 
-    # 4. บันทึกผล AI ลง DB
-    await pool.execute(
-        """
-        INSERT INTO ai_predictions (box_id, reading_id, prediction, confidence)
-        VALUES ($1, $2, $3, $4)
-        """,
-        payload.box_id, reading_id,
-        ai_result["prediction"], ai_result["confidence"],
-    )
+    # 4. บันทึกผล AI ลง DB. Without a result the reading simply has no ai_predictions row
+    # (both columns are NOT NULL, and an invented value would look like a real prediction).
+    if ai_result["available"]:
+        await pool.execute(
+            """
+            INSERT INTO ai_predictions (box_id, reading_id, prediction, confidence)
+            VALUES ($1, $2, $3, $4)
+            """,
+            payload.box_id, reading_id,
+            ai_result["prediction"], ai_result["confidence"],
+        )
 
     # Status history and per-sensor operating hours are independent of AI (must never break /api/ingest).
     try:

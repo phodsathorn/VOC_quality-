@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from export_csv import read_export_csv, usable_rows
 from sklearn.decomposition import PCA
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import f1_score, mean_absolute_error, mean_squared_error, r2_score
@@ -579,7 +580,7 @@ def main() -> None:
 
     df = None
     if args.csv_path and os.path.exists(args.csv_path):
-        df = pd.read_csv(args.csv_path)
+        df = read_export_csv(args.csv_path)
     else:
         csv_url = os.getenv("CSV_URL", "https://voc-backend-api.onrender.com/api/export/csv")
         token = os.getenv("VOC_AUTH_TOKEN", "")
@@ -587,9 +588,10 @@ def main() -> None:
         if token:
             req.add_header("Authorization", f"Bearer {token}")
         with urllib.request.urlopen(req, timeout=15) as resp:
-            df = pd.read_csv(resp)
+            df = read_export_csv(resp)
 
-    if df is None or len(df) < 10:
+    df = usable_rows(df)
+    if len(df) < 10:
         print("ERROR: At least 10 valid labeled readings are required to run the regression benchmark.")
         sys.exit(1)
 

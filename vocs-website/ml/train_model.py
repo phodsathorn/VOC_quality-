@@ -20,6 +20,7 @@ import pickle
 import urllib.request
 import numpy as np
 import pandas as pd
+from export_csv import read_export_csv, usable_rows
 from sklearn.model_selection import train_test_split, GroupShuffleSplit
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
@@ -37,7 +38,7 @@ LOCAL_CSV = sys.argv[1] if len(sys.argv) > 1 else None
 df = None
 if LOCAL_CSV and os.path.exists(LOCAL_CSV):
     print(f"Loading data from local file: {LOCAL_CSV}")
-    df = pd.read_csv(LOCAL_CSV)
+    df = read_export_csv(LOCAL_CSV)
 else:
     print(f"Fetching data from API: {CSV_URL}")
     try:
@@ -45,14 +46,14 @@ else:
         if AUTH_TOKEN:
             req_csv.add_header("Authorization", f"Bearer {AUTH_TOKEN}")
         with urllib.request.urlopen(req_csv, timeout=15) as resp_csv:
-            df = pd.read_csv(resp_csv)
+            df = read_export_csv(resp_csv)
     except Exception as e:
         print(f"Failed to fetch from API: {e}")
         # fallback to local file if available
         for fallback in ["voc_training_data.csv", "voc_training_data_all.csv", "/app/voc_training_data.csv"]:
             if os.path.exists(fallback):
                 print(f"Falling back to: {fallback}")
-                df = pd.read_csv(fallback)
+                df = read_export_csv(fallback)
                 break
 
 if df is None or len(df) == 0:
@@ -79,11 +80,10 @@ LABEL_MAP = {
 }
 
 def clean_label(val):
-    if pd.isna(val):
-        return "AMBIENT"
     s = str(val).strip()
     return LABEL_MAP.get(s, LABEL_MAP.get(s.lower(), s.upper()))
 
+df = usable_rows(df)
 df["label"] = df["label"].apply(clean_label)
 
 FEATURE_COLS = [

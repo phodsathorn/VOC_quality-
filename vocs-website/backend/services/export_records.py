@@ -58,13 +58,9 @@ async def _fetch_export_records(box_id: Optional[str] = None, session_id: Option
     where_str = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     sql = f"""
         SELECT sr.recorded_at, sr.box_id, sr.session_id, ts.sample_tag, ts.note AS session_note,
-               COALESCE(ts.label, 'AMBIENT') AS label,
+               ts.label,
                ts.target_ppm, ts.liquid_volume, ts.volume_unit, ts.chamber_volume_l,
-               COALESCE(sr.is_valid, TRUE) AS is_valid,
-               COALESCE(sr.validation_reason, 'PASS') AS validation_reason,
-               COALESCE(sr.calibration_id, 'CAL-DEFAULT') AS calibration_id,
-               COALESCE(sr.firmware_ver, '1.0.0') AS firmware_ver,
-               COALESCE(sr.model_ver, 'v2.1') AS model_ver,
+               sr.is_valid, sr.validation_reason, sr.calibration_id, sr.firmware_ver, sr.model_ver,
                sr.temp, sr.rh, sr.pm25, sr.tvoc, sr.eco2,
                sr.mq2, sr.mq3, sr.mq135, sr.mq8, sr.mics_co, sr.no2, sr.nh3,
                sr.pm10, sr.mics_vdd

@@ -207,7 +207,7 @@ async def reload_model(_auth: bool = Depends(verify_admin_key)):
     return {
         "status":  "ok" if is_loaded() else "warning",
         "loaded":  is_loaded(),
-        "message": "Model reloaded successfully" if is_loaded() else "Model file not found — running in mock mode",
+        "message": "Model reloaded successfully" if is_loaded() else "Model is missing or cannot be loaded; AI results are unavailable",
     }
 
 

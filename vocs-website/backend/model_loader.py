@@ -49,63 +49,71 @@ def get_model_meta() -> dict:
 
 
 def load_model():
-    """โหลด model จากไฟล์ .pkl — เรียกตอน app startup"""
+    """โหลด model จากไฟล์ .pkl — เรียกตอน app startup. A missing or broken file leaves the AI unavailable."""
     global _pipeline
-    if os.path.exists(MODEL_PATH):
-        try:
-            # Ensure custom top-level transformers (e.g. VocPhysicsTransformer) are importable for pickle
-            import ml_trainer  # noqa: F401
-        except Exception:
-            pass
+    _pipeline = None
+    if not os.path.exists(MODEL_PATH):
+        print(f"WARNING: Model file not found at {MODEL_PATH}. AI results are unavailable.")
+        return
+    try:
+        # Ensure custom top-level transformers (e.g. VocPhysicsTransformer) are importable for pickle
+        import ml_trainer  # noqa: F401
+    except Exception:
+        pass
+    try:
         with open(MODEL_PATH, "rb") as f:
             _pipeline = pickle.load(f)
         print(f"AI Model loaded from {MODEL_PATH}")
-    else:
-        print(f"WARNING: Model file not found at {MODEL_PATH}. Running in mock-prediction mode.")
-        _pipeline = None
+    except Exception as e:
+        print(f"WARNING: Model file {MODEL_PATH} cannot be loaded ({e}). AI results are unavailable.")
 
 
 def is_loaded() -> bool:
     return _pipeline is not None
 
 
+def _unavailable() -> dict:
+    """No AI result. is_dangerous is None: without a model nothing is known, so it must not read as safe."""
+    return {
+        "available": False,
+        "prediction": None,
+        "confidence": None,
+        "is_dangerous": None,
+        "low_confidence": False,
+    }
+
+
 def predict(reading: dict) -> dict:
     """
     รับ dict ของค่าเซนเซอร์ คืน dict ที่มี prediction และ confidence
-    ถ้าโมเดลยังไม่ได้โหลด จะคืนค่า mock
+    ถ้าโมเดลยังไม่ได้โหลดหรือทำนายไม่สำเร็จ คืน available=False และ prediction/confidence เป็น None
     """
     if _pipeline is None:
-        # Mock mode: คืนค่าจำลองเมื่อยังไม่มีโมเดล
-        return {
-            "prediction": "AMBIENT",
-            "confidence": 85.0,
-            "is_dangerous": False,
-            "mock": True,
-        }
+        return _unavailable()
 
-    # เตรียม DataFrame ให้ตรงกับที่ pipeline คาดหวัง
-    row = {col: reading.get(col) for col in FEATURE_COLS}
-    X = pd.DataFrame([row])
+    try:
+        # เตรียม DataFrame ให้ตรงกับที่ pipeline คาดหวัง
+        X = pd.DataFrame([{col: reading.get(col) for col in FEATURE_COLS}])
+        raw_label = str(_pipeline.predict(X)[0])
+        conf = round(float(max(_pipeline.predict_proba(X)[0])) * 100, 2)
+    except Exception as e:
+        print(f"[AI Predict Error] {e}")
+        return _unavailable()
 
-    pred = _pipeline.predict(X)[0]
-    proba = _pipeline.predict_proba(X)[0]
-    conf = round(float(max(proba)) * 100, 2)
-
-    raw_label = str(pred)
     if conf < CONFIDENCE_THRESHOLD:
         return {
+            "available": True,
             "prediction": "UNKNOWN",
             "raw_prediction": raw_label,
             "confidence": conf,
             "is_dangerous": False,
             "low_confidence": True,
-            "mock": False,
         }
 
     return {
+        "available": True,
         "prediction": raw_label,
         "confidence": conf,
         "is_dangerous": raw_label.upper() in DANGEROUS_LABELS,
         "low_confidence": False,
-        "mock": False,
     }

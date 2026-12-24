@@ -49,6 +49,13 @@ def _number_or_blank(value):
     return "" if value is None else float(value)
 
 
+def _validity_text(is_valid, passed: str) -> str:
+    """Blank when the reading was never checked."""
+    if is_valid is None:
+        return ""
+    return passed if is_valid else "FLAGGED"
+
+
 def _get_thresholds(thresholds_getter=None) -> dict:
     if thresholds_getter is not None:
         return thresholds_getter()
@@ -227,7 +234,7 @@ def create_exports_router(
                 str(r.get("recorded_at") or ""),
                 str(r.get("box_id") or ""),
                 str(r.get("label") or ""),
-                "PASS" if r.get("is_valid") else "FLAGGED",
+                _validity_text(r.get("is_valid"), "PASS"),
                 str(r.get("validation_reason") or ""),
                 str(r.get("calibration_id") or ""),
                 str(r.get("firmware_ver") or ""),
@@ -288,12 +295,13 @@ def create_exports_router(
         role = current_user.get("role", "viewer") if current_user else "viewer"
 
         esc = lambda v: html.escape("" if v is None else str(v), quote=True)
+        with_unit = lambda v, unit: "" if v is None else f"{esc(v)}{unit}"
 
         table_rows_html = "".join([
             f"<tr><td>{esc(r.get('recorded_at'))}</td><td>{esc(r.get('box_id'))}</td><td><b>{esc(r.get('label'))}</b></td>"
-            f"<td>{esc(r.get('temp'))}°C</td><td>{esc(r.get('rh'))}%</td><td>{esc(r.get('pm25'))}{' (out of sensor range)' if _pm25_range_note(r.get('pm25')) else ''}</td><td>{esc(r.get('tvoc'))} ppb</td>"
-            f"<td>{esc(r.get('eco2'))} ppm</td><td><span style='color: {'#16a34a' if r.get('is_valid') else '#dc2626'}'>"
-            f"{'VALID' if r.get('is_valid') else 'FLAGGED'}</span></td></tr>"
+            f"<td>{with_unit(r.get('temp'), '°C')}</td><td>{with_unit(r.get('rh'), '%')}</td><td>{esc(r.get('pm25'))}{' (out of sensor range)' if _pm25_range_note(r.get('pm25')) else ''}</td><td>{with_unit(r.get('tvoc'), ' ppb')}</td>"
+            f"<td>{with_unit(r.get('eco2'), ' ppm')}</td><td><span style='color: {'#16a34a' if r.get('is_valid') else '#dc2626'}'>"
+            f"{_validity_text(r.get('is_valid'), 'VALID')}</span></td></tr>"
             for r in rows[:100]
         ])
 
