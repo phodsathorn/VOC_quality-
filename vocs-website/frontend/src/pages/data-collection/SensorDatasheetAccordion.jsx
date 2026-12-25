@@ -28,6 +28,12 @@ export default function SensorDatasheetAccordion({
   t,
 }) {
   const hasR0 = Boolean(baselineData.capturedAt);
+  const r0Time = baselineData.capturedAtIso
+    ? new Date(baselineData.capturedAtIso).toLocaleString(isThai ? 'th-TH' : 'en-GB')
+    : baselineData.capturedAt;
+  const r0Source = baselineData.frames
+    ? (isThai ? ` · ค่ากลางของ ${baselineData.frames} ค่า` : ` · median of ${baselineData.frames} readings`)
+    : (isThai ? ' · จากค่าเดียว ควรจับใหม่' : ' · single reading, capture again');
   const noLive = isOnline ? (isThai ? 'ไม่มีข้อมูล' : 'No data') : (isThai ? 'ข้อมูลค้าง' : 'Stale');
   const tvocGate = isOnline && curTvoc != null ? curTvoc < 50 : null;
   const pmGate = isOnline && curPm25 != null ? curPm25 < 15 : null;
@@ -51,8 +57,8 @@ export default function SensorDatasheetAccordion({
             <span className="text-[11px] text-[#505f76]">
               {baselineData.capturedAt
                 ? isThai
-                  ? `จับค่า R0 ล่าสุดเมื่อ ${baselineData.capturedAt}`
-                  : `R0 captured at ${baselineData.capturedAt}`
+                  ? `จับค่า R0 ล่าสุดเมื่อ ${r0Time}${r0Source}`
+                  : `R0 captured at ${r0Time}${r0Source}`
                 : t('dcR0NotCaptured', 'R0 not captured')}
             </span>
           </div>

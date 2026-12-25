@@ -7,19 +7,46 @@ export const EMPTY_BASELINE = {
   tvoc: null, eco2: null, pm25: null, pm10: null, temp: null, rh: null,
   capturedAt: null,
   capturedAtIso: null,
+  frames: null,
 };
 
 const MQ_KEYS = ['mq3', 'mq135', 'mq2', 'mq8'];
 
-/** Baseline from the current live frame, or null when the box is offline or sends no MQ reading. */
-export function baselineFromLive(live, capturedAt = new Date().toLocaleTimeString()) {
-  if (!live?.is_online || live.is_stale) return null;
-  const sen = live.sensors || {};
-  const env = live.environment || {};
-  if (!MQ_KEYS.some((k) => sen[k] > 0)) return null;
-  const base = { ...EMPTY_BASELINE, capturedAt, capturedAtIso: new Date().toISOString() };
-  for (const k of [...MQ_KEYS, 'mics_co', 'no2', 'nh3']) base[k] = sen[k] ?? null;
-  for (const k of ['tvoc', 'eco2', 'pm25', 'pm10', 'temp', 'rh']) base[k] = env[k] ?? null;
+export const R0_WINDOW_SEC = 60;
+export const R0_MIN_FRAMES = 12; // the box sends about 20 readings a minute
+
+const isUsable = (live) => Boolean(live?.is_online && !live.is_stale && live.recorded_at)
+  && MQ_KEYS.some((k) => live.sensors?.[k] > 0);
+const frameMs = (live) => Date.parse(live.recorded_at);
+
+/** Adds a live reading once, and keeps only the readings of the last minutes. */
+export function addFrame(frames, live, keepSec = 300) {
+  if (!isUsable(live) || frames.some((f) => f.recorded_at === live.recorded_at)) return frames;
+  const oldest = frameMs(live) - keepSec * 1000;
+  return [...frames.filter((f) => frameMs(f) >= oldest), live];
+}
+
+/** Readings taken in the last windowSec, or none when the newest reading is old or the box is offline. */
+export function framesInWindow(frames, live, windowSec = R0_WINDOW_SEC, now = Date.now()) {
+  if (!isUsable(live)) return [];
+  return frames.filter((f) => now - frameMs(f) <= windowSec * 1000);
+}
+
+/** The middle value of each channel over the given readings, so one noisy reading cannot become R0. */
+export function baselineFromFrames(frames, now = new Date()) {
+  if (!frames.length) return null;
+  const median = (group, k) => {
+    const v = frames.map((f) => f[group]?.[k]).filter((x) => x != null && Number.isFinite(Number(x)))
+      .map(Number).sort((a, b) => a - b);
+    if (!v.length) return null;
+    const mid = v.length >> 1;
+    return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+  };
+  const base = {
+    ...EMPTY_BASELINE, capturedAt: now.toLocaleTimeString(), capturedAtIso: now.toISOString(), frames: frames.length,
+  };
+  for (const k of [...MQ_KEYS, 'mics_co', 'no2', 'nh3']) base[k] = median('sensors', k);
+  for (const k of ['tvoc', 'eco2', 'pm25', 'pm10', 'temp', 'rh']) base[k] = median('environment', k);
   return base;
 }
 

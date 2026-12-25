@@ -187,7 +187,8 @@ export default function useAutoTestProtocol(ctx) {
       await handleSetFans(false, false, 'STAGE1_BASELINE_OFF');
       handleResetPeaks();
       if (!(await waitStage(stages[0]))) return;
-      const preRunBaseline = handleCaptureBaseline();
+      // Only readings from this stage (fans off): a short stage has few of them.
+      const preRunBaseline = handleCaptureBaseline({ windowSec: stages[0].sec, minFrames: 1 });
       if (!preRunBaseline) {
         throw new Error(
           lang === 'TH'

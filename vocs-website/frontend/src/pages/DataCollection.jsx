@@ -11,7 +11,9 @@ import { buildDosePayload, DEFAULT_CHAMBER_L, initialChamberL } from '../utils/e
 import ExperimentPaperTables from './ExperimentPaperTables';
 import ModelTrainingCard from '../components/ModelTrainingCard';
 import { adcToVout, voutToResistance } from './data-collection/resistance';
-import { baselineFromLive, buildMqRows, EMPTY_BASELINE, knownChannels } from './data-collection/baseline';
+import {
+  addFrame, baselineFromFrames, buildMqRows, EMPTY_BASELINE, framesInWindow, knownChannels, R0_MIN_FRAMES, R0_WINDOW_SEC,
+} from './data-collection/baseline';
 import useFanControl from './data-collection/useFanControl';
 import useTrainingSessions from './data-collection/useTrainingSessions';
 import useAutoTestProtocol from './data-collection/useAutoTestProtocol';
@@ -26,6 +28,7 @@ export default function DataCollection() {
   const { liveData: liveTelemetry, isDeviceOnline } = useLive();
   const liveTelemetryRef = useRef(liveTelemetry);
   liveTelemetryRef.current = liveTelemetry;
+  const recentFramesRef = useRef([]);
   const isThai = lang === 'TH';
   const defaultOperatorName = user?.full_name || user?.username || 'Operator';
   const liveTempC = liveTelemetry?.environment?.temp;
@@ -185,6 +188,7 @@ export default function DataCollection() {
   useEffect(() => {
     if (!liveTelemetry) return;
     const d = liveTelemetry;
+    recentFramesRef.current = addFrame(recentFramesRef.current, d);
     const msSinceManualToggle = Date.now() - lastManualFanChangeRef.current;
     if (d.fans && msSinceManualToggle > 15000 && d.fans.updated_at) {
       setFans((prev) => {
@@ -249,24 +253,29 @@ export default function DataCollection() {
   }, [liveTelemetry, baselineData, setFans, lastManualFanChangeRef]);
 
   // ─── Capture Clean Air Baseline (R0) for Table 1 ───
-  function handleCaptureBaseline() {
-    // Read the ref: Auto-Test calls this minutes after it started, when its closure is out of date.
-    const newBase = baselineFromLive(liveTelemetryRef.current);
-    if (!newBase) {
+  function handleCaptureBaseline({ windowSec = R0_WINDOW_SEC, minFrames = R0_MIN_FRAMES } = {}) {
+    // Read the refs: Auto-Test calls this minutes after it started, when its closure is out of date.
+    const frames = framesInWindow(recentFramesRef.current, liveTelemetryRef.current, windowSec);
+    if (frames.length < minFrames) {
       showToast(
-        isThai
-          ? 'บันทึก R0 ไม่ได้: กล่องออฟไลน์หรือยังไม่มีค่าจากเซนเซอร์'
-          : 'Cannot capture R0: the box is offline or sends no sensor reading',
+        frames.length
+          ? (isThai
+              ? `ข้อมูลยังไม่ครบ (${frames.length}/${minFrames} ค่า) เปิดหน้านี้ค้างไว้ราว 1 นาทีแล้วกดใหม่`
+              : `Not enough readings yet (${frames.length}/${minFrames}). Keep this page open for about a minute and try again.`)
+          : (isThai
+              ? 'บันทึก R0 ไม่ได้: กล่องออฟไลน์หรือยังไม่มีค่าจากเซนเซอร์'
+              : 'Cannot capture R0: the box is offline or sends no sensor reading'),
         true
       );
       return null;
     }
+    const newBase = baselineFromFrames(frames);
     setBaselineData(newBase);
     saveBaseline(knownChannels(newBase));
     try {
       localStorage.setItem('voc_lab_r0_baseline', JSON.stringify(newBase));
     } catch { /* ignore */ }
-    showToast(isThai ? 'บันทึกค่าอากาศสะอาดอ้างอิง (R0 Baseline) ลงตารางที่ 1 แล้ว ✓' : 'Captured Clean Air R0 Baseline ✓');
+    showToast(isThai ? `บันทึก R0 จากค่ากลางของ ${frames.length} ค่าลงตารางที่ 1 แล้ว ✓` : `R0 captured: median of ${frames.length} readings ✓`);
     return newBase;
   }
 
