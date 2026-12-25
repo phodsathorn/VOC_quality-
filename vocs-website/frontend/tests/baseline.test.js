@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { baselineFromLive, buildMqRows, EMPTY_BASELINE, knownChannels } from '../src/pages/data-collection/baseline.js';
+import { getDatedBaseline, saveBaseline } from '../src/utils/ppmConverter.js';
 import { formatDataTime } from '../src/utils/dataTime.js';
 
 const live = {
@@ -51,5 +52,26 @@ describe('formatDataTime', () => {
     assert.equal(formatDataTime(frame.toISOString(), false, new Date(2026, 11, 25, 9, 0)), '24 Dec 15:06:51');
     assert.equal(formatDataTime(null), null);
     assert.equal(formatDataTime('x'), null);
+  });
+});
+
+describe('ppm needs a dated R0', () => {
+  const store = new Map();
+  const withStorage = (value, run) => {
+    const old = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    store.clear();
+    try {
+      if (value) saveBaseline(value);
+      return run();
+    } finally { globalThis.localStorage = old; }
+  };
+
+  it('ignores a missing or undated capture and keeps a dated one', () => {
+    assert.equal(withStorage(null, getDatedBaseline), null);
+    assert.equal(withStorage({ no2: 2212, capturedAt: '10:00:00' }, getDatedBaseline), null);
+    const dated = withStorage(knownChannels(baselineFromLive(live)), getDatedBaseline);
+    assert.equal(dated.no2, 2723);
+    assert.ok(Date.parse(dated.capturedAtIso) > 0);
   });
 });

@@ -10,6 +10,7 @@ export default function TelemetryDrawer({
   hasFault,
   allProbes,
   reading,
+  r0CapturedAt = null,
   boxId,
 }) {
   const { t, isThai } = useLanguage();
@@ -71,7 +72,7 @@ export default function TelemetryDrawer({
                       : 'text-[#505f76] hover:text-[#131b2e]'
                   }`}
                 >
-                  {isThai ? 'อ่านง่าย (ppm)' : 'Easy view (ppm)'}
+                  {isThai ? 'แสดง ppm โดยประมาณ' : 'With estimated ppm'}
                 </button>
                 <button
                   type="button"
@@ -128,15 +129,15 @@ export default function TelemetryDrawer({
                       <td className="py-2.5 px-2.5 text-right font-medium tabular-nums whitespace-nowrap">
                         {unitMode === 'ppm' && probe.ppmVal ? (
                           <div className="flex flex-col items-end leading-tight">
-                            <span className="font-semibold text-[#131b2e]">{probe.ppmVal}</span>
-                            <span className="text-[10px] text-[#505f76] font-normal">{probe.val}</span>
+                            <span className="font-semibold text-[#131b2e]">{probe.val}</span>
+                            <span className="text-[10px] text-[#505f76] font-normal">{probe.ppmVal}</span>
                           </div>
                         ) : (
                           probe.val
                         )}
                       </td>
                       <td className="py-2.5 px-2.5 text-right text-[#505f76] tabular-nums whitespace-nowrap">
-                        {unitMode === 'ppm' && probe.ppmThresh ? probe.ppmThresh : probe.thresh}
+                        {probe.thresh}
                       </td>
                       <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                         <span
@@ -158,6 +159,18 @@ export default function TelemetryDrawer({
                 </tbody>
               </table>
             </div>
+
+            {unitMode === 'ppm' && (
+              <p className="mt-3 text-[11.5px] leading-relaxed text-[#505f76]">
+                {r0CapturedAt
+                  ? (isThai
+                      ? `ppm เป็นค่าโดยประมาณจาก R0 ที่จับไว้เมื่อ ${new Date(r0CapturedAt).toLocaleString('th-TH')} สถานะตัดสินจากค่า ADC / mV`
+                      : `ppm is an estimate from the R0 captured on ${new Date(r0CapturedAt).toLocaleString('en-GB')}. Status is based on ADC / mV.`)
+                  : (isThai
+                      ? 'ยังไม่แสดง ppm เพราะเบราว์เซอร์นี้ไม่มี R0 ที่ระบุวันที่ กด Capture R0 ในหน้าบันทึกตัวอย่างเมื่ออากาศสะอาดและค่านิ่งแล้ว'
+                      : 'No ppm yet: this browser has no dated R0. Press Capture R0 on Data Collection once the air is clean and readings are steady.')}
+              </p>
+            )}
 
             {/* Quick Summary Card inside Drawer */}
             <div className="mt-5 p-4 rounded-2xl bg-[#f2f3ff] border border-[#eaedff]">

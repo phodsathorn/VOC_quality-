@@ -6,6 +6,7 @@ export const EMPTY_BASELINE = {
   mics_co: null, no2: null, nh3: null,
   tvoc: null, eco2: null, pm25: null, pm10: null, temp: null, rh: null,
   capturedAt: null,
+  capturedAtIso: null,
 };
 
 const MQ_KEYS = ['mq3', 'mq135', 'mq2', 'mq8'];
@@ -16,7 +17,7 @@ export function baselineFromLive(live, capturedAt = new Date().toLocaleTimeStrin
   const sen = live.sensors || {};
   const env = live.environment || {};
   if (!MQ_KEYS.some((k) => sen[k] > 0)) return null;
-  const base = { ...EMPTY_BASELINE, capturedAt };
+  const base = { ...EMPTY_BASELINE, capturedAt, capturedAtIso: new Date().toISOString() };
   for (const k of [...MQ_KEYS, 'mics_co', 'no2', 'nh3']) base[k] = sen[k] ?? null;
   for (const k of ['tvoc', 'eco2', 'pm25', 'pm10', 'temp', 'rh']) base[k] = env[k] ?? null;
   return base;

@@ -18,7 +18,7 @@ import { buildDayTrend } from '../utils/historyTrend';
 import { loadErrorText } from '../utils/loadError';
 import { aiUnavailableText, isAiUnavailable } from '../utils/aiResult';
 import { buildProbe } from '../utils/probeStatus';
-import { convertAllToPpm, formatPpm } from '../utils/ppmConverter';
+import { convertAllToPpm, formatPpm, getDatedBaseline } from '../utils/ppmConverter';
 
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
 import SolventRadarModal from './dashboard/SolventRadarModal';
@@ -268,10 +268,11 @@ export default function Dashboard() {
   const no2Limits = getLimit('no2', 2750, 2980);
   const nh3Limits = getLimit('nh3', 1000, 520);
 
-  // Estimated ppm conversion for all 7 analog gas channels (MQ-2/3/8/135 & MiCS-6814 CO/NO2/NH3)
+  // Estimated ppm needs a dated clean-air R0 captured in this browser; without one no ppm is shown
+  const [r0Baseline] = useState(getDatedBaseline);
   const ppmEstimates = useMemo(
     () =>
-      convertAllToPpm({
+      r0Baseline && convertAllToPpm({
         mq2: reading.mq2,
         mq3: reading.mq3,
         mq8: reading.mq8,
@@ -279,15 +280,15 @@ export default function Dashboard() {
         mics_co: reading.mics_co,
         no2: reading.no2,
         nh3: reading.nh3,
-      }),
-    [reading.mq2, reading.mq3, reading.mq8, reading.mq135, reading.mics_co, reading.no2, reading.nh3]
+      }, r0Baseline),
+    [r0Baseline, reading.mq2, reading.mq3, reading.mq8, reading.mq135, reading.mics_co, reading.no2, reading.nh3]
   );
 
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
   const allProbes = useMemo(() => {
     const makeProbe = (opts) => buildProbe({ ...opts, isThai });
     const fmtEstPpm = (key) =>
-      ppmEstimates?.[key]?.ppm != null ? `~${formatPpm(ppmEstimates[key].ppm)} ppm` : null;
+      r0Baseline?.[key] > 0 && ppmEstimates?.[key]?.ppm != null ? `~${formatPpm(ppmEstimates[key].ppm)} ppm` : null;
 
     return [
       makeProbe({
@@ -326,7 +327,6 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq135'),
-        ppmThresh: '50 ppm',
       }),
       makeProbe({
         id: 'MQ-3',
@@ -340,7 +340,6 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq3'),
-        ppmThresh: '200 ppm',
       }),
       makeProbe({
         id: 'MQ-2',
@@ -354,7 +353,6 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq2'),
-        ppmThresh: '1,000 ppm',
       }),
       makeProbe({
         id: 'MQ-8',
@@ -368,7 +366,6 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq8'),
-        ppmThresh: '300 ppm',
       }),
       makeProbe({
         id: 'MiCS-6814 (CO)',
@@ -382,7 +379,6 @@ export default function Dashboard() {
         maxValid: 3300,
         type: 'Multi-MEMS',
         ppmVal: fmtEstPpm('mics_co'),
-        ppmThresh: '25 ppm',
       }),
       makeProbe({
         id: 'MiCS-6814 (NO₂)',
@@ -396,7 +392,6 @@ export default function Dashboard() {
         maxValid: 3300,
         type: 'Multi-MEMS',
         ppmVal: fmtEstPpm('no2'),
-        ppmThresh: '0.25 ppm',
       }),
       makeProbe({
         id: 'MiCS-6814 (NH₃)',
@@ -410,7 +405,6 @@ export default function Dashboard() {
         maxValid: 3300,
         type: 'Multi-MEMS',
         ppmVal: fmtEstPpm('nh3'),
-        ppmThresh: '25 ppm',
       }),
       makeProbe({
         id: 'PMS5003',
@@ -460,7 +454,7 @@ export default function Dashboard() {
     pm25Limits.warn, pm25Limits.crit, mq135Limits.warn, mq135Limits.crit,
     mq3Limits.warn, mq3Limits.crit, mq2Limits.warn, mq2Limits.crit,
     mq8Limits.warn, mq8Limits.crit, micsCoLimits.warn, micsCoLimits.crit,
-    no2Limits.warn, no2Limits.crit, nh3Limits.warn, nh3Limits.crit, ppmEstimates,
+    no2Limits.warn, no2Limits.crit, nh3Limits.warn, nh3Limits.crit, ppmEstimates, r0Baseline,
   ]);
 
   const hasWarning = allProbes.some((p) => p.isWarning);
@@ -1104,6 +1098,7 @@ export default function Dashboard() {
         hasFault={hasFault}
         allProbes={allProbes}
         reading={reading}
+        r0CapturedAt={r0Baseline?.capturedAtIso ?? null}
         boxId={boxId}
       />
 

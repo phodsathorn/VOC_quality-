@@ -314,6 +314,20 @@ export function getBaseline() {
   return { ...DEFAULT_R0 };
 }
 
+/**
+ * R0 that the user captured in this browser, or null.
+ * Captures saved without a date (before 2026-12-25) are ignored: nobody can tell whether they
+ * still match the current wiring and supply voltage.
+ */
+export function getDatedBaseline() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BASELINE_KEY));
+    return parsed && !Number.isNaN(Date.parse(parsed.capturedAtIso)) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function saveBaseline(r0) {
   try {
     localStorage.setItem(BASELINE_KEY, JSON.stringify(r0));
