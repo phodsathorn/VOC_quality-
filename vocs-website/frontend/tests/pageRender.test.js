@@ -59,16 +59,17 @@ describe('page render', () => {
     const { LanguageProvider } = await load('/src/context/LanguageContext.jsx');
     const { default: Drawer } = await load('/src/pages/dashboard/TelemetryDrawer.jsx');
     const { buildProbe } = await load('/src/utils/probeStatus.js');
-    const probe = (ppmVal) => buildProbe({ id: 'NO2', raw: 2822, unit: 'mV', warn: 2990, crit: 3180, ppmVal });
+    const probe = (ppmVal, ppmThresh) => buildProbe({ id: 'NO2', raw: 2822, unit: 'mV', warn: 2990, crit: 3180, ppmVal, ppmThresh });
     const draw = (p, r0CapturedAt) => renderToString(h(LanguageProvider, null, h(Drawer, { isOpen: true, allProbes: [p], reading: {}, r0CapturedAt })));
     const none = draw(probe(null), null);
     assert.match(none, /2822 mV/);
     assert.match(none, /2990 mV/);
     assert.doesNotMatch(none, /0\.25 ppm/);
     assert.match(none, /Capture R0/);
-    const dated = draw(probe('~0.10 ppm'), '2026-12-26T03:00:00Z');
-    assert.match(dated, /~0\.10 ppm/);
-    assert.match(dated, /2990 mV/);
+    const dated = draw(probe('~0.21 ppm', '~0.32 ppm'), '2026-12-26T03:00:00Z');
+    for (const [main, small] of [['~0.21 ppm', '2822 mV'], ['~0.32 ppm', '2990 mV']]) {
+      assert.ok(dated.indexOf(main) > 0 && dated.indexOf(main) < dated.indexOf(small), `${main} comes before ${small}`);
+    }
   });
 
   it('the telemetry card on Data Collection shows its live status', async () => {

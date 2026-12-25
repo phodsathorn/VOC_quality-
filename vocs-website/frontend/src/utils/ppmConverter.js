@@ -526,3 +526,27 @@ export function formatPpm(ppm) {
   if (ppm >= 100) return ppm.toFixed(1);
   return ppm.toFixed(2);
 }
+
+/**
+ * Lowest ppm that can be told apart from clean air: the curve value at R0 plus 30% for noise,
+ * and never below the sensor's own specified range.
+ */
+export function lowestReadablePpm(key) {
+  const mq = MQ_CURVES[key];
+  const curve = mq || MICS_CURVES[key];
+  if (!curve) return null;
+  const atCleanAir = curve.a * Math.pow(mq ? mq.cleanRatio : 1, curve.b);
+  return Number(Math.max(curve.minPpm || 0, atCleanAir * 1.3).toPrecision(2));
+}
+
+/** "~12.30 ppm", or "< 5.8 ppm" when the reading cannot be told apart from clean air. */
+export function estimatedPpmText(key, ppm) {
+  if (ppm == null || !Number.isFinite(ppm)) return null;
+  const lowest = lowestReadablePpm(key);
+  return ppm < lowest ? `< ${lowest} ppm` : `~${formatPpm(ppm)} ppm`;
+}
+
+/** The alert limit in estimated ppm, or null when the curve gives no usable value there. */
+export function limitPpmText(key, ppm) {
+  return ppm != null && ppm >= lowestReadablePpm(key) ? `~${formatPpm(ppm)} ppm` : null;
+}

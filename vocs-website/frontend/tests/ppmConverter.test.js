@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   convertTvocToPpm,
   convertAllToPpm,
+  estimatedPpmText,
+  limitPpmText,
   mqAdcToVaout,
   mqVaoutToRs,
   MQ_EFFECTIVE_RL_OHMS,
@@ -127,5 +129,26 @@ describe('PPM Converter Unit Tests', () => {
       assert.ok(calc.ppmV > 325 && calc.ppmV < 335);
       assert.ok(calc.mgPerM3 > 615 && calc.mgPerM3 < 625);
     });
+  });
+});
+
+describe('ppm text for the sensor table', () => {
+  const r0 = { mq2: 382, mq3: 380, mq8: 553, mq135: 544, mics_co: 2534, no2: 2728, nh3: 2038 };
+  const limits = { mq2: 695, mq3: 690, mq8: 965, mq135: 950, mics_co: 1480, no2: 2990, nh3: 635 };
+
+  it('shows readings at or near R0 as below a limit, never as 0 or as a real amount', () => {
+    for (const shift of [0.99, 1, 1.01]) {
+      const near = Object.fromEntries(Object.entries(r0).map(([k, v]) => [k, v * shift]));
+      const est = convertAllToPpm(near, r0);
+      for (const k of Object.keys(r0)) assert.match(estimatedPpmText(k, est[k].ppm), /^< /, `${k} ${shift}`);
+    }
+  });
+
+  it('converts the alert limits with the same curve', () => {
+    const est = convertAllToPpm(limits, r0);
+    assert.ok(est.mics_co.ppm > 20 && est.mics_co.ppm < 30, `CO ${est.mics_co.ppm}`);
+    assert.ok(est.nh3.ppm > 20 && est.nh3.ppm < 30, `NH3 ${est.nh3.ppm}`);
+    assert.match(limitPpmText('mics_co', est.mics_co.ppm), /^~2\d/);
+    assert.equal(limitPpmText('mq3', est.mq3.ppm), null); // below the 25 ppm the sensor is specified for
   });
 });

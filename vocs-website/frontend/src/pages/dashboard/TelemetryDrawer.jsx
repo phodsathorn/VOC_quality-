@@ -11,6 +11,7 @@ export default function TelemetryDrawer({
   allProbes,
   reading,
   r0CapturedAt = null,
+  no2R0OutOfRange = false,
   boxId,
 }) {
   const { t, isThai } = useLanguage();
@@ -129,15 +130,22 @@ export default function TelemetryDrawer({
                       <td className="py-2.5 px-2.5 text-right font-medium tabular-nums whitespace-nowrap">
                         {unitMode === 'ppm' && probe.ppmVal ? (
                           <div className="flex flex-col items-end leading-tight">
-                            <span className="font-semibold text-[#131b2e]">{probe.val}</span>
-                            <span className="text-[10px] text-[#505f76] font-normal">{probe.ppmVal}</span>
+                            <span className="font-semibold text-[#131b2e]">{probe.ppmVal}</span>
+                            <span className="text-[10px] text-[#505f76] font-normal">{probe.val}</span>
                           </div>
                         ) : (
                           probe.val
                         )}
                       </td>
                       <td className="py-2.5 px-2.5 text-right text-[#505f76] tabular-nums whitespace-nowrap">
-                        {probe.thresh}
+                        {unitMode === 'ppm' && probe.ppmVal && probe.ppmThresh ? (
+                          <div className="flex flex-col items-end leading-tight">
+                            <span>{probe.ppmThresh}</span>
+                            <span className="text-[10px]">{probe.thresh}</span>
+                          </div>
+                        ) : (
+                          probe.thresh
+                        )}
                       </td>
                       <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                         <span
@@ -164,11 +172,14 @@ export default function TelemetryDrawer({
               <p className="mt-3 text-[11.5px] leading-relaxed text-[#505f76]">
                 {r0CapturedAt
                   ? (isThai
-                      ? `ppm เป็นค่าโดยประมาณจาก R0 ที่จับไว้เมื่อ ${new Date(r0CapturedAt).toLocaleString('th-TH')} สถานะตัดสินจากค่า ADC / mV`
-                      : `ppm is an estimate from the R0 captured on ${new Date(r0CapturedAt).toLocaleString('en-GB')}. Status is based on ADC / mV.`)
+                      ? `ppm เป็นค่าโดยประมาณจาก R0 ที่จับไว้เมื่อ ${new Date(r0CapturedAt).toLocaleString('th-TH')} สถานะตัดสินจากค่า ADC / mV เครื่องหมาย < หมายถึงแยกจากอากาศสะอาดไม่ได้`
+                      : `ppm is an estimate from the R0 captured on ${new Date(r0CapturedAt).toLocaleString('en-GB')}. Status is based on ADC / mV. "<" means it cannot be told apart from clean air.`)
                   : (isThai
                       ? 'ยังไม่แสดง ppm เพราะเบราว์เซอร์นี้ไม่มี R0 ที่ระบุวันที่ กด Capture R0 ในหน้าบันทึกตัวอย่างเมื่ออากาศสะอาดและค่านิ่งแล้ว'
                       : 'No ppm yet: this browser has no dated R0. Press Capture R0 on Data Collection once the air is clean and readings are steady.')}
+                {r0CapturedAt && no2R0OutOfRange && (isThai
+                  ? ' ยังไม่ควรอ้างอิง ppm ของ NO₂ เพราะ R0 อยู่นอกช่วงใน datasheet'
+                  : ' Do not rely on NO₂ ppm: its R0 is outside the datasheet range.')}
               </p>
             )}
 

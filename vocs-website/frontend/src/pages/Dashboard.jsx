@@ -18,7 +18,7 @@ import { buildDayTrend } from '../utils/historyTrend';
 import { loadErrorText } from '../utils/loadError';
 import { aiUnavailableText, isAiUnavailable } from '../utils/aiResult';
 import { buildProbe } from '../utils/probeStatus';
-import { convertAllToPpm, formatPpm, getDatedBaseline } from '../utils/ppmConverter';
+import { convertAllToPpm, estimatedPpmText, getDatedBaseline, limitPpmText, micsMvToRs } from '../utils/ppmConverter';
 
 import TelemetryDrawer from './dashboard/TelemetryDrawer';
 import SolventRadarModal from './dashboard/SolventRadarModal';
@@ -287,8 +287,13 @@ export default function Dashboard() {
   // Real-time sensor probes array (All 12 sensor channels from 8 physical hardware modules in BOX-001)
   const allProbes = useMemo(() => {
     const makeProbe = (opts) => buildProbe({ ...opts, isThai });
-    const fmtEstPpm = (key) =>
-      r0Baseline?.[key] > 0 && ppmEstimates?.[key]?.ppm != null ? `~${formatPpm(ppmEstimates[key].ppm)} ppm` : null;
+    const fmtEstPpm = (key) => (r0Baseline?.[key] > 0 ? estimatedPpmText(key, ppmEstimates?.[key]?.ppm) : null);
+    // Limits go through the same R0 and curve as the readings, so ppm and status cannot disagree
+    const limitEstimates = r0Baseline && convertAllToPpm({
+      mq2: mq2Limits.warn, mq3: mq3Limits.warn, mq8: mq8Limits.warn, mq135: mq135Limits.warn,
+      mics_co: micsCoLimits.warn, no2: no2Limits.warn, nh3: nh3Limits.warn,
+    }, r0Baseline);
+    const fmtLimitPpm = (key) => (r0Baseline?.[key] > 0 ? limitPpmText(key, limitEstimates?.[key]?.ppm) : null);
 
     return [
       makeProbe({
@@ -327,6 +332,7 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq135'),
+        ppmThresh: fmtLimitPpm('mq135'),
       }),
       makeProbe({
         id: 'MQ-3',
@@ -340,6 +346,7 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq3'),
+        ppmThresh: fmtLimitPpm('mq3'),
       }),
       makeProbe({
         id: 'MQ-2',
@@ -353,6 +360,7 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq2'),
+        ppmThresh: fmtLimitPpm('mq2'),
       }),
       makeProbe({
         id: 'MQ-8',
@@ -366,6 +374,7 @@ export default function Dashboard() {
         maxValid: 4090,
         type: 'MOS Gas',
         ppmVal: fmtEstPpm('mq8'),
+        ppmThresh: fmtLimitPpm('mq8'),
       }),
       makeProbe({
         id: 'MiCS-6814 (CO)',
@@ -379,6 +388,7 @@ export default function Dashboard() {
         maxValid: 3300,
         type: 'Multi-MEMS',
         ppmVal: fmtEstPpm('mics_co'),
+        ppmThresh: fmtLimitPpm('mics_co'),
       }),
       makeProbe({
         id: 'MiCS-6814 (NO₂)',
@@ -392,6 +402,7 @@ export default function Dashboard() {
         maxValid: 3300,
         type: 'Multi-MEMS',
         ppmVal: fmtEstPpm('no2'),
+        ppmThresh: fmtLimitPpm('no2'),
       }),
       makeProbe({
         id: 'MiCS-6814 (NH₃)',
@@ -405,6 +416,7 @@ export default function Dashboard() {
         maxValid: 3300,
         type: 'Multi-MEMS',
         ppmVal: fmtEstPpm('nh3'),
+        ppmThresh: fmtLimitPpm('nh3'),
       }),
       makeProbe({
         id: 'PMS5003',
@@ -1099,6 +1111,7 @@ export default function Dashboard() {
         allProbes={allProbes}
         reading={reading}
         r0CapturedAt={r0Baseline?.capturedAtIso ?? null}
+        no2R0OutOfRange={micsMvToRs(r0Baseline?.no2, 'no2') > 20000}
         boxId={boxId}
       />
 
